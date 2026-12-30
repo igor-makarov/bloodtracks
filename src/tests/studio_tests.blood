@@ -1,0 +1,41 @@
+namespace bloodtracks
+
+test "swing delays offbeats but the downbeat and bar length stay fixed" {
+    let song = Score { title: "Time", bpm: 120, bars: 1, swing: 0.25 }
+    let h = song.track("Clicks",.Hat,1.0,0.0,0.0)
+    song.grid(h,0.0,"Xx..+")
+    assert song.frames()==96000
+    assert song.tracks[h].notes.len()==3
+    assert song.tracks[h].notes[1].start==7500
+    assert song.tracks[h].notes[2].start==24000
+}
+
+test "every patch generates a finite nonempty stem and fades out" {
+    let patches: [Patch;16] = [.Kick,.Snare,.Clap,.Hat,.Shaker,.Tom,.Bass,.Sub,
+        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir]
+    let song = Score { title: "Patches", bpm: 240, bars: 1, beats: 1 }
+    let row = Vec.filled<f32>(song.frames(),0.0)
+    for patch in patches {
+        let lane = song.track("Test",patch,0.25,0.0,0.1)
+        song.put(lane,0.0,55,3.5,0.8,"ven")
+        render_track(song,lane,mut row)
+        let peak: f32 = 0.0
+        for x in row { assert x.is_finite(); peak = std.f32.max(peak,x.abs()) }
+        assert peak>0.0001
+        assert row[song.frames()-1]==0.0
+    }
+}
+
+test "solo intersects available tracks and mute takes precedence" {
+    assert audition(15u32,0u32,0u32)==15u32
+    assert audition(15u32,2u32,0u32)==13u32
+    assert audition(15u32,2u32,19u32)==1u32
+    assert audition(15u32,4u32,4u32)==0u32
+}
+
+test "the overview preserves a narrow attack" {
+    let src: [f32;6] = [0.0,0.0,0.0,0.0,1.0,0.0]
+    let dst: [f32;2] = [0.0,0.0]
+    trace_peaks(src,mut dst)
+    assert dst[0]==0.0 && dst[1]>0.6
+}

@@ -3,3 +3,4 @@
 /.blood/
 *.wav
 .DS_Store
+/.wrangler/

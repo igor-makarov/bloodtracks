@@ -1,0 +1,104 @@
+// Kick, backbeat, hats and sub adapted from Retake instruments/modern.blood.
+// Copyright (c) 2026 nodetool-ai. MIT, see licenses/Retake.txt.
+// Mono note accumulation, filter bank, shaping, tom and event seeds are local.
+namespace bloodtracks
+
+@derive(Copy)
+struct Noise { state: u64 }
+@inline fn Noise.next(mut r: Noise) -> f64 {
+    r.state = (r.state * 48271 + 1) % 2147483647
+    r.state.to_f64() * (2.0 / 2147483647.0) - 1.0
+}
+
+fn decay(seconds: f64) -> f64 { (-1.0 / (RATE * seconds)).exp() }
+@inline fn limit(x: f64) -> f64 { x / (1.0 + x*x).sqrt() }
+@inline fn ramp(x: f64) -> f64 { std.f64.clamp(x, 0.0, 1.0) }
+@inline fn pitch(midi: u64) -> f64 { 440.0 * ((midi.to_f64() - 69.0) * 0.0577622650466621).exp() }
+
+fn length(out: [f32], e: Event, dur: f64) -> u64 {
+    std.num.min(out.len() - e.start, (dur * RATE).to_u64())
+}
+@inline fn add(mut out: [f32], e: Event, i: u64, n: u64, x: f64) {
+    let release = std.f64.min(1.0, (n - i).to_f64() / 120.0)
+    out[e.start+i] += (x * e.gain * release).to_f32()
+}
+
+fn kick(mut out: [f32], e: Event, tom: bool) {
+    let n = length(out, e, 0.55)
+    let rng = Noise { state: e.seed }
+    let tick = Svf.new(3430.0, 0.8)
+    let hz = if tom { pitch(e.midi) } else { 54.0 }
+    let sweep = if tom { 25.0 } else { 87.0 }
+    let body: f64 = 1.0; let bend: f64 = 1.0; let attack: f64 = 1.0; let phase: f64 = 0.0
+    let fall = decay(if tom { 0.101 } else { 0.085 })
+    let drop = decay(0.016); let strike = decay(0.0035)
+    for i in 0..n {
+        phase += (hz + sweep * (bend + 3.8 * attack * e.gain)) / RATE
+        let hit = tick.run(rng.next()).band * 0.47 * attack
+        let warm = sine(phase) + 0.18 * sine(2.0 * phase) * body
+        let knock = 0.72 * attack * sine(380.0 * i.to_f64() / RATE)
+        add(mut out, e, i, n, limit(1.75 * warm * body * (1.0 - 0.78 * bend) + hit + knock))
+        body *= fall
+        bend *= drop
+        attack *= strike
+    }
+}
+
+fn backbeat(mut out: [f32], e: Event, clap: bool) {
+    let n = length(out, e, 0.41)
+    let rng = Noise { state: e.seed }
+    let air = Svf.new(if clap { 1340.0 } else { 3210.0 }, 0.74)
+    let edge = Svf.new(6300.0, 0.72)
+    let pitch = 188.0 + rng.next() * 4.0
+    let phase: f64 = 0.0; let env: f64 = 1.0; let snap: f64 = 1.0; let burst: f64 = 1.0
+    let release = decay(0.082); let crack = decay(0.009); let slap = decay(0.003)
+    for i in 0..n {
+        if i == 432 || i == 1008 { burst = if clap { 1.35 } else { 0.30 } }
+        phase += pitch * (1.0 + 0.48 * snap) / RATE
+        let shell = sine(phase) + 0.43*sine(phase*1.71) + 0.60*snap*sine(phase*4.12)
+        let wire = air.run(rng.next()).band + 0.31 * edge.run(rng.next()).high
+        let dry = if clap { 0.0 } else { shell * env * env * 0.47 }
+        add(mut out, e, i, n, limit(1.8 * (dry + wire * (env + burst + 0.38*snap))))
+        env *= release
+        snap *= crack
+        burst *= slap
+    }
+}
+
+fn cymbal(mut out: [f32], e: Event, shaker: bool) {
+    let open = e.gate > 0.14
+    let rng = Noise { state: e.seed }
+    let n = length(out, e, if open { e.gate + 0.09 } else { 0.18 })
+    let hp = Svf.new(if shaker { 3700.0 } else { 6500.0 }, 0.73)
+    let hp2 = Svf.new(5470.0, 0.78)
+    let sparkle = Svf.new(10300.0, 0.81)
+    let env: f64 = 1.0; let tick: f64 = 1.0
+    let fall = decay(if open { 0.12 } else if shaker { 0.042 } else { 0.029 })
+    let choke = decay(0.012); let click = decay(0.0025)
+    let attack = if shaker { 0.008 } else { 0.0006 }
+    for i in 0..n {
+        let t = i.to_f64() / RATE
+        let x = rng.next()
+        let air = 0.82 * hp2.run(hp.run(x).high).high + 0.55 * sparkle.run(x).band
+        let ring = if shaker { 0.0 } else { (0.14*sine(t*8560.0)+0.10*sine(t*12680.0))*(0.35+0.65*tick) }
+        add(mut out, e, i, n, (air+ring)*env*ramp(t/attack)*(1.0+0.5*tick))
+        env *= if open && t >= e.gate { choke } else { fall }
+        tick *= click
+    }
+}
+
+fn sub_bass(mut out: [f32], e: Event) {
+    let n = length(out, e, e.gate + 0.14)
+    let hz = pitch(e.midi)
+    let bend = 0.56; let drop = decay(0.012)
+    let env: f64 = 1.0; let fall = decay(0.92); let release = decay(0.018)
+    let phase: f64 = 0.0
+    for i in 0..n {
+        let sec = i.to_f64()/RATE
+        phase += hz * (1.0+bend)/RATE
+        let tone = sine(phase) + 0.17*env*sine(2.0*phase)
+        add(mut out, e, i, n, limit((1.1+e.gain)*tone*ramp(sec*650.0)*env))
+        bend *= drop
+        env *= if sec < e.gate { fall } else { release }
+    }
+}

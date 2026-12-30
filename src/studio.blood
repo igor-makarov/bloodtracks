@@ -1,0 +1,94 @@
+namespace bloodtracks
+
+/// Each row is a full-length mono stem. No processing state is shared between rows.
+pub fn render_track(s: Score, lane: u64, mut dst: [f32]) {
+    assert dst.len() == s.frames()
+    for i in 0..dst.len() { dst[i] = 0.0 }
+    let t = s.tracks[lane]
+    for event in t.notes { play_note(mut dst,event,t.patch) }
+    // A final safety ramp even for a note written across the end of the song.
+    let tail = std.num.min(1440u64,dst.len())
+    for i in 0..tail { dst[dst.len()-1-i] *= i.to_f32()/tail.to_f32() }
+}
+
+/// One peak per bin. The viewer never needs the full set of stem buffers.
+pub fn peaks(src: [f32], mut dst: [f32]) {
+    for i in 0..dst.len() {
+        let a = i*src.len()/dst.len()
+        let b = (i+1)*src.len()/dst.len()
+        let hi: f32 = 0.0
+        for j in a..b { hi = std.f32.max(hi,src[j].abs()) }
+        dst[i] = hi
+    }
+}
+
+/// Two planar output channels plus a send scratch channel. The mask is an
+/// audition control. Neither it nor the playhead is ever stored in a score.
+pub fn mix(s: Score, stems: [f32], mask: u32, mut bus: [f32]) {
+    let n = s.frames()
+    assert bus.len() == 3*n && stems.len() == n*s.tracks.len()
+    for i in 0..bus.len() { bus[i] = 0.0 }
+    for lane in 0..s.tracks.len() {
+        if mask & (1u32 << lane.to_u32()) == 0u32 { continue }
+        let t = s.tracks[lane]
+        let l = (t.gain * (0.5-0.5*t.pan).sqrt()).to_f32()
+        let r = (t.gain * (0.5+0.5*t.pan).sqrt()).to_f32()
+        let send = (t.gain * t.send).to_f32()
+        let offset = lane*n
+        for i in 0..n {
+            let x = stems[offset+i]
+            bus[i] += l*x
+            bus[n+i] += r*x
+            bus[2*n+i] += send*x
+        }
+    }
+    // Cross-fed short room plus a quiet tape slap. Delay lengths are samples at 48 kHz.
+    let left: [f32; 2161] = [0.0; 2161]
+    let right: [f32; 2767] = [0.0; 2767]
+    let a: f32 = 0.0; let b: f32 = 0.0
+    let dc_l: f32 = 0.0; let dc_r: f32 = 0.0
+    let drive = s.master.to_f32()
+    for i in 0..n {
+        let dry = bus[2*n+i]
+        let slap = if i>=5693 { bus[2*n+i-5693]*0.44 } else { 0.0 }
+        a += 0.36*(left[i%2161]-a)
+        b += 0.41*(right[i%2767]-b)
+        left[i%2161] = dry + 0.47*b + 0.23*a
+        right[i%2767] = dry + 0.52*a - 0.25*b
+        let l = bus[i] + a*0.59 + slap
+        let r = bus[i+n] + b*0.59 + slap*0.74
+        dc_l += 0.0019*(l-dc_l)
+        dc_r += 0.0019*(r-dc_r)
+        let fade = std.f32.min(1.0,(n-i-1).to_f32()/2400.0)
+        bus[i] = master((l-dc_l)*drive)*fade
+        bus[i+n] = master((r-dc_r)*drive)*fade
+    }
+}
+
+@inline fn master(x: f32) -> f32 { 0.974*x / (1.0 + x*x).sqrt() }
+
+/// Signed PCM16, stereo, interleaved only at the file boundary.
+pub fn wav(bus: [f32], frames: u64) -> Vec<u8> {
+    let size = frames.to_u32()*4u32
+    let b = std.bytes.Bytes.with_capacity(frames*4+44)
+    b.push_str("RIFF")
+    b.push_u32_le(36u32+size)
+    b.push_str("WAVEfmt ")
+    b.push_u32_le(16u32)
+    b.push_u16_le(1u16)
+    b.push_u16_le(2u16)
+    b.push_u32_le(RATE.to_u32())
+    b.push_u32_le(RATE.to_u32()*4u32)
+    b.push_u16_le(4u16)
+    b.push_u16_le(16u16)
+    b.push_str("data")
+    b.push_u32_le(size)
+    for i in 0..frames {
+        for channel in 0..2 {
+            let x = std.f32.clamp(bus[channel*frames+i],-1.0,1.0)
+            let pcm = (x*32767.0).round().to_i64()
+            b.push_u16_le(((pcm+65536)%65536).to_u16())
+        }
+    }
+    std.bytes.Bytes.into_vec(move b)
+}

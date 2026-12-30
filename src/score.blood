@@ -1,0 +1,86 @@
+namespace bloodtracks
+
+/// Scores use absolute sixteenth-note positions. Fractional steps are legal.
+/// Events carry their own synthesis seed, independent of render and insertion order.
+@derive(Copy, Eq, Show)
+pub enum Patch {
+    Kick, Snare, Clap, Hat, Shaker, Tom, Bass, Sub, Clav, Brass, Organ,
+    Tine, Bell, Pluck, Lead, Choir
+}
+
+pub struct Event {
+    start: u64
+    gate: f64
+    midi: u64
+    gain: f64
+    seed: u64
+    syllable: str = ""
+}
+
+pub struct Track {
+    name: str
+    patch: Patch
+    gain: f64
+    pan: f64
+    send: f64
+    notes: Vec<Event> = []
+}
+
+pub struct Section { bar: u64, name: str }
+
+pub struct Score {
+    title: str
+    credit: str = ""
+    bpm: u64
+    bars: u64
+    beats: u64 = 4
+    swing: f64 = 0.0
+    seed: u64 = 1
+    master: f64 = 1.0
+    tracks: Vec<Track> = []
+    sections: Vec<Section> = []
+}
+
+pub fn Score.step(s: Score) -> f64 { 15.0 / s.bpm.to_f64() }
+pub fn Score.frames(s: Score) -> u64 {
+    (s.step() * (s.bars * s.beats * 4).to_f64() * RATE + 0.5).to_u64()
+}
+
+pub fn Score.section(mut s: Score, bar: u64, name: str) {
+    assert bar < s.bars
+    if !s.sections.is_empty() { assert bar > s.sections[s.sections.len()-1].bar }
+    s.sections.push(Section { bar, name: name.clone() })
+}
+
+/// Add a channel with a fixed mix. The player may audition a subset of the channels.
+pub fn Score.track(mut s: Score, name: str, patch: Patch, gain: f64, pan: f64, send: f64) -> u64 {
+    assert pan >= -1.0 && pan <= 1.0 && gain >= 0.0 && send >= 0.0
+    assert s.tracks.len() < 24
+    let id = s.tracks.len()
+    s.tracks.push(Track { name: name.clone(), patch, gain, pan, send })
+    id
+}
+
+pub fn Score.put(mut s: Score, lane: u64, at: f64, midi: u64, length: f64,
+                 gain: f64, syllable: str = "") {
+    assert at >= 0.0 && midi <= 127 && length > 0.0 && gain >= 0.0
+    // Piecewise-linear swing. Length and phase of a whole beat stay fixed.
+    let sub = at - 2.0 * (at * 0.5).floor()
+    let delay = (1.0 - (sub - 1.0).abs()) * s.swing
+    let start = ((at + delay) * s.step() * RATE + 0.5).to_u64()
+    assert start < s.frames()
+    let seed = s.seed % 99991 + start * 17 + midi * 509 + lane * 1103
+    let gate = s.step() * length
+    s.tracks[lane].notes.push(Event { start, midi, gain, gate, seed, syllable: syllable.clone() })
+}
+
+/// Step notation for percussion. X = accent, x = hit, o = open, + = ghost.
+pub fn Score.grid(mut s: Score, lane: u64, at: f64, line: str, gain: f64 = 1.0) {
+    for i in 0..line.len() {
+        let k = line.byte(i)
+        if k == 46u8 { continue }
+        assert k == 88u8 || k == 120u8 || k == 111u8 || k == 43u8
+        let vel = if k == 88u8 { 1.0 } else if k == 43u8 { 0.32 } else { 0.72 }
+        s.put(lane, at + i.to_f64(), 48, if k == 111u8 { 1.95 } else { 0.5 }, vel * gain)
+    }
+}

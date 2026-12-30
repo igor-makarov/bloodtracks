@@ -1,0 +1,84 @@
+namespace bloodtracks
+
+/// Small source-filter singing synthesizer. A note spells a syllable, e.g. "ven",
+/// "doo", "shai". This is a phonetic alphabet, not a natural-language reader.
+/// Move the resonances as the mouth opens, rounds, and closes. Noise supplies
+/// fricatives and short bursts, a glottal pulse supplies the pitched part.
+@derive(Copy)
+struct Mouth { f1: f64, f2: f64, f3: f64 }
+
+fn mouth(letter: u8) -> Mouth {
+    if letter == 97u8 { return Mouth { f1: 735.0, f2: 1200.0, f3: 2520.0 } } // a
+    if letter == 101u8 { return Mouth { f1: 530.0, f2: 1860.0, f3: 2530.0 } } // e
+    if letter == 105u8 || letter == 121u8 { return Mouth { f1: 310.0, f2: 2260.0, f3: 3000.0 } } // i,y
+    if letter == 111u8 { return Mouth { f1: 480.0, f2: 890.0, f3: 2480.0 } } // o
+    if letter == 117u8 || letter == 119u8 { return Mouth { f1: 345.0, f2: 810.0, f3: 2250.0 } } // u,w
+    if letter == 114u8 { return Mouth { f1: 430.0, f2: 1250.0, f3: 1670.0 } } // r
+    if letter == 110u8 || letter == 109u8 { return Mouth { f1: 260.0, f2: 1270.0, f3: 2190.0 } } // n,m
+    Mouth { f1: 410.0, f2: 1520.0, f3: 2640.0 }
+}
+
+fn between(x: f64, y: f64, p: f64) -> f64 { x + (y-x)*p }
+fn shift(a: Mouth, b: Mouth, p: f64) -> Mouth {
+    Mouth { f1: between(a.f1,b.f1,p), f2: between(a.f2,b.f2,p), f3: between(a.f3,b.f3,p) }
+}
+fn vowel(l: u8) -> bool { l==97u8 || l==101u8 || l==105u8 || l==111u8 || l==117u8 }
+fn noisy(l: u8) -> bool { l==115u8 || l==122u8 || l==102u8 || l==104u8 || l==118u8 }
+
+fn sing(mut out: [f32], e: Event, choir: bool) {
+    let word = if e.syllable.is_empty() { "ah" } else { e.syllable.clone() }
+    let first = word.byte(0)
+    let last = word.byte(word.len()-1)
+    let core: u64 = 0
+    while core+1 < word.len() && !vowel(word.byte(core)) { core += 1 }
+    let start = if core > 0 { mouth(word.byte(core-1)) } else { mouth(first) }
+    let center = mouth(word.byte(core))
+    let tail = if last==104u8 { center } else { mouth(last) }
+    let hiss = noisy(first)
+    let voiced = vowel(first) || first==109u8 || first==110u8 || first==114u8 || first==108u8 || first==119u8
+    let onset = std.f64.min(e.gate*0.32, if core==0 { 0.008 } else if hiss { 0.062 } else if voiced { 0.045 } else { 0.019 })
+    let n = length(out,e,e.gate+0.040)
+    let noise = Noise { state: e.seed }
+    let hz = pitch(e.midi) * (1.0 + 0.013*noise.next())
+    let scale = (if choir { 1.13 } else { 0.96 }) + 0.026 * noise.next()
+    let f1 = Svf {}; let f2 = Svf {}; let f3 = Svf {}
+    let fric = Svf.new(if word.starts_with("sh") { 3200.0 } else if hiss { 6100.0 } else { 2350.0 },0.94)
+    let glottis = Osc {}; let harmony = Osc {}
+    let air: f64 = 0.0; let lp: f64 = 0.0
+    let depth = noise.next()*0.047
+    // Short unstressed syllables slide down from the preceding accent.
+    // Longer calls scoop up to a vowel and fall into the final consonant.
+    let inflection = if choir { 0.0 } else if e.gain<0.8 { -0.12 } else { 0.16 }
+    for i in 0..n {
+        let t = i.to_f64()/RATE
+        let u = ramp(t/e.gate)
+        let opening = ramp((t-onset*0.55)/0.053)
+        let closing = ramp((u-0.53)*2.3)
+        if i%16 == 0 {
+            let m = shift(shift(start,center,opening),tail,closing)
+            f1.set(m.f1*scale,m.f1/102.0)
+            f2.set(m.f2*scale,m.f2/132.0)
+            f3.set(m.f3*scale,m.f3/185.0)
+        }
+        let breath = noise.next()
+        air += 0.045*(breath-air)
+        let vibrato = (if choir { 0.015 } else { 0.009 })*sine(5.35*t)*ramp(t*4.2)
+        let bend: f64 = 0.055*sine(u*0.61) - (0.11+depth)*(1.0-ramp(t*19.0)) - (0.075+depth)*closing
+        let freq = hz*(1.0+bend+vibrato+0.024*air+inflection*(sine(u*0.55)-0.55))
+        let p = glottis.step(freq)
+        let pulse = if p < 0.59 { sine(p/1.18) } else { 0.0 }
+        let rasp = if choir { 0.42*harmony.saw(freq*0.987) } else { 0.0 }
+        let source = 0.57*(2.0*p-1.0) - 0.95*(pulse-0.375) + 0.045*breath + rasp
+        lp += 0.36*(source-lp)
+        // Parallel formants, alternating sign. Normalize each filter by its Q.
+        let v = f1.run(lp).band*f1.k - 0.77*f2.run(lp).band*f2.k + 0.60*f3.run(lp).band*f3.k
+        let env = if voiced { (0.45+0.55*opening)*ramp(t*140.0) } else { ramp((t-onset)*91.0) }
+        let close = if last==110u8 || last==109u8 || noisy(last) && last!=104u8 { 1.0-0.78*closing } else { 1.0 }
+        let consonant = if voiced { 0.0 } else if hiss { 0.20*ramp((onset-t)*90.0) } else { 0.54*fall(t,0.006) }
+        let ending = if last==115u8 || last==116u8 || last==107u8 { 0.25*ramp((u-0.86)*11.0) } else { 0.0 }
+        let edge = fric.run(breath).band*(consonant+ending)*ramp(t*540.0)
+        let voice = (2.25*v + 0.16*lp + 0.054*sine(p))*env*close
+        let gain = ramp((e.gate+0.04-t)*18.0)*(1.0-0.24*u)
+        add(mut out,e,i,n,limit(1.55*(voice+edge))*gain)
+    }
+}

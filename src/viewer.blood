@@ -1,0 +1,60 @@
+/// Playback-only display math. There is no path from a view operation to a Score.
+namespace bloodtracks
+
+@export("bt_monitor")
+pub fn audition(all: u32, muted: u32, solo: u32) -> u32 {
+    let selection = if solo == 0u32 { all } else { all & solo }
+    selection ^ (selection & muted)
+}
+
+/// Resample an envelope at the actual device-pixel width. Preserve transients
+/// when zoomed out. Return relative heights so quiet instruments remain legible.
+@export("bt_scope")
+pub fn trace_peaks(input: [f32], mut out: [f32]) {
+    if input.len()==0 { return }
+    let peak: f32 = 0.0001
+    for value in input { peak = std.f32.max(peak, value) }
+    for j in 0..out.len() {
+        let a = j*input.len()/out.len()
+        let b = (j+1)*input.len()/out.len()
+        let high = input[a]
+        let sum: f32 = 0.0
+        for k in a..b {
+            high = std.f32.max(high,input[k])
+            sum += input[k]
+        }
+        let avg = if b>a { sum/(b-a).to_f32() } else { high }
+        let amp = (high*0.70 + avg*0.30)/peak
+        out[j] = 0.62*amp + 0.38*amp.sqrt()
+    }
+}
+
+fn hill(x: f64, width: f64) -> f64 { (-(x*x)/(width*width)).exp() }
+
+/// A mesh of phase-shifted traces, driven by the transport and live amplitude.
+/// The canvas host strokes normalized line segments returned by this module.
+@export("bt_ribbon")
+pub fn ribbon(time: f64, energy: f64, rows: u32, mut out: [f32]) {
+    let height = rows.to_u64()
+    if height<2 { return }
+    let width = out.len()/height
+    if width<2 { return }
+    let t = time*0.085
+    let scale = 0.86 + 0.18*ramp(energy)
+    for j in 0..height {
+        let z = j.to_f64()/(height-1).to_f64()
+        let drift = 0.03*sine(t+z*0.2)
+        for i in 0..width {
+            let x = i.to_f64()/(width-1).to_f64()
+            let a = x-0.25-0.085*z+drift
+            let b = x-0.50-0.15*z-drift
+            let c = x-0.75-0.08*z+drift
+            let wave = 0.22*hill(a,0.115)*sine(4.1*a+0.12-z*0.37+t) +
+                0.52*hill(b,0.144)*sine(3.5*b-0.25+0.47*z-t*0.81) +
+                0.26*hill(c,0.087)*sine(4.4*c+z*0.25+0.1+t)
+            let edges = ramp(x*9.0)*ramp((1.0-x)*9.0)
+            let swell = (z-0.5)*(0.11+0.14*sine(x*2.3+t)) + 0.035*sine(5.0*x-0.6*z+t)
+            out[j*width+i] = (0.50+edges*0.71*(scale*wave+swell)).to_f32()
+        }
+    }
+}

@@ -1,0 +1,152 @@
+/// Switchboard — an original short for two synthetic singers and a six-piece band.
+/// Change this file and rebuild. Time is in sixteenths, pitch in MIDI notes.
+namespace bloodtracks
+
+pub fn compose() -> Score {
+    let s = Score {
+        title: "Switchboard", credit: "Original demo", bpm: 112, bars: 24, swing: 0.085,
+        seed: 1701, master: 1.32
+    }
+    //                             patch    level   pan   room
+    let lead = s.track("Lead vocal", .Lead, 0.52, 0.00, 0.22)
+    let choir = s.track("Chorus", .Choir, 0.30, -0.18, 0.43)
+    let horns = s.track("Brass", .Brass, 0.20, 0.32, 0.25)
+    let keys = s.track("Clavinet", .Clav, 0.22, -0.42, 0.19)
+    let bass = s.track("Bass", .Bass, 0.40, 0.00, 0.02)
+    let kick = s.track("Kick", .Kick, 0.53, 0.00, 0.02)
+    let snare = s.track("Snare", .Snare, 0.39, 0.06, 0.25)
+    let hats = s.track("Hi-hat", .Hat, 0.19, 0.38, 0.09)
+
+    s.section(0, "Intro")
+    s.section(2, "Verse")
+    s.section(8, "Hook")
+    s.section(12, "Break")
+    s.section(16, "Reprise")
+    s.section(22, "Outro")
+
+    for bar in 0..s.bars {
+        let at = bar.to_f64()*16.0
+        let end = bar == 23
+        let fill = bar%4 == 3
+        let hook = (bar>=8 && bar<12) || (bar>=16 && bar<22)
+        let drop = bar==12 || bar==13
+        let root = changes(bar)
+        let minor = root == 42 || root == 40
+        if end {
+            s.grid(kick, at, "X..x..X")
+            s.grid(snare, at, "....x.X")
+            s.grid(hats, at, "x.x.x.o")
+        } else {
+            if !drop {
+                s.grid(kick, at, if fill { "X..x..x.X.x...x." } else { "X.....x.X..x..+." })
+            }
+            s.grid(snare, at, if fill { "....X..+.+..X.xx" } else { "....X....+..X..+" }, if drop { 0.43 } else { 1.0 })
+            s.grid(hats, at, if bar%2==0 { "x.X+x.x.X.x+x.o." } else { "X.x.x.o.x+X.x.x+" })
+        }
+        // The pickup anticipates the next chord. Keep the break almost empty.
+        if bar>0 && !drop {
+            s.put(bass,at,root,2.5,1.0)
+            s.put(bass,at+3.0,root+12,0.82,0.57)
+            s.put(bass,at+5.9,root+7,1.7,0.88)
+            if !end {
+                s.put(bass,at+8.0,root,2.0,0.92)
+                s.put(bass,at+10.1,root+10,0.75,0.52)
+                s.put(bass,at+11.0,root+12,1.9,0.86)
+                s.put(bass,at+14.5,changes(bar+1)-1,1.0,0.60)
+            }
+        }
+        if !drop || bar==13 {
+            stab(mut s,keys,at+2.0,root,minor,0.76,0.82)
+            stab(mut s,keys,at+5.05,root,minor,0.41,0.44)
+            if !end {
+                stab(mut s,keys,at+7.0,root,minor,1.10,0.88)
+                stab(mut s,keys,at+10.0,root,minor,0.6,0.62)
+                if !fill { stab(mut s,keys,at+13.95,root,minor,0.9,0.78) }
+            }
+        }
+        if hook || bar==1 || bar==7 || bar==15 || bar>=22 {
+            let off = if end { 0.0 } else if bar%2==1 { 9.0 } else { 1.0 }
+            stab(mut s,horns,at+off,root,minor,1.2,0.85)
+            stab(mut s,horns,at+off+3.0,root,minor,if fill { 2.5 } else { 1.4 },0.69)
+            if end { stab(mut s,horns,at+6.0,root,minor,4.0,0.94) }
+        }
+        if bar>=2 && bar<=22 {
+            if hook {
+                refrain(mut s,lead,choir,at,bar%2==0)
+            } else {
+                chatter(mut s,lead,at,bar%4,if drop { 3 } else { 0 })
+                if bar%2==1 {
+                    answer(mut s,choir,at+10.15,61,"vay")
+                    answer(mut s,choir,at+13.0,59,"nau")
+                }
+            }
+        }
+    }
+    s.put(lead,27.0,49,1.8,0.92,"ka")
+    s.put(lead,29.0,52,2.5,0.85,"lou")
+    s.put(lead,368.0,54,2.7,0.98,"bem")
+    answer(mut s,choir,374.0,61,"ow")
+    s
+}
+
+fn changes(bar: u64) -> u64 {
+    let roots: [u64; 8] = [42,42,42,40,42,45,35,37]
+    if bar==23 { return 42 }
+    if bar>=8 && bar<12 { return roots[bar-4] }
+    roots[bar%8]
+}
+
+fn stab(mut s: Score, id: u64, at: f64, root: u64, minor: bool, gate: f64, power: f64) {
+    let third: u64 = if minor { 3 } else { 4 }
+    let high = root + (if root < 40 { 24 } else { 12 })
+    s.put(id,at,high+third,gate,power*0.82)
+    s.put(id,at+0.035,high+10,gate,power*0.72)
+    s.put(id,at+0.072,high+14,gate,power*0.60)
+}
+
+/// Invented syllables with a loose, speech-like pitch contour.
+fn chatter(mut s: Score, id: u64, at: f64, turn: u64, lift: u64) {
+    // The long calls tumble over the beat. The shorter ones leave the last
+    // beat and a half open for a two-voice reply.
+    let words = if turn == 0 { "wesh de ron nai ven da shom bi raun" }
+        else if turn == 1 { "flai tum bi za wen" }
+        else if turn == 2 { "voon de la skim bo ra til de shai" }
+        else { "nem sha lo di gan" }
+    let line = words.split(" ")
+    let notes: [u64; 9] = [48,47,50,52,48,46,49,47,45]
+    let times: [f64; 9] = [0.0,1.92,3.05,4.0,6.95,8.05,9.08,11.09,12.0]
+    let pickup: [f64; 5] = [0.42,2.94,4.03,5.16,6.8]
+    for j in 0..line.len() {
+        let short = line.len()==5
+        let pos = if short { pickup[j] } else { times[j] }
+        let last = j+1==line.len()
+        let next = if last { pos+2.65 } else if short { pickup[j+1] } else { times[j+1] }
+        let stress = if last || j==0 || j==3 || j==6 { 1.0 } else { 0.72 }
+        let key = notes[(j+turn)%9]+lift
+        s.put(id,at+pos+0.08,key,next-pos-0.045,stress,line[j])
+    }
+}
+
+fn answer(mut s: Score, id: u64, at: f64, key: u64, word: str) {
+    s.put(id,at,key,2.45,0.85,word)
+    s.put(id,at+0.09,key-7,2.34,0.68,word)
+}
+
+fn refrain(mut s: Score, id: u64, choir: u64, at: f64, call: bool) {
+    if call {
+        s.put(id,at,54,2.4,1.0,"weh")
+        s.put(id,at+2.9,57,1.7,0.86,"ba")
+        s.put(id,at+5.0,61,3.4,0.95,"lou")
+        s.put(id,at+9.0,59,1.7,0.80,"ren")
+        s.put(id,at+11.0,56,1.5,0.8,"da")
+        s.put(id,at+13.0,54,2.5,0.93,"vay")
+        answer(mut s,choir,at+5.25,64,"oo")
+    } else {
+        s.put(id,at+0.1,52,2.0,0.91,"zun")
+        s.put(id,at+3.0,49,1.4,0.82,"ka")
+        s.put(id,at+5.0,52,2.33,0.95,"dow")
+        answer(mut s,choir,at+8.0,61,"weh")
+        answer(mut s,choir,at+11.0,64,"ba")
+        answer(mut s,choir,at+13.0,61,"lou")
+    }
+}

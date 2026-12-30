@@ -1,0 +1,55 @@
+namespace bloodtracks
+
+/// The native entry point uses the same functions as the browser worker.
+fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    let name = if args.is_empty() { "inspect" } else { args[0].clone() }
+    if name != "render" && name != "inspect" && name != "check" {
+        std.sys.Stdio.eprintln("Usage: bloodtracks inspect | check | render [mix.wav]")
+        return 2u8
+    }
+    let s = compose()
+    let n = s.frames()
+    std.sys.Stdio.write_out("${s.title} / ${s.bpm} BPM / ${s.bars} bars / ${n} frames at 48000 Hz\n")?
+    for t in s.tracks {
+        let voice = std.text.show(t.patch)
+        std.sys.Stdio.write_out("${t.name}  ${voice}  ${t.notes.len()} events\n")?
+    }
+    if name == "inspect" { return 0u8 }
+    let rows = Vec.filled<f32>(n*s.tracks.len(),0.0)
+    for id in 0..s.tracks.len() {
+        render_track(s,id,mut rows.items.slice_mut(id*n,(id+1)*n))
+        let peak: f32 = 0.0
+        for j in id*n..(id+1)*n {
+            let x = rows[j]
+            if !x.is_finite() { return 1u8 }
+            peak = std.f32.max(peak,x.abs())
+        }
+        if peak==0.0 {
+            std.sys.Stdio.eprintln("Silent track: ${s.tracks[id].name}")
+            return 1u8
+        }
+    }
+    let bus = Vec.filled<f32>(3*n,0.0)
+    mix(s,rows,0xffffffffu32,mut bus)
+    let peak: f32 = 0.0
+    let power: f64 = 0.0
+    for j in 0..n*2 {
+        let x = bus[j]
+        if !x.is_finite() || x.abs()>=1.0 { return 1u8 }
+        peak = std.f32.max(peak,x.abs())
+        power += x.to_f64()*x.to_f64()
+    }
+    if peak==0.0 { return 1u8 }
+    let rms = (power/(n*2).to_f64()).sqrt()
+    std.sys.Stdio.write_out("Master peak ${peak}, RMS ${rms}\n")?
+    if name == "render" {
+        let path = if args.len()>1 { args[1].clone() } else { "mix.wav" }
+        std.sys.Fs.write(path,wav(bus,n))?
+        std.sys.Stdio.write_out("Wrote ${path}\n")?
+    }
+    0u8
+}
+
+pub fn main() -> u8 fails { std.sys.IoError } {
+    provide { std.sys.Host } { command(std.os.args())? }
+}

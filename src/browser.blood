@@ -1,0 +1,62 @@
+/// Host functions take caller-owned buffers. The host has no score, synth or mixer.
+namespace bloodtracks
+
+@derive(std.Json)
+struct DisplayTrack { name: str, patch: str, hits: Vec<Hit> }
+@derive(std.Json)
+struct Hit { frame: u64, duration: u64, note: u64, phone: str }
+@derive(std.Json)
+struct Marker { bar: u64, label: str }
+@derive(std.Json)
+struct View {
+    title: str, credit: str, bpm: u64, beats: u64, bars: u64, frames: u64, rate: u64,
+    tracks: Vec<DisplayTrack>, sections: Vec<Marker>
+}
+
+/// Read-only transport metadata serialized in memory. It is never an input.
+@export("bt_view")
+pub fn view_data(mut dst: [u8]) -> u32 {
+    let s = compose()
+    let v = View { title: s.title.clone(), credit: s.credit.clone(), bpm: s.bpm, beats: s.beats, bars: s.bars,
+        frames: s.frames(), rate: RATE.to_u64(), tracks: [], sections: [] }
+    for t in s.tracks {
+        let row = DisplayTrack { name: t.name.clone(), patch: std.text.show(t.patch), hits: [] }
+        for h in t.notes {
+            row.hits.push(Hit { frame: h.start, duration: (h.gate*RATE).to_u64(),
+                                note: h.midi, phone: h.syllable.clone() })
+        }
+        v.tracks.push(move row)
+    }
+    for m in s.sections { v.sections.push(Marker { bar: m.bar, label: m.name.clone() }) }
+    let info = std.json.encode(v)
+    if info.len() <= dst.len() {
+        for i in 0..info.len() { dst[i] = info.byte(i) }
+    }
+    info.len().to_u32()
+}
+
+@export("bt_track")
+pub fn track_data(id: u32, mut dst: [f32], mut preview: [f32]) -> u32 {
+    let s = compose()
+    if id.to_u64() >= s.tracks.len() || dst.len()!=s.frames() { return 0u32 }
+    render_track(s, id.to_u64(), mut dst)
+    peaks(dst,mut preview)
+    1u32
+}
+
+@export("bt_mix")
+pub fn mix_data(src: [f32], mask: u32, mut dst: [f32]) -> u32 {
+    let s = compose()
+    if src.len()!=s.frames()*s.tracks.len() || dst.len()!=s.frames()*3 { return 0u32 }
+    mix(s,src,mask,mut dst)
+    1u32
+}
+
+@export("bt_wav")
+pub fn wav_data(src: [f32], mut dst: [u8]) -> u32 {
+    let n = compose().frames()
+    if src.len()<n*2 || dst.len()<n*4+44 { return 0u32 }
+    let bytes = wav(src,n)
+    for i in 0..bytes.len() { dst[i] = bytes[i] }
+    bytes.len().to_u32()
+}

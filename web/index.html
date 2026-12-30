@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#090909">
+<title>Bloodtracks</title>
+<link rel="icon" href="./drop.svg">
+<link rel="preload" href="./anton.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="./openmono.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./player.mjs"></script>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3ZM16 9Q18.5 12 16 15M19 6Q24 12 19 18"/></symbol>
+  <symbol id="silent" viewBox="0 0 24 24"><path d="M3 9H7L12 5V19L7 15H3ZM16 10L21 15M21 10L16 15"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3L22 12L6 21Z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="5" stroke-linecap="butt" d="M8 4V20M17 4V20"/></symbol>
+</svg>
+<header><nav class="wrap">
+  <div class="brand"><img src="./drop.svg" width="30" height="37" alt="">Bloodtracks</div>
+  <button id="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><svg viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2M5 12h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2m3.3 0h.2M8 15h8"/></svg></button>
+  <a href="https://github.com/igor-makarov/bloodtracks" target="_blank" rel="noopener">GitHub<svg viewBox="0 0 24 24"><path d="M5 19L19 5M6 5H19V18"/></svg></a>
+</nav></header>
+<main class="wrap">
+  <section class="hero" aria-label="Now loaded">
+    <div><div class="micro" id="credit"></div><h1 id="title">Bloodtracks</h1><div id="meta" class="micro">Loading score…</div></div>
+    <canvas id="ribbon" aria-hidden="true"></canvas>
+    <span id="caption" aria-hidden="true"></span>
+  </section>
+  <div class="transport">
+    <button id="start" title="Return to start (Home)" aria-label="Return to start" disabled>
+      <svg viewBox="0 0 24 24"><path d="M5 5v14" stroke-width="2.4"/><path fill="currentColor" stroke="none" d="M20 4L7 12L20 20Z"/></svg>
+    </button>
+    <button id="toggle" title="Play (Space)" aria-label="Play" disabled><svg><use href="#play"/></svg></button>
+    <button id="loop" title="Loop (L)" aria-label="Loop" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M2.5 11V9a3 3 0 0 1 3-3H20l-3-3m0 6 3-3M21.5 13v2a3 3 0 0 1-3 3H4l3 3m0-6-3 3"/></svg></button>
+    <div id="clock"><span id="current">0:00</span> <span class="dim">/ <span id="end">–:––</span></span></div>
+    <div class="output">
+      <button id="sound" title="Mute output (M)" aria-label="Mute output" aria-pressed="false"><svg><use href="#speaker"/></svg></button>
+      <input type="range" id="volume" aria-label="Playback volume" min="0" max="1" step="0.01" value="0.8">
+    </div>
+    <button id="wav" disabled title="Download active mix as WAV" aria-label="Download active mix as WAV">
+      <svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg> WAV
+    </button>
+    <div class="tabs" role="group" aria-label="View">
+      <button id="arrange" aria-pressed="true" aria-controls="tracks">
+        <svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4" stroke-width="2.2"/></svg>Tracks
+      </button>
+      <button id="code" aria-pressed="false" aria-controls="source">
+        <svg viewBox="0 0 24 24"><path d="M7 6L1.5 12 7 18m10-12 5.5 6-5.5 6M14 4l-4 16"/></svg>Code
+      </button>
+    </div>
+  </div>
+  <div id="tracks">
+    <div id="channels"><div class="trackhead micro"><span id="count">Tracks</span><button id="reset" hidden>Reset</button></div></div>
+    <div id="timeline" tabindex="0" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuenow="0" aria-valuemax="100">
+      <div id="sections"></div><div id="ruler"></div>
+      <div id="cursor"></div><div id="needle" hidden></div>
+    </div>
+  </div>
+  <section id="source" hidden>
+    <div class="filebar"><select aria-label="Source file" id="file"></select><span class="micro">Read only</span></div>
+    <pre tabindex="0" id="listing"></pre>
+  </section>
+  <footer>
+    <span class="status"><i></i><span role="status" id="state">Loading engine…</span></span>
+    <span id="detail"></span>
+    <a href="https://blood-lang.org/" target="_blank" rel="noopener">Built with <b>Blood</b> ↗</a>
+  </footer>
+  <noscript>Enable JavaScript and WebAssembly to render this score.</noscript>
+</main>
+<dialog aria-labelledby="shortcuts">
+  <button id="close" aria-label="Close shortcuts">×</button>
+  <h2 id="shortcuts">Player shortcuts</h2>
+  <dl>
+    <dt>Play or pause</dt><dd>Space</dd>
+    <dt>Seek one bar</dt><dd>← / →</dd>
+    <dt>Return to start</dt><dd>Home</dd>
+    <dt>Loop playback</dt><dd>L</dd>
+    <dt>Mute output</dt><dd>M</dd>
+    <dt>Reset track monitoring</dt><dd>R</dd>
+    <dt>Switch tracks / code</dt><dd>C</dd>
+    <dt>Show shortcuts</dt><dd>?</dd>
+  </dl>
+  <p>Select a track name to see its Blood code. M and S mute or solo tracks for playback and WAV export. The score stays read-only.</p>
+</dialog>
+</body>
+</html>

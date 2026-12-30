@@ -1,0 +1,8 @@
+Package {
+    name: "bloodtracks"
+    version: "0.1.0"
+    src: "src"
+    entry: "bloodtracks.main"
+    caps: [.Env, .Fs, .Stdio]
+    ffi: Ffi { symbols: ["bt_*"] }
+}
