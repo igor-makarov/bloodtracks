@@ -4,8 +4,9 @@ License: Creative Commons Attribution 4.0 International (CC BY 4.0)
 https://creativecommons.org/licenses/by/4.0/
 
 The three .btv files in Bloodtracks use the original English phoneme
-recordings in the Civet set at A2, E3 and A3. The sounds were selected,
-trimmed, resampled, filtered, levelled, spliced where needed and encoded
+recordings in Quoll (A2 and E3), Civet (A2, E3 and A3) and Phascogale
+(E3 and A3). The sounds were selected,
+trimmed, resampled, filtered, levelled, pitch analysed, spliced where needed and encoded
 as IMA ADPCM. Blood resynthesizes the timing and pitch at playback.
 Only the recorded sounds and their timing labels were used. The character,
 artwork and synthetic extension are excluded. No endorsement is implied.

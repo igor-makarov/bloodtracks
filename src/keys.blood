@@ -98,11 +98,91 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
         Patch.Pluck => string_note(mut out,e,patch),
         Patch.Brass => horn(mut out,e),
         Patch.Organ => keys(mut out,e,patch),
+        Patch.Guitar => six_string(mut out,e),
+        Patch.Piano => upright(mut out,e),
         Patch.Tine => keys(mut out,e,patch),
         Patch.Bell => keys(mut out,e,patch),
         Patch.Speech => {},
         Patch.Gang => {},
         Patch.Lead => {},
         Patch.Choir => {},
+    }
+}
+
+/// Upright piano. The hammer excites two slightly mismatched string courses.
+/// Upper partials are stretched and die well before the fundamental.
+fn upright(mut out: [f32], e: Event) {
+    let hz = pitch(e.midi)
+    let n = length(out,e,e.gate+0.114)
+    let rng = Noise { state: e.seed }
+    let wood = Svf.new(1600.0+400.0*rng.next(),1.45)
+    let finger = 1.0006+0.0012*rng.next()
+    let v = e.gain
+    let life = 0.75+180.0/hz
+    let attack: f64 = 1.0
+    let hard: f64 = 1.0
+    let body: f64 = 1.0
+    let overtone: f64 = 1.0
+    let a = decay(0.007)
+    let h = decay(0.082)
+    let b = decay(life*0.57)
+    let o = decay(life*0.27)
+    let damper = decay(0.026)
+    for i in 0..n {
+        let t = i.to_f64()/RATE
+        let p = hz*t
+        let knock = (0.28*wood.run(rng.next()).band+0.31*sine(5.017*p))*attack
+        let strings = (0.36*sine(p)+0.23*sine(p*finger)+0.12*sine(p*0.9975))*body
+        let harmonics = (0.29*sine(p*2.0008)+0.19*sine(p*3.003)+0.08*sine(p*4.007))*overtone
+        let clang = hard*(0.145*sine(p*6.031)+0.096*sine(p*7.05)+0.05*sine(p*9.106))
+        let x = (strings+harmonics+clang*v)*ramp(t*520.0)+knock
+        add(mut out,e,i,n,limit(1.58*x))
+        attack*=a
+        hard*=h
+        body*=b
+        overtone*=o
+        if t>e.gate { body*=damper; overtone*=damper; hard*=damper }
+    }
+}
+
+/// Slapped flatwound strings through a small, overdriven combo.
+/// Six partials, with pick position, palm muting and a bent attack.
+fn six_string(mut out: [f32], e: Event) {
+    let rng = Noise { state: e.seed }
+    let bright = e.gate>0.15
+    let open = if bright { 1.0 } else { 0.46 }
+    let body = Svf.new(660.0,0.75)
+    let cab = Svf.new(3680.0,0.71)
+    let bite = Svf.new(2130.0,1.32)
+    let p = Osc {}
+    let q = Osc {}
+    let hz = pitch(e.midi)
+    let n = length(out,e,e.gate+0.12)
+    let pull = if e.gain>0.91 { -0.088 } else { 0.016+0.011*rng.next() }
+    let timing = 16.0+2.0*rng.next()
+    let fade = decay(0.54*open)
+    let edge = decay(0.108*open)
+    let cut = decay(0.024)
+    let ring: f64 = 1.0
+    let wire: f64 = 1.0
+    let pick: f64 = 1.0
+    let pluck = decay(0.006)
+    for i in 0..n {
+        let t = i.to_f64()/RATE
+        let freq = hz*(1.0+pull*ramp(1.0-t*timing)+0.009*sine(t*5.46)*ramp(t*5.0))
+        let a = p.step(freq)
+        let b = q.step(freq*2.002)
+        let string = 0.65*sine(a)+0.38*sine(b)+0.29*sine(3.0*a)
+        let steel = 0.24*sine(2.0*b)-0.21*sine(5.0*a)+0.11*sine(3.0*b)
+        let noise = rng.next()*pick
+        let input = (string*ring+steel*wire)*ramp(t*870.0)+0.38*noise
+        let overtone = bite.run(input).band
+        let cone = cab.run(limit((input+0.46*overtone)*2.19)).low
+        let y = cone+0.46*body.run(cone).high
+        add(mut out,e,i,n,0.65*y)
+        pick*=pluck
+        wire*=edge
+        ring*=fade
+        if t>e.gate { ring*=cut; wire*=cut }
     }
 }

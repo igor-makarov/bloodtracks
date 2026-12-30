@@ -5,7 +5,7 @@ namespace bloodtracks
 @derive(Copy, Eq, Show)
 pub enum Patch {
     Kick, Snare, Clap, Hat, Shaker, Tom, Bass, Sub, Clav, Brass, Organ,
-    Tine, Bell, Pluck, Lead, Choir, Stomp, Slack, Jingle, Speech, Gang
+    Tine, Bell, Pluck, Lead, Choir, Stomp, Slack, Jingle, Speech, Gang, Piano, Guitar
 }
 
 pub struct Event {
@@ -19,6 +19,7 @@ pub struct Event {
     unit: u64 = 0
     shape: str = ""
     spans: str = ""
+    pickup: f64 = -1.0
 }
 
 pub struct Track {
@@ -29,6 +30,7 @@ pub struct Track {
     send: f64
     notes: Vec<Event> = []
     period: u64 = 0
+    cutoff: u64 = 0
     levels: Vec<f32> = []
 }
 
@@ -182,4 +184,31 @@ pub fn Score.say(mut s: Score, lane: u64, at: f64, word: Utterance, length: f64,
     s.tracks[lane].notes[id].unit = unit
     s.tracks[lane].notes[id].shape = shape.clone()
     s.tracks[lane].notes[id].spans = spans.clone()
+}
+
+
+/// Place the vowel on the beat. Consonants begin just before it, as in a
+/// vocal pickup. Each digit in rhythm counts sixteenths until the NEXT
+/// vowel or the end of the phrase. 5 in shape means the written key.
+pub fn Score.chant(mut s: Score, lane: u64, beat: f64, word: Utterance, key: u64,
+                   shape: str, rhythm: str, gain: f64 = 1.0) {
+    assert !shape.is_empty() && !rhythm.is_empty()
+    let seq = articulate(word.sounds,shape,rhythm)
+    let pickup: f64 = 0.0
+    let span: f64 = 0.0
+    for a in seq {
+        if a.vowel { span+=a.weight }
+        else if span==0.0 { pickup+=a.weight }
+    }
+    let lead = std.f64.min(pickup/s.step(),beat)
+    s.say(lane,beat-lead,word,span+lead,gain,key,shape,rhythm)
+    let index = s.tracks[lane].notes.len()-1
+    s.tracks[lane].notes[index].pickup = lead*s.step()
+}
+
+/// Close a microphone at an absolute sixteenth, including on repeated tapes.
+/// The shared room is left open to catch the decay after the hit.
+pub fn Score.cut(mut s: Score, lane: u64, step: f64) {
+    assert step>0.0 && step<=(s.bars*s.beats*4).to_f64()
+    s.tracks[lane].cutoff=(s.step()*step*RATE+0.5).to_u64()
 }

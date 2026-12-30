@@ -1,202 +1,488 @@
-/// Brackaday! / third take. A caller trading invented words with a crowd.
-/// Count in sixteenths. The floor keeps moving even when the caller loses the line.
+/// Brackaday! The crowd learns a word, interrupts the caller, and steals the ending.
+/// Bars are zero-based. The beat named in chant() is the vowel, not the breath.
 namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Brackaday!", credit: "English voicebank · Take 03",
-        bpm: 108, bars: 84, seed: 6027, master: 1.08, warmth: 0.84
+        title: "Brackaday!", credit: "Dance hall · Take 04",
+        bpm: 125, bars: 72, seed: 6027, master: 1.05, warmth: 0.82
     }
-    //                                     level   pan    room
-    let lead = s.track("Caller", .Speech,   0.61,  0.00, 0.18)
-    let mob = s.track("Crowd", .Gang,       0.56, -0.14, 0.34)
-    let band = s.track("Brass", .Brass,     0.23,  0.22, 0.31)
-    let bass = s.track("Bass", .Bass,       0.36,  0.00, 0.04)
-    let feet = s.track("Stomp", .Stomp,     0.48,  0.00, 0.14)
-    let drum = s.track("Snare", .Slack,     0.40,  0.03, 0.28)
-    let hands = s.track("Hands", .Clap,     0.20, -0.23, 0.45)
-    let metal = s.track("Tambourine", .Jingle,0.165,0.31, 0.19)
+    let lead = s.track("Caller", .Speech,     0.60,  0.00, 0.17)
+    let mob = s.track("Crowd", .Gang,         0.51, -0.13, 0.33)
+    let horns = s.track("Brass", .Brass,      0.21,  0.27, 0.31)
+    let piano = s.track("Piano", .Piano,      0.244,-0.29, 0.25)
+    let guitar = s.track("Guitar", .Guitar,   0.187, 0.36, 0.29)
+    let bass = s.track("Bass", .Bass,         0.39,  0.00, 0.04)
+    let feet = s.track("Stomp", .Stomp,       0.48,  0.00, 0.14)
+    let drum = s.track("Snare", .Slack,       0.40,  0.03, 0.28)
+    let hands = s.track("Hands", .Clap,       0.20, -0.23, 0.45)
+    let metal = s.track("Tambourine", .Jingle,0.155, 0.31, 0.19)
 
     s.section(0, "Dial")
     s.section(4, "Signal")
     s.section(16, "Rally")
-    s.section(28, "Redial")
+    s.section(24, "Redial")
+    s.section(32, "Chase")
     s.section(40, "Static")
     s.section(48, "Relay")
-    s.section(60, "Overload")
-    s.section(72, "All lines")
+    s.section(56, "Overload")
+    s.section(60, "All lines")
+    s.section(68, "Tag")
 
-    floor_take(mut s,feet,drum,hands,metal,bass)
-    brass_take(mut s,band)
-    response_take(mut s,mob)
-    caller(mut s,lead)
+    floor_take(mut s,feet,drum,hands,metal)
+    walk(mut s,bass)
+    guitar_take(mut s,guitar)
+    barrelhouse(mut s,piano)
+    brass_take(mut s,horns)
+    conversation(mut s,lead,mob)
 
-    // Build by opening microphones. No chord change underneath the calls.
-    s.level(bass,0,1,0.0)
-    s.level(bass,40,44,0.0)
-    s.level(hands,0,4,0.0)
-    s.level(hands,4,16,0.31)
-    s.level(hands,28,36,0.28)
-    s.level(hands,48,56,0.44)
-    s.level(metal,0,2,0.0)
-    s.level(metal,40,44,0.0)
-    s.level(metal,60,82,1.22)
-    s.level(mob,0,3,0.0)
-    s.level(mob,4,10,0.0)
-    s.level(mob,12,14,0.0)
-    s.level(mob,28,34,0.0)
-    s.level(mob,36,38,0.0)
-    s.level(mob,48,54,0.0)
-    s.level(mob,56,58,0.0)
-    s.level(mob,72,82,1.16)
-    s.level(band,0,2,0.0)
-    for start in [4u64,28,48] {
-        s.level(band,start,start+3,0.0)
-        s.level(band,start+4,start+7,0.0)
-        s.level(band,start+8,start+10,0.0)
+    // Teach the audience the refrain before the full band comes in.
+    for lane in [horns,bass,piano,drum,metal] { s.level(lane,0,1,0.0) }
+    s.level(guitar,0,10,0.0)
+    s.level(guitar,10,16,0.36)
+    s.level(guitar,16,24,0.73)
+    s.level(guitar,24,32,1.18)
+    s.level(guitar,32,38,0.0)
+    s.level(guitar,40,48,0.0)
+    s.level(guitar,48,56,0.53)
+    s.level(guitar,56,68,1.04)
+    s.level(guitar,68,71,0.0)
+    s.level(horns,1,3,0.0)
+    s.level(piano,1,2,0.0)
+    for bar in [4u64,8,12,24,28,48] {
+        s.level(horns,bar,bar+3,0.0)
+        s.level(hands,bar,bar+3,0.20)
+        s.level(piano,bar,bar+3,0.66)
     }
-    s.level(band,40,46,0.0)
-    s.level(band,60,64,0.0)
-    s.level(band,72,82,1.14)
-    // Pull the band away for the last challenge. One bar of empty phone line.
-    for lane in [mob,band,bass,drum,hands,metal] { s.level(lane,82,84,0.0) }
-    s.level(feet,83,84,0.0)
+    // A half-time tease. Only the bass, guitar and caller play the first question.
+    s.level(feet,24,25,0.0)
+    s.level(drum,24,25,0.0)
+    s.level(piano,24,26,0.0)
+    s.level(piano,28,30,0.20)
+    s.level(metal,24,25,0.0)
+    s.level(hands,24,25,0.0)
+    s.level(horns,56,59,0.32)
+    s.level(piano,60,68,0.97)
+    // Let the next downbeat hang in the air before the last big response.
+    for lane in [piano,bass,horns,feet,hands,drum,guitar,metal] { s.level(lane,59,60,0.0) }
+    s.level(lead,60,68,1.08)
+    // Each side of the stage gets two bars. Let the piano run under the last reply.
+    s.level(horns,32,34,0.0)
+    s.level(piano,32,34,1.14)
+    s.level(horns,34,36,1.17)
+    s.level(piano,34,36,0.33)
+    s.level(horns,36,38,0.0)
+    s.level(piano,36,38,1.21)
+    s.level(horns,38,40,1.25)
+    // One long intake of breath, then feet and hands rebuild the groove.
+    for lane in [piano,bass,horns,drum,metal] { s.level(lane,40,44,0.0) }
+    s.level(feet,40,42,0.0)
+    s.level(hands,40,41,0.0)
+    s.level(horns,44,47,0.0)
+    s.level(piano,44,46,0.0)
+    s.level(metal,44,46,0.0)
+    s.level(mob,56,68,1.10)
+    // The room attempts a whisper and builds to the next downbeat.
+    s.level(mob,40,41,0.59)
+    s.level(mob,41,42,0.77)
+    s.level(mob,42,43,0.90)
+    s.level(mob,43,44,1.10)
+    s.level(lead,40,42,0.82)
+    s.level(hands,41,42,0.52)
+    s.level(hands,56,68,1.17)
+    s.level(metal,56,68,1.19)
+    // At bar 68 the room thinks it is over. The crowd has other plans.
+    for lane in [bass,drum,hands,metal,feet,piano,horns] {
+        s.level(lane,68,71,0.0)
+    }
+    for lane in [bass,drum,hands,metal,feet,piano,horns,guitar] {
+        s.cut(lane,71.0*16.0+3.35)
+    }
     s
 }
 
-fn floor_take(mut s: Score, feet: u64, snare: u64, hands: u64, metal: u64, bass: u64) {
-    for id in [feet,snare,hands,metal,bass] { s.tape(id,6) }
-    for bar in 0..6 {
+fn floor_take(mut s: Score, feet: u64, snare: u64, hands: u64, metal: u64) {
+    for lane in [feet,snare,hands,metal] { s.tape(lane,12) }
+    for bar in 0..12 {
         let t = bar.to_f64()*16.0
-        // Stamp the four quarters. Snare lags the shoes. Hands spread farther.
+        let fill = bar%4==3
+        if bar==11 {
+            s.put(snare,t+0.055,48,1.0,0.99)
+            s.put(hands,t+0.12,48,0.5,0.77)
+        }
         for beat in 0..4 {
             let tick = t+4.0*beat.to_f64()
-            let weight = if beat==0 { 1.0 } else if beat==2 { 0.93 } else { 0.72 }
-            s.put(feet,tick,38,1.0,weight)
-            s.put(bass,tick+0.08,38,if beat==0 { 3.44 } else { 2.55 },weight)
-            s.put(metal,tick+0.06,48,0.46,0.42)
-            s.put(metal,tick+1.96,48,if beat==3 { 1.75 } else { 0.74 },0.88)
+            let weight = if beat==0 { 1.0 } else if beat==2 { 0.94 } else { 0.64 }
+            if beat!=3 || !fill { s.put(feet,tick,38,1.0,weight) }
+            // A straight backbeat pulls against the loping offbeats.
             if beat%2==1 {
-                s.put(snare,tick+0.074,48,1.0,if beat==3 { 1.0 } else { 0.92 })
-                s.put(hands,tick+0.015,48,0.5,0.64)
-                s.put(hands,tick+0.175,48,0.5,0.88)
-                s.put(hands,tick+0.28,48,0.5,0.46)
+                s.put(snare,tick+0.063,48,1.0,if beat==3 { 1.02 } else { 0.94 })
+                s.put(hands,tick+0.014,48,0.5,0.63)
+                s.put(hands,tick+0.145,48,0.5,0.92)
+                s.put(hands,tick+0.257,48,0.5,0.47)
+            }
+            s.put(metal,tick+0.05,48,0.45,0.39)
+            if beat!=3 || bar!=11 {
+                s.put(metal,tick+2.17,48,if beat==3 { 1.74 } else { 0.68 },0.85)
             }
         }
-        // A choked upper octave answers the weight on the floor.
-        s.put(bass,t+6.79,50,0.69,0.61)
-        if bar%2==1 {
-            s.put(feet,t+14.98,38,0.6,0.56)
-            s.put(bass,t+14.94,38,0.82,0.64)
+        if bar%2==0 { s.put(feet,t+6.13,38,1.0,0.59) }
+        if bar%4==1 { s.put(snare,t+10.96,48,0.38,0.23) }
+        if fill {
+            s.put(feet,t+10.06,38,1.0,0.68)
+            s.put(snare,t+13.55,48,0.48,0.38)
+            s.put(snare,t+14.18,48,0.48,0.65)
+            if bar!=11 { s.put(feet,t+15.05,38,0.63,0.60) }
         }
-        if bar==5 { s.grid(snare,t+13.09,"+x+",0.62) }
     }
 }
 
-/// A small section playing in octaves. An upper voice answers in contrary motion.
-fn blow(mut s: Score, lane: u64, t: f64, note: u64, span: f64, velocity: f64) {
-    s.put(lane,t,note,span,velocity)
-    s.put(lane,t+0.071,note-12,span+0.02,velocity*0.73)
-    s.put(lane,t+0.103,note,span*0.88,velocity*0.48)
+/// The D pedal keeps coming back. Four short trips away from it move the
+/// dancers into the next response. Each eighth-note pickup aims at a new root.
+fn root(bar: u64) -> u64 {
+    let notes: [u64;12] = [38,38,43,38,38,38,36,38,43,43,38,38]
+    notes[bar%12]
 }
 
-fn brass_take(mut s: Score, lane: u64) {
-    s.tape(lane,12)
-    for pair in 0..6 {
-        let t = pair.to_f64()*32.0
-        blow(mut s,lane,t+0.06,62,2.48,0.99)
-        blow(mut s,lane,t+3.07,67,0.81,0.74)
-        blow(mut s,lane,t+4.07,65,2.07,0.98)
-        blow(mut s,lane,t+10.0,60,1.05,0.79)
-        blow(mut s,lane,t+11.85,62,3.15,1.0)
-        if pair%2==0 {
-            blow(mut s,lane,t+22.1,57,1.24,0.85)
-            blow(mut s,lane,t+24.08,60,3.5,0.93)
-            s.put(lane,t+22.16,72,1.3,0.62)
-            s.put(lane,t+24.16,69,3.0,0.64)
+fn walk(mut s: Score, id: u64) {
+    s.tape(id,24)
+    for bar in 0..24 {
+        let t = bar.to_f64()*16.0
+        let low = root(bar)
+        let turn = bar%4==3
+        s.put(id,t+0.02,low,3.2,1.0)
+        if bar%2==0 {
+            s.put(id,t+3.40,low+12,0.64,0.52)
+            s.put(id,t+4.08,low+7,1.66,0.76)
+            s.put(id,t+6.14,low+10,1.47,0.75)
+            s.put(id,t+8.04,low+12,2.91,0.93)
+            s.put(id,t+11.07,low+7,0.70,0.61)
+            s.put(id,t+12.05,low,1.56,0.96)
         } else {
-            blow(mut s,lane,t+26.92,65,0.8,0.76)
-            blow(mut s,lane,t+28.05,62,2.55,0.98)
+            s.put(id,t+4.06,low,1.88,0.77)
+            s.put(id,t+6.22,low+if low==38 { 3 } else { 4 },1.39,0.65)
+            s.put(id,t+8.06,low+7,1.56,0.93)
+            s.put(id,t+10.14,low+12,1.17,0.64)
+            s.put(id,t+12.07,low+10,if turn { 1.07 } else { 1.83 },0.84)
+        }
+        if bar%12!=11 {
+            let approach = root(bar+1)+if turn { 1 } else { 7 }
+            s.put(id,t+14.16,approach,1.26,0.63)
         }
     }
 }
 
-/// The crowd repeats the caller's word with a new final stress, then
-/// sings back in pairs. Each response has four independently timed voices.
-fn response_take(mut s: Score, id: u64) {
-    let way = part("Way","w + ey").fuse(part("oh","+ ow"),true).shout()
-    let who = part("Who","hh + uw").fuse(part("za","z ax")).then(part("now","n + aw")).ask()
-    let snap = part("Shack","sh + ae k").then(part("it","ih t")).shout()
-    let laugh = part("Hah","hh + aa").shout()
-    let ride = part("Ride","r + ay dx").fuse(weak(),true).fuse(part("lie","l + ay"),true).shout()
-    s.tape(id,12)
-    for pair in 0..6 {
-        let t = pair.to_f64()*32.0
-        if pair%3==0 {
-            s.say(id,t+16.0,brackaday(true),5.71,1.08,53,"525","213")
-            s.say(id,t+24.0,way,4.70,0.90,50,"85","23")
-        } else if pair%3==1 {
-            s.say(id,t+15.96,who,6.4,1.06,50,"558","213")
-            s.say(id,t+25.92,snap,4.1,1.0,55,"52","21")
+fn chord(mut s: Score, id: u64, t: f64, low: u64, span: f64, v: f64) {
+    let third: u64 = if low==38 { 3 } else { 4 }
+    // Leave out the root. The bassist already has it.
+    s.put(id,t,low+19,span,v*0.71)
+    s.put(id,t+0.031,low+22,span,v*0.79)
+    s.put(id,t+0.062,low+24+third,span,v)
+}
+
+/// A high, percussive right hand. The first four bars of the chase
+/// alternate between the piano and the horns.
+fn barrelhouse(mut s: Score, id: u64) {
+    s.tape(id,24)
+    for bar in 0..24 {
+        let t = bar.to_f64()*16.0
+        let r = root(bar)
+        let solo = bar==8 || bar==9 || bar==12 || bar==13
+        if solo {
+            piano_run(mut s,id,bar)
+            chord(mut s,id,t+4.02,r,0.88,0.73)
+            continue
+        }
+        if bar%2==0 {
+            chord(mut s,id,t+2.09,r,0.98,0.81)
+            chord(mut s,id,t+6.16,r,1.14,0.92)
+            chord(mut s,id,t+9.98,r,0.83,0.70)
+            chord(mut s,id,t+12.03,r,1.16,1.0)
         } else {
-            s.say(id,t+15.87,ride,5.15,0.98,53,"527","213")
-            s.say(id,t+23.99,laugh,2.84,0.92,53)
-            s.say(id,t+27.98,laugh,2.84,1.03,57)
+            chord(mut s,id,t+0.10,r,1.97,0.83)
+            chord(mut s,id,t+4.14,r,1.25,0.86)
+            chord(mut s,id,t+7.12,r,0.73,0.63)
+            chord(mut s,id,t+8.08,r,1.42,0.90)
+            if bar%4!=3 { chord(mut s,id,t+14.12,r,0.89,0.94) }
         }
     }
 }
 
-/// Short words ride separately on the grid. A run-on shares one breath.
-fn caller(mut s: Score, id: u64) {
+fn blow(mut s: Score, id: u64, t: f64, note: u64, span: f64, v: f64) {
+    s.put(id,t,note,span,v)
+    s.put(id,t+0.08,note-12,span+0.05,v*0.77)
+    s.put(id,t+0.108,note,span*0.90,v*0.39)
+}
+
+fn brass_take(mut s: Score, id: u64) {
+    s.tape(id,24)
+    for bar in 0..24 {
+        let t = bar.to_f64()*16.0
+        let r = root(bar)+24
+        if bar==23 {
+            blow(mut s,id,t+0.045,r+12,2.42,1.13)
+            s.put(id,t+0.06,r+7,2.34,0.77)
+            blow(mut s,id,t+10.18,r,1.61,0.88)
+        } else if bar==10 || bar==14 {
+            blow(mut s,id,t,r+7,3.70,1.04)
+            blow(mut s,id,t+4.10,r+3,1.27,0.91)
+            blow(mut s,id,t+6.17,r,1.26,0.88)
+            blow(mut s,id,t+9.0,r+10,0.76,0.78)
+            blow(mut s,id,t+10.13,r+12,3.69,1.06)
+        } else if bar%4==3 {
+            blow(mut s,id,t+0.11,r+7,1.01,0.93)
+            blow(mut s,id,t+2.22,r+10,1.49,1.0)
+            blow(mut s,id,t+4.08,r+7,2.45,0.89)
+            blow(mut s,id,t+10.17,r,1.51,1.04)
+            blow(mut s,id,t+12.10,r-5,1.22,0.92)
+        } else if bar%2==0 {
+            blow(mut s,id,t+10.11,r+7,1.12,0.83)
+            blow(mut s,id,t+12.08,r+10,1.30,0.94)
+        } else {
+            blow(mut s,id,t+11.91,r,2.77,0.97)
+        }
+    }
+}
+
+/// When a figure returns, the audience can already sing the last syllable.
+/// The caller dips from D to C and back. The crowd answers in a higher register.
+fn slogan(mut s: Score, id: u64, at: f64, answer: bool = false) {
+    if answer {
+        s.chant(id,at,brackaday(true),53,"952","314",1.05)
+    } else {
+        s.chant(id,at,brackaday(),50,"535","314",1.04)
+    }
+}
+
+fn challenge() -> Utterance { part("Say","s + ey").then(part("wha","w + aa")).ask() }
+fn whoza() -> Utterance { part("Who","hh + uw").fuse(part("za","z ax")).then(part("now","n + aw")).ask() }
+fn shake() -> Utterance { part("Shack","sh + ae k").then(part("it","ih t")).shout() }
+fn whoop() -> Utterance { part("Way","w + ey").fuse(part("oh","+ ow"),true).shout() }
+fn ride() -> Utterance { part("Ride","r + ay dx").fuse(weak(),true).fuse(part("lie","l + ay"),true).shout() }
+fn ha() -> Utterance { part("Hah","hh + aa").shout() }
+
+fn banter(mut s: Score, id: u64, t: f64, which: u64) {
     let seed = s.seed
-    let challenge = part("Say","s + ey").then(part("wha","w + aa")).ask()
-    s.say(id,0.67,hey(),3.45,1.08,46)
-    s.say(id,6.14,whaddaya(),4.76,0.93,44)
-    s.say(id,15.78,pickup(3),5.18,0.89,44)
-    s.say(id,21.05,landing(seed,2),7.14,1.0,45)
-    s.say(id,33.54,brackaday(),5.52,1.07,46)
-    s.say(id,43.98,huh(),2.83,0.93,44)
-    let front: [u64;10] = [0,7,3,1,5,8,4,2,9,6]
-    let back: [u64;10] = [0,3,5,4,8,7,1,9,2,6]
-    let spans: [f64;10] = [7.4,7.7,7.0,5.2,7.1,6.4,7.45,6.8,5.5,5.7]
-    for pair in 2..41 {
-        let t = pair.to_f64()*32.0
-        let verse = (pair>=2 && pair<8) || (pair>=14 && pair<20) || (pair>=24 && pair<30)
-        let j = (pair*7+pair/6)%10
-        let rise: u64 = if pair>=30 { 2 } else { 0 }
-        let pitch = 44+rise+pair%2
-        let delay = if pair%2==0 { 0.04 } else { 0.84 }
-        if pair==8 || pair==30 || pair==36 {
-            s.say(id,t+0.06,brackaday(),5.6,1.06,46)
-            s.say(id,t+8.15,challenge,5.77,0.95,45)
-        } else if pair==20 || pair==22 {
-            s.say(id,t+0.04,whaddaya(),4.5,0.94,43)
-            s.say(id,t+5.12,whaddaya(),4.03,0.98,45)
-            s.say(id,t+10.25,brackaday(),5.13,1.09,46)
-        } else if pair%3==0 || pair==2 || pair==13 {
-            s.say(id,t+delay,run_on(seed,(pair*3+1)%10),13.91,0.98,pitch)
+    // A few recurring rhythms for the long lines. Leave the gap at the end.
+    if which==0 {
+        s.chant(id,t,run_on(seed,9),50,"53535853","31212222",1.01)
+    } else if which==1 {
+        s.chant(id,t,run_on(seed,0),50,"303050535","212211213")
+    } else if which==2 {
+        s.chant(id,t,run_on(seed,7),50,"533535853","211212222")
+    } else if which==3 {
+        let chatter = double(part("H","hh"),part("b","b"),part("onna","ah n ax"))
+        s.chant(id,t,chatter.then(on_a()).then(drawl(seed,14)).shout(),50,"5353558","2121124")
+    } else if which==4 {
+        let front = part("Dawganna","d + ao g ax n ax").then(part("nackle","n + ae k ax l"))
+        let tail = part("rella","r + eh l ax").fuse(drawl(seed,13)).shout()
+        s.chant(id,t,front.then(tail),50,"53353535","21122213")
+    } else {
+        s.chant(id,t,run_on(seed,4),50,"533503035","211311122")
+    }
+}
+
+/// A short pickup leaves room for a five-syllable punch line. The last
+/// vowel arrives early and hangs across the snare.
+fn couplet(mut s: Score, id: u64, t: f64, turn: u64) {
+    let seed = s.seed
+    if turn==0 {
+        s.chant(id,t,little().then(part("biddy","b + ih dx iy")),50,"5353","2121",0.96)
+        s.chant(id,t+8.0,landing(seed,2),50,"53538","21113")
+    } else if turn==1 {
+        s.chant(id,t,pickup(7),50,"3053","2122",0.94)
+        s.chant(id,t+8.0,landing(seed,0),50,"50305","21113")
+    } else if turn==2 {
+        s.chant(id,t,pickup(9),50,"5385","2121",0.93)
+        s.chant(id,t+7.0,landing(seed,1),50,"53530","21213")
+    } else {
+        s.chant(id,t,pickup(8),50,"5350","2121",0.94)
+        s.chant(id,t+8.0,landing(seed,9),50,"53535","21113")
+    }
+}
+
+fn refrain(mut s: Score, lead: u64, mob: u64, bar: u64, final_round: bool) {
+    let t = bar.to_f64()*16.0
+    slogan(mut s,lead,t)
+    if final_round {
+        s.chant(mob,t+6.0,whoop(),53,"79","24")
+        s.chant(lead,t+12.0,hey(),50,"8","2")
+    } else { s.chant(mob,t+10.0,whoop(),53,"52","23") }
+    slogan(mut s,mob,t+16.0,true)
+    s.chant(lead,t+25.0,challenge(),50,"35","32")
+    if final_round {
+        s.chant(lead,t+32.0,whaddaya(),50,"535","211")
+        s.chant(mob,t+36.0,shake(),53,"52","21")
+        s.chant(lead,t+40.0,whaddaya(),50,"853","211")
+        s.chant(mob,t+44.0,shake(),53,"75","21")
+        slogan(mut s,lead,t+48.0)
+        slogan(mut s,mob,t+52.0,true)
+    } else {
+        banter(mut s,lead,t+32.0,if bar==16 { 0 } else { 3 })
+        s.chant(mob,t+48.0,shake(),53,"52","31")
+        s.chant(mob,t+54.0,shake(),53,"75","21")
+    }
+    slogan(mut s,lead,t+64.0)
+    slogan(mut s,mob,t+72.0,true)
+    s.chant(lead,t+80.0,whaddaya(),50,"533","211")
+    s.chant(lead,t+86.0,whaddaya(),50,"855","211")
+    if final_round {
+        slogan(mut s,mob,t+96.0,true)
+        slogan(mut s,lead,t+96.0)
+        s.chant(mob,t+106.0,whoop(),53,"97","23",1.05)
+    } else {
+        s.chant(lead,t+96.0,challenge(),50,"53","33")
+        s.chant(mob,t+104.0,whoza(),53,"259","214")
+    }
+    s.chant(mob,t+120.0,ha(),53,"5","2")
+    s.chant(mob,t+124.0,ha(),53,"9","2")
+}
+
+fn conversation(mut s: Score, lead: u64, mob: u64) {
+    // Count the room in with a question. The response becomes the title.
+    s.chant(lead,1.0,hey(),50,"5","3",1.09)
+    s.chant(lead,6.0,whaddaya(),50,"830","311")
+    s.chant(mob,12.0,ha(),53,"9","2")
+    slogan(mut s,lead,16.0)
+    slogan(mut s,mob,24.0,true)
+    s.chant(lead,34.0,challenge(),50,"35","23")
+    s.chant(mob,42.0,whoop(),53,"52","23")
+    s.chant(lead,55.0,huh(),50,"0","2")
+
+    // Three exchanges with a different answer in each fourth bar.
+    for round in 0..3 {
+        let t = 64.0+64.0*round.to_f64()
+        banter(mut s,lead,t,round)
+        couplet(mut s,lead,t+16.0,round)
+        if round==0 {
+            s.chant(lead,t+32.0,whaddaya(),50,"530","211")
+            s.chant(lead,t+38.0,whaddaya(),50,"535","211")
+            s.chant(mob,t+53.0,whoza(),53,"259","314")
+        } else if round==1 {
+            banter(mut s,lead,t+32.0,3)
+            s.chant(mob,t+54.0,ride(),53,"975","314")
         } else {
-            let cut = spans[front[j]]
-            let first = t+delay
-            s.say(id,first,pickup(front[j]),cut,0.94,pitch)
-            s.say(id,first+cut+0.04,landing(seed,back[(j+pair/8)%10]),7.37,1.04,pitch+1)
-        }
-        if verse {
-            if pair%2==0 {
-                s.say(id,t+15.92,run_on(seed,(pair*7+5)%10),14.34,0.98,44)
-            } else {
-                let a = (pair+2)%10
-                let width = spans[a]
-                s.say(id,t+16.19,pickup(a),width,0.94,43)
-                s.say(id,t+16.22+width,landing(seed,(3*pair+2)%10),7.58,1.04,45)
-            }
-        } else if pair%2==0 {
-            s.say(id,t+21.76,if pair%4==0 { hey() } else { huh() },2.49,0.94,45)
-        } else if pair>=30 {
-            s.say(id,t+24.14,brackaday(),5.65,0.96,44)
+            slogan(mut s,lead,t+32.0)
+            s.chant(mob,t+40.0,whoop(),53,"52","24")
         }
     }
-    s.say(id,1312.0,brackaday(),6.0,1.05,44)
-    s.say(id,1323.97,part("Sheww","sh + uw").shout(),3.4,0.98,43)
-    s.say(id,1331.94,huh(),3.86,0.86,42)
+    refrain(mut s,lead,mob,16,false)
+    for round in 0..2 {
+        let t = 384.0+64.0*round.to_f64()
+        couplet(mut s,lead,t,3-round)
+        banter(mut s,lead,t+16.0,4+round)
+        s.chant(mob,t+32.0,whoza(),53,"259","314")
+        s.chant(lead,t+40.0,challenge(),50,"35","23")
+        if round==0 { s.chant(mob,t+54.0,shake(),53,"52","31") }
+        else { s.chant(lead,t+55.0,part("Sheww","sh + uw").shout(),50,"8","6") }
+    }
+
+    // Eight bars without a verse. The band trades two-bar answers.
+    s.chant(lead,557.0,huh(),50,"0","2")
+    s.chant(mob,606.0,ha(),53,"9","2")
+    // The leader drops out and the audience takes a turn at asking.
+    s.chant(mob,640.0,whoza(),53,"259","315")
+    s.chant(lead,650.0,huh(),45,"5","2")
+    s.chant(mob,656.0,whoza(),53,"579","315")
+    s.chant(lead,666.0,huh(),45,"8","2")
+    s.chant(mob,672.0,ride(),53,"975","314")
+    s.chant(lead,680.0,challenge(),50,"35","23")
+    slogan(mut s,mob,688.0,true)
+    slogan(mut s,lead,696.0)
+    for round in 0..2 {
+        let t = 704.0+32.0*round.to_f64()
+        banter(mut s,lead,t,1+round)
+        slogan(mut s,mob,t+16.0,true)
+        s.chant(lead,t+26.0,hey(),50,"8","3")
+    }
+    refrain(mut s,lead,mob,48,false)
+    // The last time around, the audience answers before the call finishes.
+    banter(mut s,lead,896.0,1)
+    s.chant(mob,910.0,ride(),53,"975","314")
+    s.chant(mob,920.0,whoop(),53,"52","23")
+    couplet(mut s,lead,928.0,0)
+    slogan(mut s,mob,942.0,true)
+    s.chant(lead,952.0,huh(),50,"0","2")
+    refrain(mut s,lead,mob,60,true)
+    s.chant(lead,1092.0,huh(),45,"5","2",0.84)
+    s.chant(mob,1100.0,ha(),53,"9","2",0.82)
+    s.chant(lead,1104.0,whaddaya(),50,"530","311",0.91)
+    s.chant(mob,1112.0,shake(),53,"52","31")
+    slogan(mut s,lead,1120.0)
+    s.chant(mob,1132.0,brackaday(true),53,"952","314",1.08)
+}
+
+/// Short offbeat strokes answer the piano. On the second verse a pair
+/// of strings bends up to meet the voice before the horns take over.
+fn chop(mut s: Score, id: u64, t: f64, root: u64, v: f64) {
+    s.put(id,t,root+19,0.54,v)
+    s.put(id,t+0.057,root+24,0.57,v*0.78)
+}
+
+fn guitar_take(mut s: Score, id: u64) {
+    s.tape(id,24)
+    for bar in 0..24 {
+        let r = root(bar)
+        let t = bar.to_f64()*16.0
+        if bar==23 { chop(mut s,id,t,r,1.08) }
+        if bar%4==1 || bar%4==3 {
+            s.put(id,t+6.17,r+22,2.28,0.97)
+            s.put(id,t+6.25,r+19,2.08,0.77)
+            s.put(id,t+9.16,r+19,1.44,0.84)
+            if bar%4==1 { s.put(id,t+11.98,r+12,2.61,0.89) }
+        } else {
+            chop(mut s,id,t+2.17,r,0.72)
+            chop(mut s,id,t+6.15,r,0.87)
+            chop(mut s,id,t+10.22,r,0.63)
+            if bar%4==2 {
+                s.put(id,t+12.08,r+19,0.90,0.80)
+                s.put(id,t+14.21,r+22,1.37,1.0)
+            }
+        }
+    }
+}
+
+fn piano_run(mut s: Score, id: u64, bar: u64) {
+    let t = bar.to_f64()*16.0
+    let r = root(bar)+24
+    if bar==8 {
+        // Grace note into the chord. Jump the octave on the weak half.
+        s.put(id,t,r+3,0.39,0.69)
+        s.put(id,t+0.30,r+4,1.87,0.98)
+        s.put(id,t+0.34,r+10,1.89,0.91)
+        s.put(id,t+3.89,r+7,1.24,0.82)
+        s.put(id,t+6.20,r+12,2.49,1.04)
+        s.put(id,t+6.24,r+24,1.25,0.87)
+        s.put(id,t+10.14,r+10,1.29,0.96)
+        s.put(id,t+11.47,r+7,0.91,0.73)
+        s.put(id,t+12.12,r+4,2.04,1.0)
+    } else if bar==9 {
+        for j in 0..3 {
+            let at = t+2.0*j.to_f64()
+            s.put(id,at,r+12,1.51,0.88)
+            s.put(id,at+0.07,r+19,1.40,0.93)
+        }
+        s.put(id,t+7.02,r+14,0.94,0.77)
+        s.put(id,t+8.01,r+12,1.13,0.94)
+        s.put(id,t+10.10,r+10,1.34,0.83)
+        s.put(id,t+11.98,r+7,2.51,1.07)
+    } else if bar==12 {
+        for j in 0..8 {
+            let at = t+1.33*j.to_f64()
+            let riff: [u64;8] = [0,3,7,10,12,15,12,10]
+            s.put(id,at,r+riff[j],1.18,if j%3==0 { 1.1 } else { 0.85 })
+        }
+        s.put(id,t+12.03,r+7,2.86,1.04)
+        s.put(id,t+12.08,r+12,2.78,0.94)
+    } else {
+        let slide: [u64;10] = [24,22,19,17,15,12,10,7,5,3]
+        for j in 0..slide.len() {
+            s.put(id,t+0.48*j.to_f64(),r+slide[j],0.91,0.84)
+        }
+        for j in 0..3 {
+            let at = t+6.05+3.0*j.to_f64()
+            s.put(id,at,r+7,1.24,0.96)
+            s.put(id,at+0.05,r+15,1.21,1.01)
+        }
+    }
 }

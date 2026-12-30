@@ -1,6 +1,6 @@
 // The small second instance owns canvas geometry independent of the render worker.
 const $=id=>document.getElementById(id);
-const colors=['#ff354f','#ff797b','#ffaf68','#ffda95','#b79af9','#8ba9fa','#67c6d3','#96d3b1'];
+const colors=['#ff354f','#ff797b','#ffaf68','#ffda95','#b79af9','#8ba9fa','#67c6d3','#96d3b1','#a5c278','#e4abdc'];
 const icons={
   Lead:'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8',
   Choir:'M2 17v-2a4 4 0 0 1 4-4m16 6v-2a4 4 0 0 0-4-4M6 9a2.5 2.5 0 1 1 .9-4.8M18 9a2.5 2.5 0 1 0-.9-4.8M9 10a3 3 0 1 0 6 0a3 3 0 1 0-6 0M6 21v-1a6 5 0 0 1 12 0v1',
@@ -12,7 +12,7 @@ const icons={
   Hat:'M12 2v19M2 10l8-3h4l8 3ZM2 13h20M8 22l4-4 4 4',
   Default:'M3 10v4m4-9v14m5-12v10m5-13v16m4-10v4'
 };
-Object.assign(icons,{Speech:icons.Lead,Gang:icons.Choir,Stomp:icons.Kick,Slack:icons.Snare,Jingle:icons.Hat,Clap:"M3 14l5 6q5 5 10-1l4-5M6 16l-3-6q-1-3 2-2l4 5-3-7q0-3 3-1l4 7-1-6q1-2 3 0l2 7 2-3q3-1 2 3l-2 5M3 4l-1-1m15 0 1-2"});
+Object.assign(icons,{Piano:icons.Clav,Guitar:'M12 7l5-5 3 3-5 5c2 4-2 5-3 7s-2 5-6 4c-3-1-5-4-4-7s4-2 5-5c1-2 3-3 5-2Zm-3 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm-3 3 2 2m5-7 6-6',Speech:icons.Lead,Gang:icons.Choir,Stomp:icons.Kick,Slack:icons.Snare,Jingle:icons.Hat,Clap:"M3 14l5 6q5 5 10-1l4-5M6 16l-3-6q-1-3 2-2l4 5-3-7q0-3 3-1l4 7-1-6q1-2 3 0l2 7 2-3q3-1 2 3l-2 5M3 4l-1-1m15 0 1-2"});
 function el(type,cls,text){
   const node=document.createElement(type);
   node.className=cls;

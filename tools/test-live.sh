@@ -2,20 +2,26 @@
 # Requires the current dist/ served on localhost:8776 and Playwright.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-other=$(mktemp -d)
-trap 'rm -rf "$other"' EXIT
+work=$(mktemp -d)
+other="$work/project"
+trap 'rm -rf "$work"' EXIT
+mkdir "$other"
 cp -R src assets licenses tools web package.blood "$other"
 (
   cd "$other"
   python3 - <<'PY'
 from pathlib import Path
+import re
 p = Path('src/brackaday.blood')
-lines = p.read_text().replace('Brackaday!', 'Second take').replace('bpm: 108','bpm: 120').splitlines()
+text = p.read_text().replace('Brackaday!', 'Second take')
+bpm = int(re.search(r'bpm: (\d+)',text)[1])
+lines = text.replace(f'bpm: {bpm}', 'bpm: 120' if bpm!=120 else 'bpm: 128').splitlines()
 a = next(i for i,s in enumerate(lines) if 'let lead = s.track' in s)
 b = next(i for i,s in enumerate(lines) if 'let mob = s.track' in s)
 lines[a],lines[b] = lines[b],lines[a]
 p.write_text('\n'.join(lines)+'\n')
 PY
+  export XDG_CACHE_HOME="$work/.cache"
   ./tools/build.sh
 )
 node tools/live.cjs "$other/dist"

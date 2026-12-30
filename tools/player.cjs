@@ -71,10 +71,17 @@ async function run(){
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await shot('width-'+width);
     }
-    await page.evaluate(()=>{location.hash='rally'});
-    await page.waitForFunction(()=>document.getElementById('current').textContent==='0:35');
-    await page.evaluate(()=>{location.hash='static'});
-    await page.waitForFunction(()=>document.getElementById('current').textContent==='1:28');
+    for(const label of ['rally','chase','static','all-lines','tag']){
+      const frac=await page.evaluate(tag=>{
+        const section=[...document.querySelectorAll('#sections span')].find(el=>el.title.toLowerCase().replaceAll(' ','-')===tag);
+        if(!section) throw Error('Missing marker '+tag);
+        let fraction=0;
+        for(let el=section.previousElementSibling;el;el=el.previousElementSibling) fraction+=parseFloat(el.style.width);
+        location.hash=tag;
+        return Math.round(fraction);
+      },label);
+      await page.waitForFunction(value=>Number(document.querySelector('#timeline').getAttribute('aria-valuenow'))===value,frac);
+    }
     assert.deepEqual(errors,[]);
     console.log('Passed playback, loop, seek, captions, solo/mute, WAV export, source and responsive layout.');
   } finally {await browser.close()}

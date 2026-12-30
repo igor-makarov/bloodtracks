@@ -28,12 +28,13 @@ pub fn view_data(mut dst: [u8]) -> u32 {
             for i in 0..t.notes.len() {
                 let h = t.notes[i]
                 let frame = offset+h.start
-                if frame>=s.frames() { continue }
+                if frame>=s.frames() || (t.cutoff>0 && frame>=t.cutoff) { continue }
                 let bar = ((frame.to_f64()+0.5)/(RATE*s.step()*4.0*s.beats.to_f64())).floor().to_u64()
                 if t.level_at(bar)==0.0 { continue }
                 let linked = i+1<t.notes.len() && t.notes[i+1].linked
                 let duration = if linked { t.notes[i+1].start-h.start }
                     else { (h.gate*RATE+0.5).to_u64() }
+                if t.cutoff>0 { duration=std.num.min(duration,t.cutoff-frame) }
                 row.hits.push(Hit { frame, duration, note: h.midi, phone: h.syllable.clone(), linked: h.linked })
             }
             offset += row.samples

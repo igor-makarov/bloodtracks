@@ -12,22 +12,29 @@ fn phone_id(name: str) -> u64 {
     else { name.byte(0).to_u64()+256*name.byte(1).to_u64() }
 }
 
-fn register(bank: [u8], note: u64) -> u64 {
+/// The low voice is Quoll. The response alternates Civet and Phascogale.
+fn colour(crowd: bool, member: u64) -> u64 {
+    if !crowd { 0 } else { 1+member%2 }
+}
+
+fn register(bank: [u8], note: u64, voice: u64) -> u64 {
     let at: u64 = 0
     let nearest: u64 = 0
     let distance = 128.0
     while at<bank.len() {
-        assert at+16<=bank.len() && read32(bank,at)==844518466
+        assert at+16<=bank.len() && read32(bank,at)==861295682
         let n = read32(bank,at+4)
         assert n>=16 && n<=bank.len()-at
-        let delta = (read32(bank,at+8).to_f64()-note.to_f64()).abs()
-        if delta<distance { nearest=at; distance=delta }
+        let layer = read32(bank,at+8)
+        let delta = ((layer%256).to_f64()-note.to_f64()).abs()
+        if layer/256==voice && delta<distance { nearest=at; distance=delta }
         at += n
     }
+    assert distance<128.0
     nearest
 }
 
-struct Diphone { pcm: Vec<f32>, pivot: u64 }
+struct Diphone { pcm: Vec<f32>, pivot: u64, left: f64, right: f64 }
 
 fn diphone(bank: [u8], layer: u64, left: u64, right: u64) -> Diphone {
     let key = left*65536+right
@@ -44,7 +51,9 @@ fn diphone(bank: [u8], layer: u64, left: u64, right: u64) -> Diphone {
     let n = read32(bank,entry+8)
     let pivot = read32(bank,entry+12)
     assert pivot>0 && pivot<n && start+(n+1)/2<=bank.len()
-    Diphone { pcm: unpack(bank,start,n), pivot }
+    let tuning = read32(bank,entry+16)
+    Diphone { pcm: unpack(bank,start,n), pivot,
+              left: (tuning%65536).to_f64()/100.0, right: (tuning/65536).to_f64()/100.0 }
 }
 
 /// Mono IMA ADPCM at 24 kHz, with an independent predictor per transition.
@@ -222,27 +231,60 @@ fn articulate(text: str, shape: str, spans: str) -> Vec<Articulation> {
     seq
 }
 
+/// Keep voiced attacks on their written subdivisions. A trailing consonant
+/// takes its time from this vowel, never pushing the next accent late.
+fn durations(seq: [Articulation], seconds: f64, pickup: f64) -> Vec<f64> {
+    let times = Vec.filled<f64>(seq.len(),0.0)
+    let mass: f64 = 0.0
+    let consonants: f64 = 0.0
+    for a in seq {
+        if a.vowel { mass+=a.weight } else { consonants+=a.weight }
+    }
+    if pickup<0.0 {
+        // Unmetered speech keeps the relative weights of the whole reading.
+        let reserved = std.f64.min(seconds*0.56,consonants)
+        let stretch = reserved/std.f64.max(consonants,0.0001)
+        for i in 0..seq.len() {
+            let a = seq[i]
+            times[i] = a.weight*(if a.vowel { (seconds-reserved)/mass } else { stretch })
+        }
+        return times
+    }
+    let head = std.f64.min(pickup,seconds*0.8)
+    let step = (seconds-head)/mass
+    let i: u64 = 0
+    while i<seq.len() {
+        let voiced = seq[i].vowel
+        let available = if voiced { step*seq[i].weight } else { head }
+        let first = if voiced { i+1 } else { i }
+        let end = first
+        let cost: f64 = 0.0
+        while end<seq.len() && !seq[end].vowel {
+            cost+=seq[end].weight
+            end+=1
+        }
+        let budget = if voiced { std.f64.min(cost,available*0.58) } else { available }
+        if voiced { times[i]=available-budget }
+        for j in first..end { times[j]=seq[j].weight*budget/cost }
+        i=end
+    }
+    times
+}
+
 fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd: bool) {
-    let delays: [u64;4] = [0,525,1340,1660]
-    let detune: [f64;4] = [0.0,0.24,-0.29,-0.14]
+    let delays: [u64;4] = [0,357,923,1301]
+    let detune: [f64;4] = [0.0,0.081,-0.114,-0.067]
     let shift = delays[who]
     let size = length(dst,e,e.gate)
     if size<=shift+1500 { return }
     let n = size-shift
     let key = if who==2 && e.midi>=12 { e.midi-12 } else { e.midi }
-    let layer = register(bank,key)
-    let rate = pitch(key)/pitch(read32(bank,layer+8))
+    let layer = register(bank,key,colour(crowd,who))
+    let root = (read32(bank,layer+8)%256).to_f64()
     let seq = articulate(reading.sounds,e.shape,e.spans)
     let question = reading.sounds.byte(reading.sounds.len()-1)=='?'
     let seconds = n.to_f64()/RATE
-    let consonants: f64 = 0.0
-    let mass: f64 = 0.0
-    for a in seq {
-        if a.vowel { mass+=a.weight } else { consonants+=a.weight }
-    }
-    let reserved = std.f64.min(seconds*0.56,consonants)
-    let stretch = reserved/std.f64.max(consonants,0.0001)
-    let per_vowel = (seconds-reserved)/mass
+    let times = durations(seq,seconds,e.pickup)
     let sp = phone_id("SP")
     let previous = diphone(bank,layer,sp,seq[0].id)
     let clock: f64 = 0.0
@@ -258,15 +300,18 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
         let last = i+1==seq.len()
         let next = if last { sp } else { seq[i+1].id }
         let upcoming = diphone(bank,layer,a.id,next)
-        clock += a.weight*(if a.vowel { per_vowel } else { stretch })
+        clock += times[i]
         let end = if last { n } else { std.num.min(n,(clock*RATE).to_u64()) }
         if end>start && !a.rest {
             let count = end-start
             let u = (start+end).to_f64()*0.5/n.to_f64()
             let inflect = if question { 4.2*ramp((u-0.62)*3.0) } else { 1.0-2.1*u }
             let contour = if e.shape.is_empty() { inflect } else { 0.0 }
-            let tilt = a.semitones+detune[who]+contour+0.19*rng.next()
-            let factor = std.f64.clamp(rate*(0.057762265*tilt).exp(),0.64,1.54)
+            // The metadata names the pitch folder. Each sampled half of a
+            // vowel also has a measured pitch, which can differ from it.
+            let source = if a.vowel { 0.5*(previous.right+upcoming.left) } else { root }
+            let target = key.to_f64()+a.semitones+detune[who]+contour+0.078*rng.next()
+            let factor = std.f64.clamp((0.057762265*(target-source)).exp(),0.62,1.54)
             let m = std.num.max(2u64,(count.to_f64()*0.5*factor+0.5).to_u64())
             let pcm = stitch(previous.pcm.items.slice(previous.pivot,previous.pcm.len()),
                              upcoming.pcm.items.slice(0,upcoming.pivot),m)
@@ -275,8 +320,8 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
             // The warp is zero at both ends, keeping the joins sample-aligned.
             for j in 0..count {
                 let t = j.to_f64()/count.to_f64()
-                let vib = if a.vowel && count>11000 { 0.0014*sine(j.to_f64()*5.4/RATE+t*0.1) } else { 0.0 }
-                let scoop = if a.vowel { (if crowd { 0.085 } else { 0.176 })*(t-0.44)+vib*4.0 } else { 0.0 }
+                let vib = if a.vowel && count>11000 { 0.00069*sine(j.to_f64()*5.4/RATE+t*0.1) } else { 0.0 }
+                let scoop = if a.vowel { (if crowd { 0.024 } else { 0.039 })*(t-0.44)+vib*4.0 } else { 0.0 }
                 let pos = (t+t*(1.0-t)*scoop)*m.to_f64()
                 let k = pos.to_u64()
                 let x = between(pcm[k].to_f64(),pcm[k+1].to_f64(),pos-k.to_f64())

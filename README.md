@@ -4,9 +4,9 @@
 
 Bloodtracks is a code-first music workstation written in [Blood](https://blood-lang.org/). Write a song in `compose()`, then build a native renderer or a browser player from that same function. All persistent musical decisions live in Blood source.
 
-**Brackaday! · Take 03** is an original 84-bar funk piece at 108 BPM. The caller invents an English-sounding language and a crowd answers with the same word stressed differently. Blood builds the words, directs the voices and plays every instrument in the browser. A 1.78 MB bank of sampled sound transitions supplies the human voice. There is no backing track, TTS service or neural runtime.
+**Brackaday! · Take 04** is a 72-bar rock ’n’ roll number at 125 BPM. A caller teaches the room one made-up word. The crowd learns it, changes the accent, starts interrupting him and gets the last word. Blood builds the words, directs the voices and plays all ten tracks in the browser. The player uses a 1.10 MB bank of sampled speech sounds. There is no backing track, TTS service or neural runtime.
 
-Skip to [Rally at 0:36](https://bloodtracks.thedarkchef.workers.dev/#rally), [Static at 1:29](https://bloodtracks.thedarkchef.workers.dev/#static) or [All lines at 2:40](https://bloodtracks.thedarkchef.workers.dev/#all-lines), then press Play. Solo Caller or Crowd to hear the voicebank or solo Stomp and Snare together to hear the drum tape. [The original take](https://github.com/igor-makarov/bloodtracks/tree/c047206d0f9dd67982dd9d0ed74bc91fde0e8f0c) remains in Git history.
+Jump to the [first rally at 0:31](https://bloodtracks.thedarkchef.workers.dev/#rally), the [piano and brass chase at 1:01](https://bloodtracks.thedarkchef.workers.dev/#chase), the [crowd takeover at 1:17](https://bloodtracks.thedarkchef.workers.dev/#static) or the [false ending at 2:11](https://bloodtracks.thedarkchef.workers.dev/#tag), then press Play. Solo Caller and Crowd together to hear the interruptions. Add Hands and Stomp to hear how the band comes back in. [Take 03](https://github.com/igor-makarov/bloodtracks/tree/9c7d7ace02d11ccc08aba37dc408fecd6fb8145f) remains in Git history.
 
 ## Play and inspect
 
@@ -66,30 +66,33 @@ pub fn compose() -> Score {
 - `section(bar, label)` marks a zero-based bar. Add markers in order. The player numbers bars from one.
 - `tape(lane, bars)` sets the length of a repeating take before its first note. Choose a whole number of frames, such as six bars at 108 BPM. A note starts inside the take and its release can spill across the seam. The tape wraps up to two seconds of tail.
 - `level(lane, first, end, gain)` automates a microphone over a range of bars, excluding the end bar. The transition takes five milliseconds. The room continues to ring.
+- `cut(lane, step)` closes a microphone for the rest of the song at an absolute sixteenth, even if the tape loops. The room decays naturally.
 - `line(lane, step, syllables, spans, shape, base, level)` links a breath into a single vocal performance. Each space-separated syllable has one digit of duration in sixteenths and one digit for semitones above the base pitch. A repeatable timing variation moves the internal boundaries.
 
 For example, replace the voice note in the example with `s.line(vox, t+4.0, "skim @ lau", "213", "463", 45)`. The [voice model](src/voice.blood) processes every letter in sequence. Adjacent vowels glide, stops close and release, and the mouth and vocal folds carry through to the next syllable. Use `S` for sh, `T` for th and `@` for the unstressed vowel in “about”. Choir spreads five speakers in time and pitch. The voices are intentionally synthetic and the spelling system is approximate.
 
-The 21 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Organ, Tine, Bell and Pluck](src/keys.blood), [Lead and Choir](src/voice.blood), and [Speech and Gang](src/sampler.blood).
+The 23 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Piano, Guitar, Organ, Tine, Bell and Pluck](src/keys.blood), [Lead and Choir](src/voice.blood), and [Speech and Gang](src/sampler.blood).
 
 ## Write a vocal part
 
-Use `.Speech` for the caller or `.Gang` for four parts with small timing, tuning and octave differences. All four parts use the same recorded singer. In [diction.blood](src/diction.blood), `part` pairs a caption with its pronunciation. `fuse` joins syllables and `then` joins words with an optional breath. `drawl` rotates onset and vowel combinations from the score seed. The same seed and score always produce the same words.
+Use `.Speech` for the caller or `.Gang` for four parts with small timing, tuning and octave differences. The caller uses Quoll. The four crowd parts alternate Civet and Phascogale. These are three timbres from the same recorded singer. In [diction.blood](src/diction.blood), `part` pairs a caption with its pronunciation. `fuse` joins syllables and `then` joins words with an optional breath. `drawl` rotates onset and vowel combinations from the score seed. The same seed and score always produce the same words.
 
 ```blood
 let lane = s.track("Answer", .Gang, 0.56, -0.14, 0.34)
 let call = part("Brack","b r + ae k").fuse(part("a","ax"))
 let reply = call.fuse(part("day","d + ey")).shout()
-s.say(lane, 16.0, reply, 5.71, 1.08, 53, "525", "213")
+s.chant(lane, 16.0, reply, 53, "952", "314", 1.08)
 ```
 
-`say(lane, step, word, length, level, key, shape, spans)` places one utterance. The step and total length are in sixteenths. Use lowercase ARPAbet phones separated by spaces. A plus marks primary stress, a tilde adds a lighter accent, and `SP` marks a breath. Each pitch digit gives a semitone offset from the MIDI key, with 5 as zero. The example gives the three vowels targets of 53, 50 and 53. Each duration digit is a relative weight for one vowel after consonants get their share. Omit the last two arguments for automatic phrasing. Run `./build/bloodtracks dictionary` to inspect all generated readings.
+`chant(lane, beat, word, key, shape, rhythm, gain)` puts the first vowel on the requested sixteenth. The opening consonants start a little earlier. Each rhythm digit counts sixteenths to the next vowel or to the end of the phrase, including the intervening consonants. The example lands its three vowels at steps 16, 19 and 20, with MIDI pitches 57, 53 and 50. It finishes at step 24.
+
+`say(lane, step, word, length, level, key, shape, spans)` starts the entire utterance at the given step. The step and total length are in sixteenths. Use lowercase ARPAbet phones separated by spaces. A plus marks primary stress, a tilde adds a lighter accent, and `SP` marks a breath. Each pitch digit gives a semitone offset from the MIDI key, with 5 as zero. In `say`, each duration digit is a relative weight for one vowel after consonants get their share. Omit the last two arguments for automatic phrasing. Run `./build/bloodtracks dictionary` to inspect all generated readings.
 
 ### Voicebank
 
-A diphone contains the end of one sound and the beginning of its neighbour. [The Blood sampler](src/sampler.blood) picks a pitch layer, decodes IMA ADPCM at 24 kHz and joins recordings inside each phoneme. It aligns overlapping waves, stretches held vowels and varies pitch independently of duration. The three files in `assets/` cover the 251 transitions used here at A2, E3 and A3. The full set of phrase recordings is never needed. Some missing transitions use a neighbouring vowel or two halves of other recordings.
+A diphone contains the end of one sound and the beginning of its neighbour. [The Blood sampler](src/sampler.blood) picks a pitch layer, decodes IMA ADPCM at 24 kHz and joins recordings inside each phoneme. It aligns overlapping waves, stretches held vowels and varies pitch independently of duration. The sampler adjusts for the measured pitch on each side of a transition. The three files in `assets/` cover 167 distinct transitions across seven pitch layers. Quoll has A2 and E3, Civet has A2, E3 and A3, and Phascogale has E3 and A3. Each timbre carries only the vocabulary it uses. The full set of phrase recordings is never needed. Some missing transitions use a neighbouring vowel or two halves of other recordings.
 
-Changing timing, pitch or the order of existing words usually needs only a normal rebuild. Adding new transitions requires the source recordings. To repack, obtain the [pinned CC BY 4.0 corpus](https://huggingface.co/datasets/wik-wav/lem-singing-corpus/tree/b0abb62885d662d718af017afff75cea94f4fff8/utau). Keep the two original Parquet files and `metadata/{train,validation}.jsonl` under the same `utau` directory. The full data is needed only on the build machine.
+Changing timing, pitch or word order within a part usually needs only a normal rebuild. Adding transitions or moving words to a different timbre may require the source recordings. To repack, obtain the [pinned CC BY 4.0 corpus](https://huggingface.co/datasets/wik-wav/lem-singing-corpus/tree/b0abb62885d662d718af017afff75cea94f4fff8/utau). Keep the two original Parquet files and `metadata/{train,validation}.jsonl` under the same `utau` directory. The full data is needed only on the build machine.
 
 ```sh
 python3 -m pip install numpy scipy pyarrow
@@ -97,13 +100,13 @@ export BLOODTRACKS_CORPUS=/path/to/utau
 ./tools/build.sh
 ```
 
-With this variable set, a build repacks when a required transition is absent. To shrink the bank to the exact current vocabulary, run `python3 tools/voices.py --source "$BLOODTRACKS_CORPUS"` after compiling the native renderer, then rebuild. An ordinary checkout ships with all three layers ready to use.
+With this variable set, a build repacks when a required transition is absent. To shrink the bank to the exact current vocabulary, run `python3 tools/voices.py --source "$BLOODTRACKS_CORPUS"` after compiling the native renderer, then rebuild. An ordinary checkout ships with all seven layers ready to use.
 
 ## Rendering
 
 [The studio](src/studio.blood) renders each lane to a dry mono stem, mixes selected stems into stereo and encodes WAV. The native CLI and [WebAssembly exports](src/browser.blood) call those same functions. [Display math](src/viewer.blood) also runs in Blood. The browser host handles DOM, canvas, worker messages, the Web Audio clock, audio output and file downloads. It receives a read-only JSON snapshot in memory to label the timeline. The displayed source files are build outputs for reading.
 
-The worker renders each take once before playback. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 59 MB for eight dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
+The worker renders each take once before playback. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 106 MB for ten dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
 
 ## Verify and publish
 

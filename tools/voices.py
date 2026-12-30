@@ -10,13 +10,22 @@ import subprocess
 import wave
 
 ROOT = Path(__file__).resolve().parents[1]
-LAYERS = [('1_A2',45), ('3_E3',52), ('5_A3',57)]
+# Keep the existing three download slots so already open players can update.
+# Bank id, MIDI root and contributor folder. Each cast only carries its own text.
+COLOURS = ('Quoll', 'Civet', 'Phascogale')
+PACKS = {
+    'a2.btv': [('Q1_A2', 0, 45)],
+    'e3.btv': [('Q3_E3', 0, 52)],
+    'a3.btv': [('1_A2', 1, 45), ('3_E3', 1, 52), ('5_A3', 1, 57),
+               ('P3_E3', 2, 52), ('P5_A3', 2, 57)],
+}
+LAYERS = [item for pack in PACKS.values() for item in pack]
 VOWELS = set('aa ae ah ao aw ax ay eh er ey ih iy ow oy uh uw'.split())
 CONSONANTS = set('b ch d dh dx f g hh jh k l m n ng p r s sh t th v w y z zh SP'.split())
 NAMES = VOWELS | CONSONANTS
 RATE = 24000
 HEADER = struct.Struct('<4sIII')
-ENTRY = struct.Struct('<IIIII')
+ENTRY = struct.Struct('<IIIIHH')
 STEPS = (7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,
          88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,
          544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,
@@ -57,29 +66,30 @@ def key(pair):
 
 def required():
     text = subprocess.check_output([ROOT/'build/bloodtracks', 'dictionary']).decode()
-    pairs = set()
+    pairs = {'caller':set(), 'crowd':set()}
     for line in text.splitlines():
-        _, _, sounds = line.split('\t')
+        role, _, sounds = line.split('\t')
         phones = ['SP', *(p for p in sounds.split() if p not in {'+', '~', '?', '!'}), 'SP']
         unknown = set(phones) - NAMES
         if unknown:
             raise ValueError(f"Unknown phoneme {unknown} in {line}")
-        pairs.update(zip(phones, phones[1:]))
-    return pairs
+        pairs[role].update(zip(phones, phones[1:]))
+    return {root:pairs['caller' if colour==0 else 'crowd'] for root,colour,_ in LAYERS}
 
 
 def index(folder):
     """Only load metadata for indexing. Select a recording before decoding audio."""
     rows = {}
+    owners = {r:COLOURS[c] for r,c,_ in LAYERS}
     choices = collections.defaultdict(list)
     for split in ('train', 'validation'):
         lines = (folder/'metadata'/f'{split}.jsonl').read_text().splitlines()
         for i, line in enumerate(lines):
             d = json.loads(line)
             root = d['pitch_folder']
-            if d['language']!='en' or root not in dict(LAYERS):
+            if d['language']!='en' or root not in owners:
                 continue
-            assert d['licence']=='CC-BY-4.0' and not d['synthetic'] and d['speaker']=='Civet'
+            assert d['licence']=='CC-BY-4.0' and not d['synthetic'] and d['speaker']==owners[root]
             ids = d['ph_seq'].split()
             spans = list(map(float, d['ph_dur'].split()))
             rows[split,i] = d
@@ -147,13 +157,37 @@ def extract(audio, take, pair):
     return src[first:end],pivot-first
 
 
-def generate(folder, pairs):
+def tuning(samples, phone, midi):
+    """Estimate each recorded vowel's pitch in MIDI cents near its nucleus.
+    Restrict the autocorrelation search to the register. Unvoiced edges and
+    unreliable matches keep the recording's nominal pitch.
+    """
+    import numpy as np
+    if phone not in VOWELS:
+        return midi*100
+    period = RATE/(440*2**((midi-69)/12))
+    x = samples[:2400].astype(float)
+    if len(x)<period*3.5:
+        return midi*100
+    x -= x.mean()
+    lags = np.arange(round(period*.89), round(period*1.12)+1)
+    power = np.r_[0,np.cumsum(x*x)]
+    overlap = np.correlate(x,x,'full')[len(x)-1+lags]
+    score = 2*overlap/np.maximum(1, power[-1]-power[lags]+power[-1-lags])
+    k = np.argmax(score)
+    if score[k]<0.52 or k==0 or k==len(lags)-1:
+        return midi*100
+    cents = round(1200*np.log2(period/lags[k]))
+    return midi*100+max(-135,min(135,cents))
+
+
+def generate(folder, inventory):
     import numpy as np
     choices,rows = index(folder)
     selected = {}
     wanted = set()
-    for root,_ in LAYERS:
-        for pair in pairs:
+    for root,_,_ in LAYERS:
+        for pair in sorted(inventory[root]):
             actual, take = select(choices,root,pair)
             parts = [(actual,take)]
             if take is None:
@@ -169,7 +203,9 @@ def generate(folder, pairs):
             selected[root,pair] = parts
             wanted.update((take[1],take[2]) for actual,take in parts)
     audio = read_audio(folder,rows,wanted)
-    for root,midi in LAYERS:
+    packed = {}
+    for root,colour,midi in LAYERS:
+        pairs = inventory[root]
         raw = bytearray(HEADER.size+len(pairs)*ENTRY.size)
         for i,pair in enumerate(sorted(pairs,key=key)):
             parts = selected[root,pair]
@@ -182,41 +218,47 @@ def generate(folder, pairs):
                 for j in range(min(96,pivot,len(samples)-pivot)):
                     samples[pivot-1-j] = int(int(samples[pivot-1-j])*j/96)
                     samples[pivot+j] = int(int(samples[pivot+j])*j/96)
-            ENTRY.pack_into(raw, HEADER.size+i*ENTRY.size,key(pair),len(raw),len(samples),pivot,midi)
+            left = tuning(samples[:pivot],pair[0],midi)
+            right = tuning(samples[pivot:][::-1],pair[1],midi)
+            ENTRY.pack_into(raw,HEADER.size+i*ENTRY.size,key(pair),len(raw),len(samples),pivot,left,right)
             raw.extend(encode(samples))
-        HEADER.pack_into(raw,0,b'BTV2',len(raw),midi,len(pairs))
-        path = ROOT/'assets'/filename(root)
+        HEADER.pack_into(raw,0,b'BTV3',len(raw),colour*256+midi,len(pairs))
+        packed[root] = raw
+    for name,layers in PACKS.items():
+        path = ROOT/'assets'/name
         path.parent.mkdir(exist_ok=True)
-        path.with_suffix('.tmp').write_bytes(raw)
+        path.with_suffix('.tmp').write_bytes(b''.join(packed[r] for r,c,m in layers))
         path.with_suffix('.tmp').replace(path)
 
 
-def filename(root):
-    return root.split('_')[1].lower()+'.btv'
-
-
-def check(pairs):
+def check(inventory):
     total = 0
-    for root,note in LAYERS:
-        path = ROOT/'assets'/filename(root)
+    for name,layers in PACKS.items():
+        path = ROOT/'assets'/name
         data = path.read_bytes()
-        tag,size,midi,count = HEADER.unpack_from(data)
-        if tag!=b'BTV2' or size!=len(data) or midi!=note:
-            raise ValueError(f'Invalid voicebank header in {path}')
-        keys = []
-        for i in range(count):
-            k,offset,n,pivot,base = ENTRY.unpack_from(data, HEADER.size+i*ENTRY.size)
-            if not (0<pivot<n and offset+(n+1)//2<=size and base==midi):
-                raise ValueError(f'Invalid diphone in {path}')
-            keys.append(k)
-        if keys!=sorted(set(keys)):
-            raise ValueError(f'Bad index in {path}')
-        have = set(keys)
-        missing = sorted(pair for pair in pairs if key(pair) not in have)
-        if missing:
-            raise SystemExit(f'Missing transitions {missing}. Repack with tools/voices.py --source DIR')
-        total += size
-    print(f'{len(pairs)} requested transitions, {len(LAYERS)} pitch layers, {total:,} bytes')
+        start = 0
+        for root,colour,note in layers:
+            tag,size,voice,count = HEADER.unpack_from(data,start)
+            if tag!=b'BTV3' or start+size>len(data) or voice!=colour*256+note:
+                raise ValueError(f'Invalid voicebank header in {path}')
+            keys = []
+            for i in range(count):
+                k,offset,n,pivot,left,right = ENTRY.unpack_from(data,start+HEADER.size+i*ENTRY.size)
+                if not (0<pivot<n and HEADER.size+count*ENTRY.size<=offset and offset+(n+1)//2<=size
+                        and max(abs(left-note*100),abs(right-note*100))<=135):
+                    raise ValueError(f'Invalid diphone in {path}')
+                keys.append(k)
+            if keys!=sorted(set(keys)):
+                raise ValueError(f'Bad index in {path}')
+            have = set(keys)
+            missing = sorted(pair for pair in inventory[root] if key(pair) not in have)
+            if missing:
+                raise SystemExit(f'Missing transitions {missing}. Repack with tools/voices.py --source DIR')
+            start += size
+        if start!=len(data):
+            raise ValueError(f'Extra data in {path}')
+        total += start
+    print(f'{len(set.union(*inventory.values()))} transitions, {len(LAYERS)} pitch layers, {total:,} bytes')
 
 
 if __name__=='__main__':

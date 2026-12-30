@@ -10,9 +10,9 @@ test "swing delays offbeats but the downbeat and bar length stay fixed" {
     assert song.tracks[h].notes[2].start==24000
 }
 
-test "every patch generates a finite nonempty stem and fades out" {
-    let patches: [Patch;19] = [.Kick,.Snare,.Clap,.Hat,.Shaker,.Tom,.Bass,.Sub,
-        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle]
+test "every self-contained patch generates a finite nonempty stem and fades out" {
+    let patches: [Patch;21] = [.Kick,.Snare,.Clap,.Hat,.Shaker,.Tom,.Bass,.Sub,
+        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar]
     let song = Score { title: "Patches", bpm: 240, bars: 1, beats: 1 }
     let row = Vec.filled<f32>(song.frames(),0.0)
     for patch in patches {
@@ -132,4 +132,36 @@ test "stitching keeps attacks and releases on short and long vowels" {
         assert signal[1]==left[1] && signal[n-1]==right[1599]
         for i in 0..n { assert signal[i].is_finite() }
     }
+}
+
+test "chant anticipates the beat with consonants and holds the stressed vowels to the grid" {
+    let song = Score { title: "Meter", bpm: 125, bars: 1 }
+    let lane = song.track("Call",.Speech,0.5,0.0,0.1)
+    song.chant(lane,4.0,brackaday(),50,"535","314")
+    let e = song.tracks[lane].notes[0]
+    let seq = articulate(brackaday().sounds,e.shape,e.spans)
+    let times = durations(seq,e.gate,e.pickup)
+    let first = e.start.to_f64()/RATE+times[0]+times[1]
+    assert (first-4.0*song.step()).abs()<0.00002
+    assert (first+times[2]+times[3]-7.0*song.step()).abs()<0.00002
+    assert (first+times[2]+times[3]+times[4]+times[5]-8.0*song.step()).abs()<0.00002
+    for time in times { assert time>0.0 }
+}
+
+test "the crowd alternates two voice colours distinct from the caller" {
+    assert colour(false,0)==0
+    assert colour(true,0)==1 && colour(true,2)==1
+    assert colour(true,1)==2 && colour(true,3)==2
+}
+
+test "the final band cutoff closes a looping microphone on the absolute timeline" {
+    let song = Score { title: "Band", bpm: 120, bars: 3, beats: 1 }
+    let lane = song.track("Drum",.Kick,0.5,0.0,0.0)
+    song.tape(lane,1)
+    song.cut(lane,6.0)
+    let cut = song.tracks[lane].cutoff
+    assert tail_gain(cut,0)==1.0
+    assert tail_gain(cut,cut-120)==0.5
+    assert tail_gain(cut,cut)==0.0
+    assert tail_gain(cut,cut+24000)==0.0
 }

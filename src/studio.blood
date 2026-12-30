@@ -37,6 +37,12 @@ fn bar_frame(s: Score, bar: u64) -> u64 {
     if remaining >= 240 { current } else { next+(current-next)*remaining.to_f32()/240.0 }
 }
 
+@inline fn tail_gain(cut: u64, frame: u64) -> f32 {
+    if cut==0 || frame+240<=cut { 1.0 }
+    else if frame>=cut { 0.0 }
+    else { (cut-frame).to_f32()/240.0 }
+}
+
 /// Summarize the actual timeline from the same loop and gain data as the mixer.
 pub fn timeline_peaks(s: Score, lane: u64, src: [f32], mut dst: [f32]) {
     let n = s.frames()
@@ -50,7 +56,7 @@ pub fn timeline_peaks(s: Score, lane: u64, src: [f32], mut dst: [f32]) {
         let j = at%src.len()
         for i in at..end {
             let bin = i*dst.len()/n
-            dst[bin] = std.f32.max(dst[bin],src[j].abs()*channel_gain(a,b,end-i))
+            dst[bin] = std.f32.max(dst[bin],src[j].abs()*channel_gain(a,b,end-i)*tail_gain(t.cutoff,i))
             j += 1
             if j==src.len() { j = 0 }
         }
@@ -81,7 +87,7 @@ pub fn mix(s: Score, stems: [f32], mask: u32, mut bus: [f32]) {
             let end = bar_frame(s,bar+1)
             let j = start%count
             for i in start..end {
-                let x = stems[offset+j]*channel_gain(now,after,end-i)
+                let x = stems[offset+j]*channel_gain(now,after,end-i)*tail_gain(t.cutoff,i)
                 bus[i] += l*x
                 bus[n+i] += r*x
                 bus[2*n+i] += send*x
