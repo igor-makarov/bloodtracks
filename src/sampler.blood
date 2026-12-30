@@ -126,65 +126,77 @@ fn elastic(src: [f32], total: u64) -> Vec<f32> {
     dst
 }
 
-/// Meet in the middle of a phone, never at a consonant attack. Slide the
-/// outgoing cut by up to one glottal period for the closest waveform match.
+/// In a sustained sound, slide the start of the second recording by up
+/// to one wave cycle. The stretch below replaces the samples we skipped.
+/// A short phone has a fixed budget. Find the quietest point to crossfade
+/// without changing either side's speed or trimming the next consonant.
 fn stitch(a: [f32], b: [f32], count: u64) -> Vec<f32> {
-    let overlap = std.num.min(std.num.min(540u64,count/3),std.num.min(a.len(),b.len())/2)
+    let overlap = std.num.min(std.num.min(384u64,count/3),std.num.min(a.len(),b.len())/2)
     let budget = a.len()+b.len()-overlap
     let use = std.num.min(budget,count)
     let na = (use-overlap)*(a.len()-overlap)/std.num.max(budget-overlap,1u64)+overlap
     let nb = use+overlap-na
-    let slide = std.num.min(222u64,std.num.min(na-overlap,nb-overlap)/2)
-    let low = std.num.max(na-slide,use+overlap-std.num.min(b.len(),use+overlap))
-    let high = std.num.min(na+slide,a.len())
+    let slide = std.num.min(245u64,std.num.min(na-overlap,nb-overlap)/2)
+    let stretch = count>budget && budget>=960
+    let low = if stretch { 0u64 } else {
+        std.num.max(na-slide,use+overlap-std.num.min(b.len(),use+overlap))
+    }
+    let high = if stretch { std.num.min(slide,budget-960) } else { std.num.min(na+slide,a.len()) }
     let split = na
+    let skip = b.len()-nb
     let best: f32 = -3.0
     let i = low
     while i<=high {
+        let left = if stretch { na } else { i }
+        let right = if stretch { i } else { b.len()+i-use-overlap }
         let cross: f32 = 0.0
         let energy: f32 = 0.00001
         let j: u64 = 0
         while j<overlap {
-            let x = a[i-overlap+j]
-            let y = b[b.len()+i-use-overlap+j]
+            let x = a[left-overlap+j]
+            let y = b[right+j]
             cross += x*y
             energy += x*x+y*y
-            j += 5
+            j += 4
         }
-        if cross/energy>best { best=cross/energy; split=i }
-        i += 4
+        let drift = if stretch { i.to_f32()/(slide.to_f32()+1.0) } else { 0.0 }
+        let merit = cross/energy-0.064*drift*drift
+        if merit>best { best=merit; split=left; skip=right }
+        i += 2
     }
     let edge = split-overlap
-    let raw = Vec.filled<f32>(use+1,0.0)
+    let n = edge+b.len()-skip
+    let raw = Vec.filled<f32>(n+1,0.0)
     for j in 0..edge { raw[j]=a[j] }
-    for j in edge..use {
-        let x = b[b.len()+j-use]
+    for j in edge..n {
+        let x = b[skip+j-edge]
         if j>=split { raw[j] = x }
-        else { raw[j] = a[j]+(x-a[j])*(j-edge).to_f32()/overlap.to_f32() }
+        else {
+            let t = (j-edge).to_f32()/overlap.to_f32()
+            raw[j] = a[j]+(x-a[j])*t*t*(3.0-2.0*t)
+        }
     }
-    raw[use]=raw[use-1]
-    if count<=use { return raw }
-    // Sustain a long vowel by repeating matched grains. Preserve its last
-    // 15 ms so that the following consonant always joins the original sound.
-    if use<960 {
+    raw[n]=raw[n-1]
+    if count==n { return raw }
+    if n<960 {
         let tiny = Vec.filled<f32>(count+1,0.0)
-        for j in 0..count+1 { tiny[j]=raw[j*use/count] }
+        for j in 0..count+1 { tiny[j]=raw[j*n/count] }
         return tiny
     }
     let expanded = elastic(raw,count)
     for j in 0..360 {
         let k = count-360+j
-        expanded[k] += (raw[use-360+j]-expanded[k])*j.to_f32()/359.0
+        expanded[k] += (raw[n-360+j]-expanded[k])*j.to_f32()/359.0
     }
-    expanded[count-1]=raw[use-1]
-    expanded[count]=raw[use]
+    expanded[count-1]=raw[n-1]
+    expanded[count]=raw[n]
     expanded
 }
 
 @derive(Copy)
 struct Articulation {
     id: u64, vowel: bool, stress: u64, weight: f64, rest: bool,
-    semitones: f64 = 0.0
+    semitones: f64 = 0.0, hiccup: bool = false
 }
 
 fn articulation(p: str, stress: u64) -> Articulation {
@@ -202,9 +214,11 @@ fn articulation(p: str, stress: u64) -> Articulation {
 /// the score. One pitch digit per vowel, with 5 at the cue's base pitch.
 fn articulate(text: str, shape: str, spans: str) -> Vec<Articulation> {
     let seq: Vec<Articulation> = []
+    let hiccup = false
     let stress: u64 = 0
     let n: u64 = 0
     for p in text.split(" ") {
+        if p=="^" { hiccup=true; continue }
         if p=="+" { stress=2; continue }
         if p=="~" { stress=1; continue }
         if p=="?" || p=="!" || p.is_empty() { continue }
@@ -222,11 +236,14 @@ fn articulate(text: str, shape: str, spans: str) -> Vec<Articulation> {
                 assert digit>='1' && digit<='9'
                 a.weight = digit.to_f64()-48.0
             }
+            a.hiccup=hiccup
+            hiccup=false
             stress=0
             n+=1
         }
         seq.push(a)
     }
+    assert !hiccup
     assert n>0 && (shape.is_empty() || n==shape.len()) && (spans.is_empty() || n==spans.len())
     seq
 }
@@ -271,18 +288,43 @@ fn durations(seq: [Articulation], seconds: f64, pickup: f64) -> Vec<f64> {
     times
 }
 
-/// Move into the pitch at the start, then roll off it at the end. The
-/// warp is the integral of two short ramps. Zero at the ends keeps both
-/// consonant joins intact even on a long scooped vowel.
-fn inflection(t: f64, n: f64, lift: f64, release: f64) -> f64 {
-    let w1 = std.f64.min(0.38,2500.0/n)
-    let w2 = std.f64.min(0.32,3200.0/n)
+/// A voiced neighbour changes the direction of a bend. Look across
+/// consonants and stop at a breath. The crowd uses the same gesture in unison.
+fn join_bend(seq: [Articulation], i: u64, ahead: bool, fallback: f64) -> f64 {
+    let j = i
+    while (ahead && j+1<seq.len()) || (!ahead && j>0) {
+        if ahead { j+=1 } else { j-=1 }
+        if seq[j].rest { break }
+        if seq[j].vowel {
+            let interval = seq[j].semitones-seq[i].semitones
+            if ahead { return std.f64.clamp(-0.025+0.018*interval,-0.148,0.123) }
+            let attack = if seq[i].stress==2 { 0.053 } else { 0.013 }
+            return std.f64.clamp(attack-0.024*interval,-0.095,0.185)
+        }
+    }
+    fallback
+}
+
+fn approach(n: f64) -> f64 { std.f64.min(0.38,2500.0/n) }
+fn departure(n: f64) -> f64 { std.f64.min(0.32,3200.0/n) }
+
+/// Average read speed between the two bends, before vibrato.
+fn middle_speed(n: f64, lift: f64, release: f64) -> f64 {
+    1.0+(lift*approach(n)-release*departure(n))/3.0
+}
+
+/// The two short bends curve into the note and away from it. A spread
+/// in the recorded pitches is compensated with a gradual speed change.
+/// The ends stay at the same samples so consonants still meet cleanly.
+fn inflection(t: f64, n: f64, lift: f64, release: f64, tilt: f64 = 0.0) -> f64 {
+    let w1 = approach(n)
+    let w2 = departure(n)
     let a = ramp(1.0-t/w1)
     let b = ramp(1.0-(1.0-t)/w2)
     let into = lift*w1/3.0*(t-1.0+a*a*a)
     let away = release*w2/3.0*(b*b*b-t)
     let vib = 0.00053*RATE/n*ramp((t*n-7000.0)/4100.0)*ramp((1.0-t)*10.0)
-    t+into+away+vib*sine(t*n*5.55/RATE)
+    t+into+away+vib*sine(t*n*5.55/RATE)+tilt*t*(1.0-t)
 }
 
 fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd: bool) {
@@ -323,24 +365,49 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
             let u = (start+end).to_f64()*0.5/n.to_f64()
             let inflect = if question { 4.2*ramp((u-0.62)*3.0) } else { 1.0-2.1*u }
             let contour = if e.shape.is_empty() { inflect } else { 0.0 }
+            let strong = a.stress==2
+            let onset = if crowd { 0.055 } else if strong { 0.136 } else { 0.057 }
+            let end_pitch = if question && i+2>=seq.len() { 0.11 }
+                else if crowd { -0.041 } else if i+2>=seq.len() { -0.14 } else { -0.046 }
+            let link = a.vowel && !crowd
+            let lift = if link { join_bend(seq,i,false,onset) } else { onset }
+            let release = if link { join_bend(seq,i,true,end_pitch) } else { end_pitch }
+            // A scoop spends fewer cycles at the start of a note. Correct
+            // its read length so the pitch in the middle stays in tune.
+            let samples = count.to_f64()
+            let centre = if a.vowel { middle_speed(samples,lift,release) } else { 1.0 }
+            let tilt = 0.057762265*std.f64.clamp(upcoming.left-previous.right,-1.8,1.8)
             // The metadata names the pitch folder. Each sampled half of a
             // vowel also has a measured pitch, which can differ from it.
             let source = if a.vowel { 0.5*(previous.right+upcoming.left) } else { root }
             let target = key.to_f64()+a.semitones+detune[who]+contour+0.078*rng.next()
             let factor = std.f64.clamp((0.057762265*(target-source)).exp(),0.62,1.54)
-            let m = std.num.max(2u64,(count.to_f64()*0.5*factor+0.5).to_u64())
+            // A little rockabilly catch at the tail of the vowel. Let the
+            // register jump a fifth between two brief glottal closures.
+            // Reserve the extra cycles here to leave the rest in tune.
+            let flick = a.hiccup && count>6000
+            let width = if flick { std.f64.min(0.082*RATE/samples,0.34) } else { 0.0 }
+            let offset = (1.0-width)*0.94
+            let jump = 0.4983071  // 2^(7/12) - 1
+            let scale = 1.0+width*jump
+            let m = std.num.max(2u64,(samples*0.5*factor*scale/centre+0.5).to_u64())
             let pcm = stitch(previous.pcm.items.slice(previous.pivot,previous.pcm.len()),
                              upcoming.pcm.items.slice(0,upcoming.pivot),m)
             let emphasis = if !a.vowel { 1.21 } else if a.stress==2 { 1.24 } else if a.stress==1 { 1.0 } else { 0.77 }
             let hard = a.id==phone_id("k") && !last && seq[i+1].vowel
             let buzz = a.id==phone_id("v")
-            let strong = a.stress==2
-            let lift = if crowd { 0.055 } else if strong { 0.136 } else { 0.057 }
-            let release = if question && i+2>=seq.len() { 0.11 }
-                else if crowd { -0.041 } else if i+2>=seq.len() { -0.14 } else { -0.046 }
             for j in 0..count {
-                let t = j.to_f64()/count.to_f64()
-                let read = if a.vowel { inflection(t,count.to_f64(),lift,release) } else { t }
+                let t = j.to_f64()/samples
+                let read = if a.vowel { inflection(t,samples,lift,release,tilt) } else { t }
+                let pulse: f64 = 1.0
+                if flick {
+                    let elapsed = t-offset
+                    read = (read+jump*std.f64.clamp(elapsed,0.0,width))/scale
+                    let throat = ramp((elapsed.abs()*samples)/650.0)
+                    let end = ramp(((elapsed-width).abs()*samples)/420.0)
+                    let gain = if elapsed>0.0 && elapsed<width { 0.78 } else { 1.0 }
+                    pulse = gain*(1.0-0.62*(1.0-throat))*(0.24+0.76*end)
+                }
                 let pos = std.f64.clamp(read,0.0,0.99999999)*m.to_f64()
                 let k = pos.to_u64()
                 let x = between(pcm[k].to_f64(),pcm[k+1].to_f64(),pos-k.to_f64())
@@ -356,7 +423,7 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
                 let edge = rise*fall
                 let stress = if a.vowel && strong { 1.11-0.19*t } else { 1.0 }
                 level+=0.007*(emphasis*stress-level)
-                dst[e.start+shift+at] += (signal*level*edge*weight*e.gain).to_f32()
+                dst[e.start+shift+at] += (signal*level*edge*pulse*weight*e.gain).to_f32()
             }
         }
         previous=move upcoming

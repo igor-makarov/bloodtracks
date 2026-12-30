@@ -69,7 +69,7 @@ def required():
     pairs = {'caller':set(), 'crowd':set()}
     for line in text.splitlines():
         role, _, sounds = line.split('\t')
-        phones = ['SP', *(p for p in sounds.split() if p not in {'+', '~', '?', '!'}), 'SP']
+        phones = ['SP', *(p for p in sounds.split() if p not in {'+', '~', '^', '?', '!'}), 'SP']
         unknown = set(phones) - NAMES
         if unknown:
             raise ValueError(f"Unknown phoneme {unknown} in {line}")
@@ -78,7 +78,7 @@ def required():
 
 
 def index(folder):
-    """Only load metadata for indexing. Select a recording before decoding audio."""
+    """Index metadata first. Only decode candidates for the requested diphones."""
     rows = {}
     owners = {r:COLOURS[c] for r,c,_ in LAYERS}
     choices = collections.defaultdict(list)
@@ -162,6 +162,32 @@ def extract(audio, take, pair):
     return src[first:end],pivot-first
 
 
+def pitch(samples, midi, *, tuning=False):
+    """Pitch offset in cents and periodicity. Rank candidates over a wide
+    pitch range. Use a longer, narrower measurement for the sampler table.
+    """
+    import numpy as np
+    period = RATE / (440 * 2**((midi-69)/12))
+    x = samples[:2400 if tuning else 1800].astype(float)
+    if len(x)<period*(3.5 if tuning else 2.5):
+        return 0., 0.
+    x -= x.mean()
+    low, high = (.89,1.12) if tuning else (.82,1.22)
+    lags = np.arange(round(period*low), round(period*high)+1)
+    power = np.r_[0,np.cumsum(x*x)]
+    overlap = np.correlate(x,x,'full')[len(x)-1+lags]
+    score = 2*overlap/np.maximum(1, power[-1]-power[lags]+power[-1-lags])
+    i = np.argmax(score)
+    if i==0 or i==len(lags)-1:
+        return 0., 0.
+    if tuning:
+        return 1200*np.log2(period/lags[i]), score[i]
+    # Interpolate the peak when ranking takes by pitch stability.
+    curvature = 2*score[i]-score[i-1]-score[i+1]
+    lag = lags[i]+0.5*(score[i+1]-score[i-1])/max(curvature,1e-9)
+    return 1200*np.log2(period/lag), score[i]
+
+
 def tuning(samples, phone, midi):
     """Estimate each recorded vowel's pitch in MIDI cents near its nucleus.
     Restrict the autocorrelation search to the register. Unvoiced edges and
@@ -170,25 +196,38 @@ def tuning(samples, phone, midi):
     import numpy as np
     if phone not in VOWELS:
         return midi*100
-    period = RATE/(440*2**((midi-69)/12))
-    x = samples[:2400].astype(float)
-    if len(x)<period*3.5:
-        return midi*100
-    x -= x.mean()
-    lags = np.arange(round(period*.89), round(period*1.12)+1)
-    power = np.r_[0,np.cumsum(x*x)]
-    overlap = np.correlate(x,x,'full')[len(x)-1+lags]
-    score = 2*overlap/np.maximum(1, power[-1]-power[lags]+power[-1-lags])
-    k = np.argmax(score)
-    if score[k]<0.52 or k==0 or k==len(lags)-1:
-        return midi*100
-    cents = round(1200*np.log2(period/lags[k]))
-    return midi*100+max(-135,min(135,cents))
+    cents, strength = pitch(samples, midi, tuning=True)
+    return midi*100 + (max(-135,min(135,round(cents))) if strength>=.52 else 0)
+
+
+def transition_cost(audio, take, pair, midi):
+    """Prefer stable vowels near the transition. Keep enough sound for the consonant attack."""
+    import numpy as np
+    samples, pivot = extract(audio,take,pair)
+    loss = 0.
+    for phone, half, span in zip(pair, (samples[:pivot], samples[pivot:][::-1]), take[-2:]):
+        if phone in VOWELS:
+            x = half[-1800:].astype(float)
+            if len(x)<550:
+                return float("inf")
+            # Look 75 ms into the vowel from the consonant boundary.
+            # Low periodicity, early fades and large bends make poor joins.
+            n = int(.60*len(x))
+            a, _ = pitch(x[:n],midi)
+            b, _ = pitch(x[-n:],midi)
+            cents, strength = pitch(x,midi)
+            db = 10*np.log10(np.var(x)/(32768**2)+1e-10)
+            loss += 40*max(0., .14-span) + .085*max(0., -14-db)
+            loss += .0031*abs(cents) + .0041*abs(a-b) + 4*max(0., .96-strength)
+        elif phone!='SP':
+            loss += 15*max(0., .060-span)
+    return loss
 
 
 def generate(folder, inventory):
     import numpy as np
     choices,rows = index(folder)
+    candidates = {}
     selected = {}
     wanted = set()
     for root,_,_ in LAYERS:
@@ -203,6 +242,11 @@ def generate(folder, inventory):
                     best = max((v,p,q) for (layer,p,q),all_takes in choices.items()
                                if layer==root and (p,q)[j]==phone for v in all_takes)
                     parts.append(((best[1],best[2]),best[0]))
+            elif any(p in VOWELS for p in pair):
+                options = choices[root,*actual]
+                if len(options)>1:
+                    candidates[root,pair] = options
+                    wanted.update((t[1],t[2]) for t in options)
             if actual!=pair:
                 print(root, pair, '=>', actual or 'two half phones')
             selected[root,pair] = parts
@@ -214,6 +258,13 @@ def generate(folder, inventory):
         raw = bytearray(HEADER.size+len(pairs)*ENTRY.size)
         for i,pair in enumerate(sorted(pairs,key=key)):
             parts = selected[root,pair]
+            if (root,pair) in candidates:
+                actual, default = parts[0]
+                options = candidates[root,pair]
+                # Use the longest candidate for a near tie.
+                best = min(sorted(options,reverse=True),
+                           key=lambda t: transition_cost(audio,t,pair,midi) + .055*(t!=default))
+                parts = [(actual,best)]
             clips = [extract(audio,take,a) for a,take in parts]
             samples,pivot = clips[0]
             if len(parts)>1:

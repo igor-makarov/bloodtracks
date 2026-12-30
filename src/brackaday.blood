@@ -4,10 +4,10 @@ namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Brackaday!", credit: "Coupe de Voom · Take 06",
+        title: "Brackaday!", credit: "Coupe de Voom · Take 07",
         bpm: 125, bars: 72, seed: 6027, master: 1.05, warmth: 0.82
     }
-    let lead = s.track("Caller", .Speech,     0.60,  0.00, 0.17)
+    let lead = s.track("Caller", .Speech,     0.587, 0.00, 0.26)
     let mob = s.track("Crowd", .Gang,         0.51, -0.13, 0.33)
     let horns = s.track("Brass", .Brass,      0.21,  0.27, 0.31)
     let piano = s.track("Piano", .Piano,      0.236,-0.29, 0.18)
@@ -352,7 +352,7 @@ fn refrain(mut s: Score, lead: u64, mob: u64, bar: u64, round: u64) {
         s.chant(lead,t+55.0,baby(),50,"53","42")
     } else if round==1 {
         s.chant(mob,t+46.0,automatic(2).shout(),53,"5272","3132")
-        s.chant(lead,t+58.0,part("Naw","n + ao").shout(),50,"8","4")
+        s.chant(lead,t+58.0,part("Naw","n + ^ ao").shout(),50,"8","4")
     } else {
         s.chant(mob,t+45.0,crank(1),53,"52752","21213")
         s.chant(mob,t+56.0,push(),53,"9","3")
@@ -411,9 +411,9 @@ fn conversation(mut s: Score, lead: u64, mob: u64) {
     s.chant(lead,632.0,rev(),50,"58","16")
     s.chant(mob,644.0,putt(),53,"2","2",0.83)
     s.chant(mob,650.0,putt(),53,"2","2",0.72)
-    s.chant(lead,656.0,part("Voom","v + uw m").ask(),50,"5","5",0.85)
+    s.chant(lead,656.0,doubtful(),50,"5","5",0.85)
     s.chant(mob,664.0,putt(),53,"2","2",0.70)
-    s.chant(lead,672.0,part("Voom","v + uw m").ask(),50,"8","5")
+    s.chant(lead,672.0,doubtful(true),50,"8","5")
     s.chant(mob,681.0,part("No","n + ow").shout(),53,"2","4")
     s.chant(lead,688.0,part("Oh","+ ow"),45,"5","4",0.83)
     s.chant(mob,696.0,push(),53,"2","4")
@@ -436,7 +436,7 @@ fn conversation(mut s: Score, lead: u64, mob: u64) {
     // A last grandiose claim, a very small noise and a practical suggestion.
     s.chant(lead,1088.0,coupe(),50,"538","319",0.93)
     s.chant(mob,1107.0,putt(),53,"2","2",0.63)
-    s.chant(lead,1116.0,part("Voom","v + uw m").ask(),50,"5","4",0.84)
+    s.chant(lead,1116.0,doubtful(),50,"5","4",0.84)
     s.chant(lead,1130.0,taxi(),53,"95","32",1.12)
 }
 

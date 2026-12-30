@@ -33,7 +33,7 @@ fn widda() -> Utterance { part("widda","w ih dx ax") }
 fn inna() -> Utterance { part("inna","ih n ax") }
 fn gotcha() -> Utterance { part("Gotcha","g ~ aa ch ax") }
 fn izza() -> Utterance { part("Izza","~ ih z ax") }
-fn baby() -> Utterance { part("baybeh","b + ey b iy") }
+fn baby() -> Utterance { part("baybeh","b + ^ ey b iy") }
 
 // The title is the only word both parties agree on. The first two
 // syllables can loop like a starter motor before the final release.
@@ -62,6 +62,10 @@ fn coupe(what: bool = false) -> Utterance {
     let body = part("Coupe","k ~ uw p").then(part("de","d ax"))
     if what { body.then(part("wha","w + ah")).ask() }
     else { body.then(part("Voom","v + uw m")).shout() }
+}
+// First he asks, then his voice cracks on the same word.
+fn doubtful(crack: bool = false) -> Utterance {
+    part("Voom",if crack { "v + ^ uw m" } else { "v + uw m" }).ask()
 }
 fn rev() -> Utterance { part("Vuh-ROOM","v ax r + uw m").shout() }
 fn putt() -> Utterance { part("Putt","p + uh t") }

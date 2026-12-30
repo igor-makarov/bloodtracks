@@ -218,3 +218,70 @@ test "the car horn only answers after the last sung syllable" {
     }
     assert answers==2
 }
+
+test "a half-cycle mismatch does not swallow the centre of a held vowel" {
+    // Both cuts and the overlap span whole periods. Sliding both cuts
+    // together would leave the two vowels exactly out of phase.
+    let a = Vec.filled<f32>(1920,0.0)
+    let b = Vec.filled<f32>(1920,0.0)
+    for j in 0..a.len() {
+        a[j] = sine(j.to_f64()/128.0).to_f32()
+        b[j] = -a[j]
+    }
+    let sung = stitch(a,b,6000)
+    for frame in 0..43 {
+        let power: f32 = 0.0
+        for j in 0..128 {
+            let x = sung[frame*128+j]
+            power += x*x
+        }
+        assert power>51.0 && power<67.0
+    }
+    assert sung[5999]==b[1919]
+}
+
+test "the pitch between two bends stays on the written note" {
+    for n in [384.0f64,2400.0,7200.0] {
+        for tilt in [-0.104f64,0.0,0.104] {
+            let lo = inflection(0.49,n,0.185,-0.148,tilt)
+            let hi = inflection(0.51,n,0.185,-0.148,tilt)
+            let ratio = (hi-lo)/(0.02*middle_speed(n,0.185,-0.148))
+            assert (ratio-1.0).abs()<0.000001
+        }
+    }
+}
+
+test "the caller follows a pitch over consonants and resets after a breath" {
+    let seq = articulate("aa b r + ae SP ow","276","111")
+    assert join_bend(seq,0,true,-0.14)>0.0
+    assert join_bend(seq,3,false,0.0)>0.10
+    assert join_bend(seq,3,true,-0.14)== -0.14
+    assert join_bend(seq,5,false,0.136)==0.136
+}
+
+test "a hiccup colours one vowel without changing its timing or its caption" {
+    let plain = doubtful()
+    let cracked = doubtful(true)
+    let a = articulate(plain.sounds,"5","5")
+    let b = articulate(cracked.sounds,"5","5")
+    assert plain.label==cracked.label && a.len()==b.len()
+    assert !a[1].hiccup && b[1].hiccup
+    let start = durations(a,0.67,0.072)
+    let end = durations(b,0.67,0.072)
+    for i in 0..a.len() {
+        assert a[i].id==b[i].id && start[i]==end[i]
+    }
+    let two = articulate(baby().sounds,"53","42")
+    assert two[1].hiccup && !two[3].hiccup
+
+    let s = compose()
+    let questions: u64 = 0
+    for e in s.tracks[0].notes {
+        if e.syllable==plain.label {
+            let sounds = s.readings[e.unit].sounds
+            assert (sounds==cracked.sounds)==(questions==1)
+            questions+=1
+        }
+    }
+    assert questions==3
+}
