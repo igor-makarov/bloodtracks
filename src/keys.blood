@@ -85,6 +85,7 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
     match patch {
         Patch.Stomp => drum(mut out,e,false),
         Patch.Slack => drum(mut out,e,true),
+        Patch.CarHorn => car_horn(mut out,e),
         Patch.Motor => motor(mut out,e),
         Patch.Jingle => jingle(mut out,e),
         Patch.Kick => kick(mut out,e,patch == .Tom),
@@ -94,6 +95,7 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
         Patch.Hat => cymbal(mut out,e,patch == .Shaker),
         Patch.Shaker => cymbal(mut out,e,patch == .Shaker),
         Patch.Sub => sub_bass(mut out,e),
+        Patch.DoubleBass => double_bass(mut out,e),
         Patch.Bass => string_note(mut out,e,patch),
         Patch.Clav => string_note(mut out,e,patch),
         Patch.Pluck => string_note(mut out,e,patch),
@@ -234,5 +236,91 @@ fn motor(mut out: [f32], e: Event) {
         add(mut out,e,i,n,air.run(limit(drive*1.53)).low*level*fade)
         pulse *= fuel
         ignition *= hammer
+    }
+}
+
+/// An upright bass. The finger first pulls the string away from the neck,
+/// then it hits the fingerboard. A short muted note plays the board alone.
+fn double_bass(mut out: [f32], e: Event) {
+    let f = pitch(e.midi)
+    let ghost = e.gate<0.084
+    let rng = Noise { state: e.seed }
+    let phase = Osc {}
+    let pull = 0.20+0.038*rng.next()
+    let touch = 1.0+0.09*rng.next()
+    let delay = ((0.012+0.002*rng.next())*RATE).to_u64()
+    let n = length(out,e,e.gate+0.145)
+    let belly = Svf.new(97.0,2.1)
+    let back = Svf.new(186.0,3.1)
+    let bridge = Svf.new(465.0,1.67)
+    let board = Svf.new(1280.0+141.0*rng.next(),1.16)
+    let snap = Svf.new(3650.0,1.74)
+    let damp = decay(0.028)
+    let fundamental = decay(0.37*touch)
+    let string = decay(0.192*touch)
+    let wire = decay(0.051*touch)
+    let pressure = decay(0.031)
+    let tick = decay(0.0056)
+    let knock = decay(0.014)
+    let base: f64 = 1.0; let middle: f64 = 1.0; let treble: f64 = 1.0
+    let bend: f64 = 1.0; let click: f64 = 1.0; let slap: f64 = 0.0
+    let second = sine(pull)*0.37
+    let third = sine(pull*1.5)*0.27
+    for i in 0..n {
+        let t = i.to_f64()/RATE
+        let p = phase.step(f*(1.0+0.064*bend))
+        let noise = rng.next()
+        if i==delay { slap=1.0 }
+        let motion = if ghost { 0.0 } else {
+            let soft = 0.63*sine(p)*base
+            let bright = (second*sine(2.0*p)+third*sine(3.0*p))*middle
+            let edge = (0.15*sine(4.0*p)-0.12*sine(6.0*p)-0.05*sine(9.0*p))*treble
+            (soft+bright+edge)*ramp(t*410.0)
+        }
+        let air = belly.run(motion+0.17*noise*slap).band
+        let wood = back.run(motion+0.47*noise*slap).band
+        let clack = board.run(noise*(click*0.56+slap)).band+0.54*snap.run(noise*slap).band
+        let neck = bridge.run(noise*(click+slap)).band
+        let slap_gain = if ghost { 1.81 } else { 0.69+0.44*e.gain }
+        let y = motion*0.85+air*0.28+wood*0.29+(0.72*neck+clack)*slap_gain
+        add(mut out,e,i,n,limit(1.47*y))
+        bend*=pressure
+        click*=tick
+        slap*=knock
+        base*=fundamental
+        middle*=string
+        treble*=wire
+        if t>e.gate { base*=damp; middle*=damp; treble*=damp }
+    }
+}
+
+/// Two diaphragm horns share one switch. The smaller horn speaks a few
+/// milliseconds late. Drive bends the tone as each contact closes.
+fn car_horn(mut out: [f32], e: Event) {
+    let n = length(out,e,e.gate+0.14)
+    let f = pitch(e.midi)
+    let a = Osc {}
+    let b = Osc {}
+    let rng = Noise { state:e.seed }
+    let bell = Svf.new(1360.0,1.29)
+    let body = Svf.new(2930.0,0.72)
+    let reed = Svf.new(2300.0,1.44)
+    let attack = 0.013+0.003*rng.next()
+    let fall = decay(0.021)
+    let tail: f64 = 1.0
+    for i in 0..n {
+        let t = i.to_f64()/RATE
+        let p = ramp(t/attack)
+        let q = ramp((t-0.008)/(attack+0.003))
+        if t>e.gate { tail*=fall }
+        let voltage = 0.964+0.036*tail+0.0017*sine(t*13.0)
+        let pa = a.step(f*voltage*(0.93+0.07*p))
+        let pb = b.step(f*voltage*1.247*(0.90+0.10*q))
+        let first = p*(sine(pa)+0.51*sine(2.0*pa)+0.31*sine(3.0*pa)+0.17*sine(4.0*pa))
+        let next = q*(sine(pb)+0.46*sine(2.0*pb)+0.55*sine(3.0*pb)+0.13*sine(5.0*pb))
+        let contact = reed.run(rng.next()).band*(0.038+1.29*p*(1.0-p))
+        let x = 0.60*first+0.52*next+contact
+        let y = body.run(x+0.52*bell.run(x).band).low
+        add(mut out,e,i,n,limit(1.44*y)*tail)
     }
 }

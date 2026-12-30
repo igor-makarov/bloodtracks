@@ -11,8 +11,8 @@ test "swing delays offbeats but the downbeat and bar length stay fixed" {
 }
 
 test "every self-contained patch generates a finite nonempty stem and fades out" {
-    let patches: [Patch;22] = [.Kick,.Snare,.Clap,.Hat,.Shaker,.Tom,.Bass,.Sub,
-        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar,.Motor]
+    let patches: [Patch;24] = [.Kick,.Snare,.Clap,.Hat,.Shaker,.Tom,.Bass,.Sub,
+        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar,.Motor,.DoubleBass,.CarHorn]
     let song = Score { title: "Patches", bpm: 240, bars: 1, beats: 1 }
     let row = Vec.filled<f32>(song.frames(),0.0)
     for patch in patches {
@@ -195,4 +195,26 @@ test "scoops and falls leave both ends of a sung vowel intact" {
             assert prior==1.0
         }
     }
+}
+
+test "the car horn only answers after the last sung syllable" {
+    let s = compose()
+    let last: u64 = 0
+    for t in s.tracks {
+        if t.patch!=.Speech && t.patch!=.Gang { continue }
+        for e in t.notes { last=std.num.max(last,e.start+(e.gate*RATE).to_u64()) }
+    }
+    let answers: u64 = 0
+    for t in s.tracks {
+        if t.patch!=.CarHorn { continue }
+        for bar in 0..s.bars {
+            if t.level_at(bar)==0.0 { continue }
+            for e in t.notes {
+                let time = bar_frame(s,bar)+e.start
+                assert time>last && time+(e.gate*RATE).to_u64()<s.frames()
+                answers+=1
+            }
+        }
+    }
+    assert answers==2
 }
