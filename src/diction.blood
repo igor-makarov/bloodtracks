@@ -30,7 +30,6 @@ fn wella() -> Utterance { part("Well-a","w ~ eh l ax") }
 fn sheeza() -> Utterance { part("Sheeza","sh ~ iy z ax") }
 fn anna() -> Utterance { part("an'a","ae n ax") }
 fn widda() -> Utterance { part("widda","w ih dx ax") }
-fn inna() -> Utterance { part("inna","ih n ax") }
 fn gotcha() -> Utterance { part("Gotcha","g ~ aa ch ax") }
 fn izza() -> Utterance { part("Izza","~ ih z ax") }
 fn baby() -> Utterance { part("baybeh","b + ^ ey b iy") }
@@ -74,28 +73,39 @@ fn taxi() -> Utterance { part("Taxi","t + ae k s ~ iy").shout() }
 fn clunk() -> Utterance { part("Ka-CHUNK","k ax ch + ah ng k").shout() }
 fn push() -> Utterance { part("Push","p + uh sh").shout() }
 
-// Each half of the boast is a single breath with two light lead-in vowels.
-// The same pseudo-English grammar carries all the way to the breakdown.
-fn pitch_line(line: u64) -> Utterance {
-    if line==0 { return wella().then(part("chroma-loney","k r + ow m ax l ~ ow n iy")) }
-    if line==1 { return anna().then(part("shabba-de-Loo","sh + ae b ax d ax l + uw")) }
-    if line==2 { return sheeza().then(part("twenny-finny","t w + eh n iy f ~ ih n iy")) }
-    if line==3 { return widda().then(part("skiddle-dee-doo","s k + ih dx ax l iy d + uw")).shout() }
-    if line==4 { return gotcha().then(part("hydra-whatsa","hh + ay d r ax w ~ ah t s ax")) }
-    if line==5 { return inna().then(automatic(0)) }
-    if line==6 { return anna().then(part("push-a-budda","p + uh sh ax b ~ ah dx ax")) }
-    if line==7 { return widda().then(automatic(1)).shout() }
-    if line==8 { return wella().then(part("wanna-wanna","w + aa n ax w ~ aa n ax")) }
-    if line==9 { return part("gimme","g ih m iy").then(part("wiggle-dee-key","w + ih g ax l iy k + iy")) }
-    if line==10 { return sheeza().then(part("hot-ta-molly","hh + aa dx ax m ~ aa l iy")) }
-    if line==11 { return inna().then(part("hunnerd-an'-three","hh + ah n er d ax n th r + iy")).shout() }
-    if line==12 { return izza().then(part("carba-rooter","k + aa r b ax r ~ uw dx er")).ask() }
-    if line==13 { return izza().then(part("fizzle-de-fuel","f + ih z ax l d ax f y + uw l")).ask() }
-    if line==14 { return izza().then(part("framma-jamma","f r + ae m ax jh ~ ae m ax")).ask() }
-    if line==15 { return inna().then(part("rickety-cool","r + ih k ax dx iy k + uw l")).ask() }
-    if line==16 { return wella().then(part("limmy-lemme","l + ih m iy l ~ eh m iy")) }
-    if line==17 { return part("whyncha","w ay n ch ax").then(part("giddy-ma-go","g + ih dx iy m ax g + ow")).ask() }
-    if line==18 { return gotcha().then(part("mighty-mile-a","m + ay dx iy m ~ ay l ax")) }
-    assert line==19
-    part("minnit","m ih n ih t").then(part("standin' a-still","s t + ae n d ih n ax s t + ih l")).shout()
+// The salesman invents a transmission with two incompatible settings.
+fn gearbox(slip: bool) -> Utterance {
+    let head = if slip { part("slip","s l + ih p") } else { part("click","k l + ih k") }
+    let tail = if slip { part("dip","d ~ ih p") } else { part("lack","l ~ ae k") }
+    let end = if slip { part("datic","d + ae dx ih k") } else { part("matic","m + ae dx ih k") }
+    let a = part("a","ax")
+    head.fuse(a,true).fuse(tail,true).fuse(a,true).fuse(end,true)
+}
+
+fn number(n: u64) -> Utterance {
+    assert n>=1 && n<=3
+    [part("One","w + ah n"),part("Two","t + uw"),part("Three","th r + iy")][n-1].shout()
+}
+
+/// His odometer gets stuck while he tries to count to three.
+fn odometer(turns: u64) -> Utterance {
+    assert turns>=1 && turns<=4
+    let reading = anna()
+    for j in 0..turns { reading=reading.then(part("hunnerd","hh + ah n er d")) }
+    reading.then(part("an' three","ax n th r + iy")).shout()
+}
+
+fn mechanic(agrees: bool) -> Utterance {
+    if agrees { part("Uh-huh","~ ax hh + ah").shout() }
+    else { part("Uh-uh","+ ah SP ~ ah").shout() }
+}
+
+/// The salesman sticks on a syllable as the engine stalls.
+fn standstill(turns: u64) -> Utterance {
+    assert turns<=4
+    let line = part("stan","s t + ae n")
+    for j in 0..turns {
+        line = line.fuse(part("da",if j==0 { "d ax" } else { "dx ax" }),true)
+    }
+    line.fuse(part("still","s t + ih l"),true).shout()
 }

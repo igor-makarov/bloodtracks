@@ -4,7 +4,7 @@ namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Brackaday!", credit: "Coupe de Voom · Take 07",
+        title: "Brackaday!", credit: "Coupe de Voom · Take 08",
         bpm: 125, bars: 72, seed: 6027, master: 1.05, warmth: 0.82
     }
     let lead = s.track("Caller", .Speech,     0.587, 0.00, 0.26)
@@ -321,14 +321,57 @@ fn brass_take(mut s: Score, id: u64) {
 /// Four three-beat phrases across three bars. The stressed syllables
 /// travel round the backbeat and the band gets the fourth bar to answer.
 /// A pickup belongs to the next phrase, even when it arrives a bar early.
-fn patter(mut s: Score, lead: u64, bar: u64, verse: u64) {
-    let down = 16.0*bar.to_f64()
-    let page = verse*4
-    let up = verse==1 || verse==3
-    s.chant(lead,down-3.0,pitch_line(page),50,if up { "358555" } else { "355385" },"213132")
-    s.chant(lead,down+10.0,pitch_line(page+1),50,if up { "538535" } else { "355335" },"112114")
-    s.chant(lead,down+21.0,pitch_line(page+2),50,if up { "358535" } else { "358585" },"213132")
-    s.chant(lead,down+34.0,pitch_line(page+3),50,if verse==3 { "558358" } else { "558535" },"112114")
+/// Two light syllables lead into each boast. Start before the beat so
+/// the first stressed vowel lands with the band.
+fn sales_pitch(mut s: Score, lead: u64) {
+    let t = 4.0*16.0
+    s.chant(lead,t-3.0,wella().then(part("chroma-loney","k r + ow m ax l ~ ow n iy")),53,"022052","213131")
+    s.chant(lead,t+9.0,anna().then(part("shabba-de-Loo","sh + ae b ax d ax l + uw")),53,"225202","122113")
+    s.chant(lead,t+21.0,sheeza().then(part("twenny-finny","t w + eh n iy f ~ ih n iy")),53,"025252","213131")
+    s.chant(lead,t+33.0,widda().then(part("skiddle-dee-doo","s k + ih dx ax l iy d + uw")).shout(),53,"027522","122114")
+}
+
+/// A nine-step boast, a breath, then the eight-syllable model name.
+fn transmission(mut s: Score, lead: u64) {
+    let t = 8.0*16.0
+    let hydra = gotcha().then(part("hydra-whatsa","hh + ay d r ax w ~ ah t s ax"))
+    let button = anna().then(part("push-a-budda","p + uh sh ax b ~ ah dx ax"))
+    s.chant(lead,t-3.0,hydra,53,"025222","212121")
+    s.chant(lead,t+8.0,anna().then(gearbox(false)),53,"22525272","21212122")
+    s.chant(lead,t+21.5,button,53,"025252","212121")
+    s.chant(lead,t+31.75,widda().then(gearbox(true)).shout(),53,"22757552","12212122")
+}
+
+/// The crowd counts to three before the salesman can get there.
+fn count_off(mut s: Score, lead: u64, mob: u64) {
+    let t = 12.0*16.0
+    s.chant(lead,t-2.0,part("A-wunna","ax w + ah n ax").shout(),53,"020","231")
+    s.chant(mob,t+6.0,number(1),53,"2","3")
+    s.chant(lead,t+10.0,part("a-two-a","ax t + uw ax").shout(),53,"252","231")
+    s.chant(mob,t+18.0,number(2),53,"5","3")
+    s.chant(mob,t+23.0,number(3),53,"7","3",1.07)
+    s.chant(lead,t+24.0,odometer(3),53,"0252729522","2221213123")
+}
+
+fn under_the_hood(mut s: Score, lead: u64, mob: u64) {
+    let t = 24.0*16.0
+    let carba = izza().then(part("carba-rooter","k + aa r b ax r ~ uw dx er")).ask()
+    s.chant(lead,t-3.0,carba,53,"025275","213131")
+    s.chant(mob,t+9.0,mechanic(false),53,"52","11")
+    s.chant(lead,t+12.0,part("Fizzy-fuel","f + ih z iy f y + uw l").ask(),53,"527","213")
+    s.chant(mob,t+19.0,mechanic(false),53,"52","11")
+    s.chant(lead,t+23.0,part("Framma-jamma","f r + ae m ax jh + ae m ax").ask(),53,"5297","3131")
+    s.chant(mob,t+32.0,mechanic(true),53,"27","12",1.12)
+    s.chant(lead,t+35.0,part("Rickety-cool","r + ih k ax dx iy k + uw l").ask(),53,"7525","2124")
+}
+
+fn speed_test(mut s: Score, lead: u64) {
+    let t = 28.0*16.0
+    let giddy = part("whyncha","w ay n ch ax").then(part("giddy-ma-go","g + ih dx iy m ax g + ow")).ask()
+    s.chant(lead,t-3.0,wella().then(part("limmy-lemme","l + ih m iy l ~ eh m iy")),53,"022252","213121")
+    s.chant(lead,t+9.0,giddy,53,"025227","122123")
+    s.chant(lead,t+21.0,sheeza().then(part("mile-a-minnit","m + ay l ax m ~ ih n ih t")),53,"025275","213131")
+    s.chant(lead,t+34.0,standstill(3),53,"75202","22122")
 }
 
 fn boast(mut s: Score, lead: u64, mob: u64, t: f64, high: bool = false) {
@@ -385,23 +428,23 @@ fn conversation(mut s: Score, lead: u64, mob: u64) {
     slogan(mut s,lead,38.0)
     s.chant(mob,48.0,clunk(),53,"52","13")
 
-    patter(mut s,lead,4,0)
+    sales_pitch(mut s,lead)
     s.chant(lead,111.0,coupe(),53,"752","213")
     s.chant(mob,118.0,coupe(true),53,"257","213")
-    patter(mut s,lead,8,1)
+    transmission(mut s,lead)
     s.chant(lead,174.0,automatic(0).shout(),50,"5385","2121")
     s.chant(mob,181.0,automatic(2).shout(),53,"5272","2122")
-    patter(mut s,lead,12,2)
+    count_off(mut s,lead,mob)
     s.chant(lead,238.0,part("Ticka","t + ih k ax").fuse(part("ticka","t ~ ih k ax"),true)
         .then(part("tick","t + ih k")).shout(),50,"53538","21212")
     s.chant(mob,248.0,clunk(),53,"52","13")
     refrain(mut s,lead,mob,16,0)
 
     // Open the hood. The mechanic speaks exactly the same nonsense.
-    patter(mut s,lead,24,3)
+    under_the_hood(mut s,lead,mob)
     s.chant(lead,430.0,part("Framma","f r + ae m ax").ask(),50,"58","32")
     s.chant(mob,436.0,part("Jamma","jh + ae m ax").shout(),53,"52","32")
-    patter(mut s,lead,28,4)
+    speed_test(mut s,lead)
     s.chant(mob,493.0,part("Still","s t + ih l").shout(),53,"2","4")
     s.chant(lead,500.0,part("Aw","+ ao").then(baby(),true).shout(),50,"853","332")
 

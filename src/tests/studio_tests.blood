@@ -285,3 +285,40 @@ test "a hiccup colours one vowel without changing its timing or its caption" {
     }
     assert questions==3
 }
+
+test "the salesman adds two vowels per spin and one per stutter" {
+    assert gearbox(false).label=="click-a-lack-a-matic"
+    assert gearbox(true).label=="slip-a-dip-a-datic"
+    assert odometer(1).label=="an'a hunnerd an' three!"
+    assert standstill(3).label=="stan-da-da-da-still!"
+    for k in 1..5 {
+        let count: u64 = 0
+        for a in articulate(odometer(k).sounds,"","") {
+            if a.vowel { count+=1 }
+        }
+        assert count==4+2*k
+        count=0
+        for a in articulate(standstill(k).sounds,"","") {
+            if a.vowel { count+=1 }
+        }
+        assert count==2+k
+    }
+}
+
+test "the crowd jumps the count but leaves the caller's last word clear" {
+    let s = compose()
+    let caller = s.tracks[0]
+    let crowd = s.tracks[1]
+    let hits: u64 = 0
+    for line in caller.notes {
+        if line.syllable!=odometer(3).label { continue }
+        for e in crowd.notes {
+            if e.syllable!=number(3).label { continue }
+            assert e.start<line.start
+            assert e.start+(e.gate*RATE).to_u64()>line.start
+            assert e.start+(e.gate*RATE).to_u64()<line.start+(line.gate*RATE/2.0).to_u64()
+            hits+=1
+        }
+    }
+    assert hits==1
+}
