@@ -1,0 +1,5 @@
+/build/
+/dist/
+/.blood/
+*.wav
+.DS_Store
