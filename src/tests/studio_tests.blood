@@ -11,8 +11,8 @@ test "swing delays offbeats but the downbeat and bar length stay fixed" {
 }
 
 test "every patch generates a finite nonempty stem and fades out" {
-    let patches: [Patch;16] = [.Kick,.Snare,.Clap,.Hat,.Shaker,.Tom,.Bass,.Sub,
-        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir]
+    let patches: [Patch;19] = [.Kick,.Snare,.Clap,.Hat,.Shaker,.Tom,.Bass,.Sub,
+        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle]
     let song = Score { title: "Patches", bpm: 240, bars: 1, beats: 1 }
     let row = Vec.filled<f32>(song.frames(),0.0)
     for patch in patches {
@@ -38,4 +38,49 @@ test "the overview preserves a narrow attack" {
     let dst: [f32;2] = [0.0,0.0]
     trace_peaks(src,mut dst)
     assert dst[0]==0.0 && dst[1]>0.6
+}
+
+test "stops in consonant clusters and consonants after a vowel change the recording" {
+    let words: [str;4] = ["skim","sim","skit","skin"]
+    let sample = Vec.filled<f32>(24000,0.0)
+    let reference = Vec.filled<f32>(24000,0.0)
+    for j in 0..words.len() {
+        let s = Score { title: "Voice", bpm: 120, bars: 1, beats: 1 }
+        let id = s.track("Talk",.Lead,1.0,0.0,0.0)
+        s.put(id,0.0,49,3.0,0.90,words[j])
+        render_track(s,id,mut sample)
+        let delta: f32 = 0.0
+        for i in 0..sample.len() {
+            if j==0 { reference[i] = sample[i] }
+            delta += (reference[i]-sample[i]).abs()
+        }
+        if j!=0 { assert delta>10.0 }
+    }
+}
+
+test "a linked phrase carries the voice across a syllable boundary" {
+    let s = Score { title: "Phrase", bpm: 120, bars: 1, beats: 1 }
+    let id = s.track("Talk",.Lead,1.0,0.0,0.0)
+    s.line(id,0.0,"ma ri","22","53",45)
+    let dst = Vec.filled<f32>(s.frames(),0.0)
+    render_track(s,id,mut dst)
+    let energy: f32 = 0.0
+    for i in 11900..12100 { energy += dst[i].abs() }
+    assert energy>1.0
+}
+
+test "a tape reuses its original samples with bar-level automation" {
+    let s = Score { title: "Tape", bpm: 120, bars: 4, beats: 1 }
+    let id = s.track("Loop",.Kick,1.0,0.0,0.0)
+    s.tape(id,1)
+    s.level(id,1,2,0.0)
+    s.level(id,2,3,0.5)
+    s.grid(id,0.0,"X")
+    assert s.storage()*4==s.frames()
+    let dst = Vec.filled<f32>(s.storage(),0.0)
+    render_track(s,id,mut dst)
+    let bins: [f32;8] = [0.0;8]
+    timeline_peaks(s,id,dst,mut bins)
+    assert bins[0]>0.1 && bins[0]==bins[6]
+    assert bins[2]==0.0 && bins[4]==bins[0]*0.5
 }

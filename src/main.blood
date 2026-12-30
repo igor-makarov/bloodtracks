@@ -15,15 +15,18 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
         std.sys.Stdio.write_out("${t.name}  ${voice}  ${t.notes.len()} events\n")?
     }
     if name == "inspect" { return 0u8 }
-    let rows = Vec.filled<f32>(n*s.tracks.len(),0.0)
+    let rows = Vec.filled<f32>(s.storage(),0.0)
+    let start: u64 = 0
     for id in 0..s.tracks.len() {
-        render_track(s,id,mut rows.items.slice_mut(id*n,(id+1)*n))
+        let end = start+s.frames_on(id)
+        render_track(s,id,mut rows.items.slice_mut(start,end))
         let peak: f32 = 0.0
-        for j in id*n..(id+1)*n {
+        for j in start..end {
             let x = rows[j]
             if !x.is_finite() { return 1u8 }
             peak = std.f32.max(peak,x.abs())
         }
+        start = end
         if peak==0.0 {
             std.sys.Stdio.eprintln("Silent track: ${s.tracks[id].name}")
             return 1u8

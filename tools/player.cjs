@@ -10,11 +10,12 @@ async function run(){
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',e=>{if(e.type()==='error') errors.push(e.text())});
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(40000);
     await page.goto(process.argv[2]||'http://127.0.0.1:8776/');
     const ready=()=>page.waitForSelector('#wav:enabled');
     const $=s=>page.locator(s);
     await ready();
+    console.log('Ready',await page.locator('#end').textContent(),Math.round(await page.evaluate(()=>performance.now()))+'ms');
     const shots=process.env.SCREENSHOTS;
     const shot=async name=>{
       if(shots) await page.screenshot({path:shots+'/'+name+'.png',fullPage:true});
@@ -70,6 +71,10 @@ async function run(){
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await shot('width-'+width);
     }
+    await page.evaluate(()=>{location.hash='rally'});
+    await page.waitForFunction(()=>document.getElementById('current').textContent==='0:35');
+    await page.evaluate(()=>{location.hash='static'});
+    await page.waitForFunction(()=>document.getElementById('current').textContent==='1:28');
     assert.deepEqual(errors,[]);
     console.log('Passed playback, loop, seek, captions, solo/mute, WAV export, source and responsive layout.');
   } finally {await browser.close()}

@@ -1,5 +1,5 @@
 const $=id=>document.getElementById(id);
-const files=['switchboard','score','voice','kit','keys','dsp','studio','viewer','browser','main'];
+const files=['switchboard','score','voice','kit','floor','keys','dsp','studio','viewer','browser','main'];
 const file=$('file'),listing=$('listing');
 for(const name of files) file.add(new Option(name+'.blood',name));
 let request=0;

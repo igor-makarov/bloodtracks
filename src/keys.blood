@@ -38,17 +38,26 @@ fn horn(mut out: [f32], e: Event) {
     let n = length(out, e, e.gate + 0.095)
     let hz = pitch(e.midi)
     let a = Osc {}; let b = Osc {}
-    let bell = Svf.new(1190.0,1.2)
+    let rng = Noise { state: e.seed }
+    let attack = 0.021+0.008*rng.next()
+    let breath = 0.016*rng.next()
+    let lip = 0.996+0.008*rng.next()
+    let bell = Svf.new(1340.0+180.0*rng.next(),1.50)
+    let edge = Svf.new(2270.0+210.0*rng.next(),1.63)
     let f = Svf.new(1400.0,0.78)
-    let env = Adsr { attack: 0.022, decay: 0.17, sustain: 0.66, release: 0.09 }
+    let env = Adsr { attack, decay: 0.17, sustain: 0.66, release: 0.09 }
     for i in 0..n {
         let t = i.to_f64()/RATE
         let v = env.at(t,e.gate)
-        let freq = hz * (1.0 - 0.08*(1.0-ramp(t*27.0)) + 0.004*sine(t*5.4)*ramp(t*4.0))
-        if i % 32 == 0 { f.set(490.0 + 2400.0 * v * e.gain,0.90) }
-        let x = a.saw(freq * 0.996)*0.61 + b.pulse(freq*1.005, 0.36)*0.4
-        let y = f.run(x).low
-        add(mut out, e, i, n, v * limit(1.55*y + 0.67*bell.run(y).band))
+        let scoop = (0.137+breath)*(1.0-ramp(t*23.0))
+        let falloff = 0.081*ramp((t-e.gate+0.053)*11.0)
+        let freq = hz*lip*(1.0-scoop-falloff+0.009*sine(t*5.4)*ramp(t*4.0))
+        if i % 32 == 0 { f.set(410.0 + 2360.0*v*e.gain,0.82) }
+        let noise = rng.next()*(0.047+0.20*(1.0-ramp(t*21.0)))
+        let pressure = a.saw(freq)*0.74 + b.pulse(freq*1.003, 0.30)*0.24 + noise
+        let y = f.run(pressure).low
+        let resonant = 0.85*bell.run(y).band+0.50*edge.run(y).band
+        add(mut out, e, i, n, v * limit(1.49*y + resonant))
     }
 }
 
@@ -74,6 +83,9 @@ fn keys(mut out: [f32], e: Event, patch: Patch) {
 
 fn play_note(mut out: [f32], e: Event, patch: Patch) {
     match patch {
+        Patch.Stomp => drum(mut out,e,false),
+        Patch.Slack => drum(mut out,e,true),
+        Patch.Jingle => jingle(mut out,e),
         Patch.Kick => kick(mut out,e,patch == .Tom),
         Patch.Tom => kick(mut out,e,patch == .Tom),
         Patch.Snare => backbeat(mut out,e,patch == .Clap),
@@ -88,7 +100,7 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
         Patch.Organ => keys(mut out,e,patch),
         Patch.Tine => keys(mut out,e,patch),
         Patch.Bell => keys(mut out,e,patch),
-        Patch.Lead => sing(mut out,e,patch == .Choir),
-        Patch.Choir => sing(mut out,e,patch == .Choir),
+        Patch.Lead => {},
+        Patch.Choir => {},
     }
 }

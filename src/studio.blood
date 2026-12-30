@@ -1,24 +1,54 @@
 namespace bloodtracks
 
-/// Each row is a full-length mono stem. No processing state is shared between rows.
+/// A stem is a single mono take, possibly shorter than the piece.
 pub fn render_track(s: Score, lane: u64, mut dst: [f32]) {
-    assert dst.len() == s.frames()
-    for i in 0..dst.len() { dst[i] = 0.0 }
+    assert dst.len() == s.frames_on(lane)
     let t = s.tracks[lane]
-    for event in t.notes { play_note(mut dst,event,t.patch) }
-    // A final safety ramp even for a note written across the end of the song.
-    let tail = std.num.min(1440u64,dst.len())
-    for i in 0..tail { dst[dst.len()-1-i] *= i.to_f32()/tail.to_f32() }
+    if t.period>0 {
+        // Wrap releases and room reflections onto the next pass of the tape.
+        let tmp = Vec.filled<f32>(t.period+96000,0.0)
+        render_take(t,mut tmp)
+        for i in 0..dst.len() { dst[i] = tmp[i] }
+        for i in t.period..tmp.len() { dst[i%t.period] += tmp[i] }
+    } else {
+        for i in 0..dst.len() { dst[i] = 0.0 }
+        render_take(t,mut dst)
+        let tail = std.num.min(1440u64,dst.len())
+        for i in 0..tail { dst[dst.len()-1-i] *= i.to_f32()/tail.to_f32() }
+    }
 }
 
-/// One peak per bin. The viewer never needs the full set of stem buffers.
-pub fn peaks(src: [f32], mut dst: [f32]) {
-    for i in 0..dst.len() {
-        let a = i*src.len()/dst.len()
-        let b = (i+1)*src.len()/dst.len()
-        let hi: f32 = 0.0
-        for j in a..b { hi = std.f32.max(hi,src[j].abs()) }
-        dst[i] = hi
+fn render_take(t: Track, mut dst: [f32]) {
+    if t.patch==.Lead || t.patch==.Choir { perform(t,mut dst); return }
+    for event in t.notes { play_note(mut dst,event,t.patch) }
+    if t.patch==.Slack || t.patch==.Stomp || t.patch==.Clap { live_room(mut dst) }
+}
+
+fn bar_frame(s: Score, bar: u64) -> u64 {
+    (s.step()*(bar*s.beats*4).to_f64()*RATE + 0.5).to_u64()
+}
+
+@inline fn channel_gain(current: f32, next: f32, remaining: u64) -> f32 {
+    if remaining >= 240 { current } else { next+(current-next)*remaining.to_f32()/240.0 }
+}
+
+/// Summarize the actual timeline from the same loop and gain data as the mixer.
+pub fn timeline_peaks(s: Score, lane: u64, src: [f32], mut dst: [f32]) {
+    let n = s.frames()
+    let t = s.tracks[lane]
+    for i in 0..dst.len() { dst[i] = 0.0 }
+    for bar in 0..s.bars {
+        let a = t.level_at(bar)
+        let b = if bar+1<s.bars { t.level_at(bar+1) } else { a }
+        let end = bar_frame(s,bar+1)
+        let at = bar_frame(s,bar)
+        let j = at%src.len()
+        for i in at..end {
+            let bin = i*dst.len()/n
+            dst[bin] = std.f32.max(dst[bin],src[j].abs()*channel_gain(a,b,end-i))
+            j += 1
+            if j==src.len() { j = 0 }
+        }
     }
 }
 
@@ -26,20 +56,33 @@ pub fn peaks(src: [f32], mut dst: [f32]) {
 /// audition control. Neither it nor the playhead is ever stored in a score.
 pub fn mix(s: Score, stems: [f32], mask: u32, mut bus: [f32]) {
     let n = s.frames()
-    assert bus.len() == 3*n && stems.len() == n*s.tracks.len()
+    assert bus.len() == 3*n && stems.len() == s.storage()
     for i in 0..bus.len() { bus[i] = 0.0 }
+    let base: u64 = 0
     for lane in 0..s.tracks.len() {
+        let offset = base
+        let count = s.frames_on(lane)
+        base += count
         if mask & (1u32 << lane.to_u32()) == 0u32 { continue }
         let t = s.tracks[lane]
         let l = (t.gain * (0.5-0.5*t.pan).sqrt()).to_f32()
         let r = (t.gain * (0.5+0.5*t.pan).sqrt()).to_f32()
         let send = (t.gain * t.send).to_f32()
-        let offset = lane*n
-        for i in 0..n {
-            let x = stems[offset+i]
-            bus[i] += l*x
-            bus[n+i] += r*x
-            bus[2*n+i] += send*x
+        for bar in 0..s.bars {
+            let now = t.level_at(bar)
+            let after = if bar+1<s.bars { t.level_at(bar+1) } else { now }
+            if now==0.0 && after==0.0 { continue }
+            let start = bar_frame(s,bar)
+            let end = bar_frame(s,bar+1)
+            let j = start%count
+            for i in start..end {
+                let x = stems[offset+j]*channel_gain(now,after,end-i)
+                bus[i] += l*x
+                bus[n+i] += r*x
+                bus[2*n+i] += send*x
+                j += 1
+                if j==count { j=0 }
+            }
         }
     }
     // Cross-fed short room plus a quiet tape slap. Delay lengths are samples at 48 kHz.
@@ -48,6 +91,9 @@ pub fn mix(s: Score, stems: [f32], mask: u32, mut bus: [f32]) {
     let a: f32 = 0.0; let b: f32 = 0.0
     let dc_l: f32 = 0.0; let dc_r: f32 = 0.0
     let drive = s.master.to_f32()
+    let color = ramp(s.warmth).to_f32()
+    let low_l: f32 = 0.0; let low_r: f32 = 0.0
+    let mid: f32 = 0.0
     for i in 0..n {
         let dry = bus[2*n+i]
         let slap = if i>=5693 { bus[2*n+i-5693]*0.44 } else { 0.0 }
@@ -57,6 +103,15 @@ pub fn mix(s: Score, stems: [f32], mask: u32, mut bus: [f32]) {
         right[i%2767] = dry + 0.52*a - 0.25*b
         let l = bus[i] + a*0.59 + slap
         let r = bus[i+n] + b*0.59 + slap*0.74
+        // Optional bus coloration. Gently roll off the top and let a
+        // little low-mid energy bleed into both channels before the limiter.
+        if color>0.0 {
+            low_l += 0.63*(l-low_l)
+            low_r += 0.63*(r-low_r)
+            mid += 0.077*(0.5*(low_l+low_r)-mid)
+            l += color*(low_l-l+0.065*mid)
+            r += color*(low_r-r+0.065*mid)
+        }
         dc_l += 0.0019*(l-dc_l)
         dc_r += 0.0019*(r-dc_r)
         let fade = std.f32.min(1.0,(n-i-1).to_f32()/2400.0)

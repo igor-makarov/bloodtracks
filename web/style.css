@@ -164,3 +164,9 @@ dialog p{color:#aaa;line-height:1.6}
 @media(max-width:740px){#credit{font-size:10px;margin-bottom:6px}#ribbon{right:0;width:51%}#caption{right:25%}}
 @media(max-width:380px){#ribbon{width:46%}h1{font-size:25px}}
 @media(max-height:810px) and (min-width:741px){#credit{margin-bottom:5px}}
+
+#caption{display:flex;align-items:baseline;justify-content:center;gap:.76ch;max-width:58%;font-size:14px;white-space:nowrap;color:#b3abaf;line-height:1.45}
+#caption b{color:#fff}
+@media(max-width:740px){#caption{font-size:12px;max-width:49%;bottom:4px;gap:.48ch}}
+@media(max-width:380px){#caption{font-size:10px}}
+#sections .initial{padding:0;justify-content:center}

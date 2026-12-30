@@ -5,7 +5,7 @@ namespace bloodtracks
 @derive(Copy, Eq, Show)
 pub enum Patch {
     Kick, Snare, Clap, Hat, Shaker, Tom, Bass, Sub, Clav, Brass, Organ,
-    Tine, Bell, Pluck, Lead, Choir
+    Tine, Bell, Pluck, Lead, Choir, Stomp, Slack, Jingle
 }
 
 pub struct Event {
@@ -15,6 +15,7 @@ pub struct Event {
     gain: f64
     seed: u64
     syllable: str = ""
+    linked: bool = false
 }
 
 pub struct Track {
@@ -24,6 +25,8 @@ pub struct Track {
     pan: f64
     send: f64
     notes: Vec<Event> = []
+    period: u64 = 0
+    levels: Vec<f32> = []
 }
 
 pub struct Section { bar: u64, name: str }
@@ -37,6 +40,7 @@ pub struct Score {
     swing: f64 = 0.0
     seed: u64 = 1
     master: f64 = 1.0
+    warmth: f64 = 0.0
     tracks: Vec<Track> = []
     sections: Vec<Section> = []
 }
@@ -68,7 +72,7 @@ pub fn Score.put(mut s: Score, lane: u64, at: f64, midi: u64, length: f64,
     let sub = at - 2.0 * (at * 0.5).floor()
     let delay = (1.0 - (sub - 1.0).abs()) * s.swing
     let start = ((at + delay) * s.step() * RATE + 0.5).to_u64()
-    assert start < s.frames()
+    assert start < s.frames_on(lane)
     let seed = s.seed % 99991 + start * 17 + midi * 509 + lane * 1103
     let gate = s.step() * length
     s.tracks[lane].notes.push(Event { start, midi, gain, gate, seed, syllable: syllable.clone() })
@@ -82,5 +86,68 @@ pub fn Score.grid(mut s: Score, lane: u64, at: f64, line: str, gain: f64 = 1.0) 
         assert k == 88u8 || k == 120u8 || k == 111u8 || k == 43u8
         let vel = if k == 88u8 { 1.0 } else if k == 43u8 { 0.32 } else { 0.72 }
         s.put(lane, at + i.to_f64(), 48, if k == 111u8 { 1.95 } else { 0.5 }, vel * gain)
+    }
+}
+
+/// A tape is an integral number of bars recorded once. The master clock
+/// addresses the dry take directly. Sends and room tails run continuously.
+pub fn Score.tape(mut s: Score, lane: u64, bars: u64) {
+    assert bars>0 && bars<=s.bars && s.tracks[lane].notes.is_empty()
+    let exact = s.step()*(bars*s.beats*4).to_f64()*RATE
+    let frames = (exact+0.5).to_u64()
+    // No drift at wrap points. Use a longer cycle for fractional bar lengths.
+    assert (frames.to_f64()-exact).abs()<0.00001
+    s.tracks[lane].period = frames
+}
+
+pub fn Score.frames_on(s: Score, lane: u64) -> u64 {
+    let p = s.tracks[lane].period
+    if p==0 { s.frames() } else { p }
+}
+
+pub fn Score.storage(s: Score) -> u64 {
+    let size: u64 = 0
+    for i in 0..s.tracks.len() { size += s.frames_on(i) }
+    size
+}
+
+/// A half-open range of bars. Ramp over the last 5 ms before each change.
+pub fn Score.level(mut s: Score, lane: u64, first: u64, end: u64, amount: f64) {
+    assert first<end && end<=s.bars && amount>=0.0
+    if s.tracks[lane].levels.is_empty() {
+        s.tracks[lane].levels = Vec.filled<f32>(s.bars,1.0)
+    }
+    for i in first..end { s.tracks[lane].levels[i] = amount.to_f32() }
+}
+
+fn Track.level_at(t: Track, bar: u64) -> f32 {
+    if bar>=t.levels.len() { 1.0 } else { t.levels[bar] }
+}
+
+/// Each space-delimited syllable takes one duration digit (sixteenths) and
+/// one pitch target digit (semitones above base). Connect the whole breath.
+pub fn Score.line(mut s: Score, lane: u64, at: f64, words: str, spans: str,
+                  shape: str, base: u64, level: f64 = 1.0) {
+    let parts = words.split(" ")
+    assert spans.len()==parts.len() && shape.len()==parts.len()
+    let pos = at
+    let timing = Noise { state: (at*1003.0).to_u64()+s.seed }
+    let shift: f64 = 0.0
+    for j in 0..parts.len() {
+        let w = spans.byte(j)
+        let y = shape.byte(j)
+        assert w>=49u8 && w<=57u8 && y>=48u8 && y<=57u8
+        let span = (w-48u8).to_f64()
+        let stress = if j==0 || span>=3.0 { 1.0 } else if span==1.0 { 0.64 } else { 0.86 }
+        // Pull short syllables toward the following accent without moving
+        // either end of the breath. Caption durations follow these offsets.
+        let drift = if j+1==parts.len() { 0.0 } else { timing.next()*0.132 }
+        let delay = if span==1.0 { -0.071 } else { 0.052 }
+        let next = if j+1==parts.len() { 0.0 } else { drift+delay }
+        s.put(lane,pos+shift,base+(y-48u8).to_u64(),span+next-shift,level*stress,parts[j])
+        shift = next
+        let id = s.tracks[lane].notes.len()-1
+        s.tracks[lane].notes[id].linked = j>0
+        pos += span
     }
 }

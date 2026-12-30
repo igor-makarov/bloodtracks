@@ -1,84 +1,199 @@
 namespace bloodtracks
 
-/// Small source-filter singing synthesizer. A note spells a syllable, e.g. "ven",
-/// "doo", "shai". This is a phonetic alphabet, not a natural-language reader.
-/// Move the resonances as the mouth opens, rounds, and closes. Noise supplies
-/// fricatives and short bursts, a glottal pulse supplies the pitched part.
+/// Small phonetic alphabet. Vowels occupy the time left by consonants.
+/// Adjacent vowels glide. A capital S is "sh", T is "th", @ is schwa.
 @derive(Copy)
-struct Mouth { f1: f64, f2: f64, f3: f64 }
-
-fn mouth(letter: u8) -> Mouth {
-    if letter == 97u8 { return Mouth { f1: 735.0, f2: 1200.0, f3: 2520.0 } } // a
-    if letter == 101u8 { return Mouth { f1: 530.0, f2: 1860.0, f3: 2530.0 } } // e
-    if letter == 105u8 || letter == 121u8 { return Mouth { f1: 310.0, f2: 2260.0, f3: 3000.0 } } // i,y
-    if letter == 111u8 { return Mouth { f1: 480.0, f2: 890.0, f3: 2480.0 } } // o
-    if letter == 117u8 || letter == 119u8 { return Mouth { f1: 345.0, f2: 810.0, f3: 2250.0 } } // u,w
-    if letter == 114u8 { return Mouth { f1: 430.0, f2: 1250.0, f3: 1670.0 } } // r
-    if letter == 110u8 || letter == 109u8 { return Mouth { f1: 260.0, f2: 1270.0, f3: 2190.0 } } // n,m
-    Mouth { f1: 410.0, f2: 1520.0, f3: 2640.0 }
+struct Phone {
+    f1: f64, f2: f64, f3: f64
+    buzz: f64 = 1.0, air: f64 = 0.0, band: f64 = 3500.0
+    seconds: f64 = 0.0, stop: bool = false
 }
 
-fn between(x: f64, y: f64, p: f64) -> f64 { x + (y-x)*p }
-fn shift(a: Mouth, b: Mouth, p: f64) -> Mouth {
-    Mouth { f1: between(a.f1,b.f1,p), f2: between(a.f2,b.f2,p), f3: between(a.f3,b.f3,p) }
+fn oral(a: f64, b: f64, c: f64) -> Phone {
+    Phone { f1: a, f2: b, f3: c }
 }
-fn vowel(l: u8) -> bool { l==97u8 || l==101u8 || l==105u8 || l==111u8 || l==117u8 }
-fn noisy(l: u8) -> bool { l==115u8 || l==122u8 || l==102u8 || l==104u8 || l==118u8 }
 
-fn sing(mut out: [f32], e: Event, choir: bool) {
-    let word = if e.syllable.is_empty() { "ah" } else { e.syllable.clone() }
-    let first = word.byte(0)
-    let last = word.byte(word.len()-1)
-    let core: u64 = 0
-    while core+1 < word.len() && !vowel(word.byte(core)) { core += 1 }
-    let start = if core > 0 { mouth(word.byte(core-1)) } else { mouth(first) }
-    let center = mouth(word.byte(core))
-    let tail = if last==104u8 { center } else { mouth(last) }
-    let hiss = noisy(first)
-    let voiced = vowel(first) || first==109u8 || first==110u8 || first==114u8 || first==108u8 || first==119u8
-    let onset = std.f64.min(e.gate*0.32, if core==0 { 0.008 } else if hiss { 0.062 } else if voiced { 0.045 } else { 0.019 })
-    let n = length(out,e,e.gate+0.040)
-    let noise = Noise { state: e.seed }
-    let hz = pitch(e.midi) * (1.0 + 0.013*noise.next())
-    let scale = (if choir { 1.13 } else { 0.96 }) + 0.026 * noise.next()
-    let f1 = Svf {}; let f2 = Svf {}; let f3 = Svf {}
-    let fric = Svf.new(if word.starts_with("sh") { 3200.0 } else if hiss { 6100.0 } else { 2350.0 },0.94)
-    let glottis = Osc {}; let harmony = Osc {}
-    let air: f64 = 0.0; let lp: f64 = 0.0
-    let depth = noise.next()*0.047
-    // Short unstressed syllables slide down from the preceding accent.
-    // Longer calls scoop up to a vowel and fall into the final consonant.
-    let inflection = if choir { 0.0 } else if e.gain<0.8 { -0.12 } else { 0.16 }
-    for i in 0..n {
-        let t = i.to_f64()/RATE
-        let u = ramp(t/e.gate)
-        let opening = ramp((t-onset*0.55)/0.053)
-        let closing = ramp((u-0.53)*2.3)
-        if i%16 == 0 {
-            let m = shift(shift(start,center,opening),tail,closing)
-            f1.set(m.f1*scale,m.f1/102.0)
-            f2.set(m.f2*scale,m.f2/132.0)
-            f3.set(m.f3*scale,m.f3/185.0)
+fn phone(c: u8) -> Phone {
+    if c=='a' { return oral(780.0,1310.0,2590.0) }
+    if c=='e' { return oral(540.0,1840.0,2560.0) }
+    if c=='i' { return oral(300.0,2240.0,2950.0) }
+    if c=='o' { return oral(535.0,940.0,2450.0) }
+    if c=='u' { return oral(345.0,795.0,2230.0) }
+    if c=='@' { return oral(450.0,1520.0,2560.0) }
+    if c=='r' { return Phone { f1: 415.0,f2: 1230.0,f3: 1660.0,seconds: 0.045,buzz: 0.88 } }
+    if c=='l' { return Phone { f1: 365.0,f2: 1060.0,f3: 2700.0,seconds: 0.041,buzz: 0.82 } }
+    if c=='m' || c=='n' {
+        let bridge = if c=='m' { 980.0 } else { 1690.0 }
+        return Phone { f1: 257.0,f2: bridge,f3: 2200.0,seconds: 0.052,buzz: 0.61 }
+    }
+    if c=='w' { return Phone { f1: 305.0,f2: 710.0,f3: 2220.0,seconds: 0.044 } }
+    if c=='y' { return Phone { f1: 270.0,f2: 2320.0,f3: 3040.0,seconds: 0.036 } }
+    let lips = c=='p' || c=='b'
+    let tongue = c=='t' || c=='d'
+    let hard = c=='k' || c=='g' || c=='c'
+    if lips || tongue || hard {
+        let voice = c=='b' || c=='d' || c=='g'
+        let color = if tongue { 4800.0 } else if hard { 2260.0 } else { 970.0 }
+        let second = if tongue { 1730.0 } else if hard { 1980.0 } else { 820.0 }
+        return Phone { f1: 250.0, f2: second, f3: 2550.0, seconds: if voice { 0.032 } else { 0.044 },
+            buzz: if voice { 0.26 } else { 0.0 }, air: if voice { 0.65 } else { 0.95 },
+            band: color, stop: true }
+    }
+    let teeth = c=='s' || c=='z'
+    let voiced = c=='v' || c=='z' || c=='j'
+    let freq = if teeth { 6420.0 } else if c=='S' || c=='j' { 3220.0 }
+        else if c=='h' { 1250.0 } else if c=='T' { 5010.0 } else { 3810.0 }
+    Phone { f1: 370.0,f2: 1650.0,f3: 2560.0,seconds: if teeth || c=='S' { 0.077 } else { 0.051 },
+        buzz: if voiced { 0.46 } else { 0.0 }, air: if teeth || c=='S' { 0.48 } else { 0.34 }, band: freq }
+}
+
+fn between(x: f64, y: f64, p: f64) -> f64 { x+(y-x)*p }
+
+/// The oscillator, turbulence, vocal tract and pressure all survive a word boundary.
+struct Singer {
+    throat: Osc = Osc {}
+    f1: Svf = Svf {}, f2: Svf = Svf {}, f3: Svf = Svf {}, fric: Svf = Svf {}
+    tract: Phone = Phone { f1: 385.0,f2: 1300.0,f3: 2400.0,buzz: 0.0 }
+    hz: f64 = 0.0, pressure: f64 = 0.0, lip: f64 = 0.0
+    flutter: f64 = 0.0, grain: f64 = 0.0, odd: bool = false
+}
+
+fn Singer.glide(mut v: Singer, p: Phone, scale: f64) {
+    // A resonator update every 24 frames. Lips move slower than the air valve.
+    v.tract.f1 = between(v.tract.f1,p.f1,0.039)
+    v.tract.f2 = between(v.tract.f2,p.f2,0.036)
+    v.tract.f3 = between(v.tract.f3,p.f3,0.030)
+    v.tract.buzz = between(v.tract.buzz,p.buzz,if p.stop { 0.24 } else { 0.113 })
+    v.f1.set(v.tract.f1*scale,v.tract.f1/106.0)
+    v.f2.set(v.tract.f2*scale,v.tract.f2/142.0)
+    v.f3.set(v.tract.f3*scale,v.tract.f3/203.0)
+}
+
+/// One syllable in a stream. Follow each consonant independently, including
+/// a closure and a release for each stop in a cluster such as "strak".
+fn sing(mut v: Singer, mut out: [f32], e: Event, n: u64, delay: u64,
+        last: bool, singer: u64, choir: bool) {
+    if n==0 { return }
+    let word = if e.syllable.is_empty() { "a" } else { e.syllable.clone() }
+    let vowels: u64 = 0
+    let consonants: f64 = 0.0
+    for k in 0..word.len() {
+        let p = phone(word.byte(k))
+        if p.seconds==0.0 { vowels += 1 } else { consonants += p.seconds }
+    }
+    let seconds = n.to_f64()/RATE
+    let budget = if vowels==0 { seconds } else { std.f64.min(seconds*0.58,consonants) }
+    let stretch = if consonants>0.0 { budget/consonants } else { 1.0 }
+    let per_vowel = if vowels>0 { (seconds-budget)/vowels.to_f64() } else { 0.0 }
+    let rng = Noise { state: e.seed + 50243*singer }
+    let sizes: [f64;5] = [0.96,1.19,0.90,1.08,1.14]
+    let ratios: [f64;5] = [1.0,2.018,0.971,1.024,1.958]
+    let key = pitch(e.midi)*ratios[singer]*(if choir { 1.0 } else { 1.023 })*(1.0+0.038*rng.next())
+    let scale = sizes[singer]+0.036*rng.next()+0.022
+    let lean = rng.next()
+    let accent = rng.next()
+    let push = if choir { 0.6 } else { 1.0 }
+    let lift = 0.17*lean*push
+    let grit = 0.11+0.07*accent
+    let end_drop = if last { 0.19 } else { 0.037 }
+    if !e.linked { v.hz = key*0.82 }
+    let force = (1.0+0.13*accent)*e.gain*(if choir { 0.405 } else { 1.0 })
+    let drop = end_drop+lift
+    let attack = if choir { 0.061 } else if e.gain>0.90 { 0.224 } else { 0.089 }
+    let rasp: f64 = if choir { 0.085 } else { 0.163 }
+    let cursor: f64 = 0.0
+    let a: u64 = 0
+    for k in 0..word.len() {
+        let p = phone(word.byte(k))
+        cursor += if p.seconds==0.0 { per_vowel } else { p.seconds*stretch }
+        let end = if k+1==word.len() { n } else { std.num.min(n,(cursor*RATE).to_u64()) }
+        v.fric.set(p.band*scale,1.36)
+        for i in a..end {
+            let t = i.to_f64()/RATE
+            let u = t/seconds
+            let local = (i-a).to_f64()/RATE
+            let remaining = (end-i).to_f64()/RATE
+            let breath = rng.next()
+            if (i-a)%24==0 {
+                v.glide(p,scale*(1.0+0.047*sine(u*0.68)-0.034*u))
+                v.flutter += 0.082*(breath-v.flutter)
+                let arc = attack*sine(u*0.72+0.07) - drop*ramp((u-0.42)*1.81) +
+                          push*0.046*sine(1.2*u+lean)*ramp(t*20.0)
+                let target = key*(1.0+arc+0.080*v.flutter+0.012*sine(t*5.1))
+                v.hz = between(v.hz,target,0.037)
+            }
+            let old = v.throat.phase
+            let phase = v.throat.step(v.hz)
+            if old>phase { v.odd = !v.odd; v.grain = breath }
+            // Differentiated glottal flow. Slow opening, quick closure.
+            // Vary the open quotient and the pressure on each cycle.
+            let opening = 0.39+0.047*v.grain
+            let shut = 0.17+0.022*v.grain+0.025*u
+            let pulse = if phase<opening { 0.55*sine(phase*0.5/opening) }
+                else if phase<opening+shut { -0.55*opening/shut*sine((phase-opening)*0.5/shut) }
+                else { 0.0 }
+            let rough = 1.0+0.28*v.grain+(if v.odd { rasp } else { -rasp })
+            let reed = (0.55*pulse+0.395*(2.0*phase-1.0))*rough
+            let air = grit+0.18*(1.0-v.tract.buzz)+0.08*u
+            v.lip += 0.82*(reed*v.tract.buzz+air*breath-v.lip)
+            let tone = v.f1.run(v.lip).band*v.f1.k - 1.08*v.f2.run(v.lip).band*v.f2.k +
+                       1.13*v.f3.run(v.lip).band*v.f3.k
+            let friction = if p.stop {
+                let release = std.f64.min(0.013,(end-a).to_f64()/RATE*0.47)
+                ramp((release-remaining)*1600.0)*ramp(remaining*290.0)
+            } else { ramp(local*240.0)*ramp(remaining*210.0) }
+            let jet = v.fric.run(breath).band*p.air*friction
+            let attack_time = if e.linked { 59.0 } else { 80.0 }
+            let punch = (0.55+0.69*ramp(t*attack_time))*(1.0-0.22*ramp((u-0.75)*4.0))
+            let gain = force*punch*(1.0-(0.34+0.14*lean)*u)
+            v.pressure += 0.0034*(gain-v.pressure)
+            let gate = if last { ramp((seconds-t)*42.0) } else { 1.0 }
+            let aspirate = 0.17*breath*ramp(1.0-t*13.0)
+            let voice = 2.59*tone + 0.033*v.lip + 0.022*sine(phase)*v.tract.buzz + aspirate
+            let x = limit(1.79*(voice+1.27*jet))*v.pressure*gate
+            out[e.start+delay+i] += x.to_f32()
         }
-        let breath = noise.next()
-        air += 0.045*(breath-air)
-        let vibrato = (if choir { 0.015 } else { 0.009 })*sine(5.35*t)*ramp(t*4.2)
-        let bend: f64 = 0.055*sine(u*0.61) - (0.11+depth)*(1.0-ramp(t*19.0)) - (0.075+depth)*closing
-        let freq = hz*(1.0+bend+vibrato+0.024*air+inflection*(sine(u*0.55)-0.55))
-        let p = glottis.step(freq)
-        let pulse = if p < 0.59 { sine(p/1.18) } else { 0.0 }
-        let rasp = if choir { 0.42*harmony.saw(freq*0.987) } else { 0.0 }
-        let source = 0.57*(2.0*p-1.0) - 0.95*(pulse-0.375) + 0.045*breath + rasp
-        lp += 0.36*(source-lp)
-        // Parallel formants, alternating sign. Normalize each filter by its Q.
-        let v = f1.run(lp).band*f1.k - 0.77*f2.run(lp).band*f2.k + 0.60*f3.run(lp).band*f3.k
-        let env = if voiced { (0.45+0.55*opening)*ramp(t*140.0) } else { ramp((t-onset)*91.0) }
-        let close = if last==110u8 || last==109u8 || noisy(last) && last!=104u8 { 1.0-0.78*closing } else { 1.0 }
-        let consonant = if voiced { 0.0 } else if hiss { 0.20*ramp((onset-t)*90.0) } else { 0.54*fall(t,0.006) }
-        let ending = if last==115u8 || last==116u8 || last==107u8 { 0.25*ramp((u-0.86)*11.0) } else { 0.0 }
-        let edge = fric.run(breath).band*(consonant+ending)*ramp(t*540.0)
-        let voice = (2.25*v + 0.16*lp + 0.054*sine(p))*env*close
-        let gain = ramp((e.gate+0.04-t)*18.0)*(1.0-0.24*u)
-        add(mut out,e,i,n,limit(1.55*(voice+edge))*gain)
+        a = end
+    }
+}
+
+fn perform(t: Track, mut out: [f32]) {
+    let crowd = t.patch==.Choir
+    let offsets: [u64;5] = [0,735,1410,397,1861]
+    let size: u64 = if crowd { 5 } else { 1 }
+    for member in 0..size {
+        let delay = offsets[member]
+        let singer = Singer {}
+        for i in 0..t.notes.len() {
+            let note = t.notes[i]
+            if note.start+delay>=out.len() { continue }
+            if !note.linked {
+                singer = Singer {}
+                if !crowd && i>0 {
+                    let before = t.notes[i-1]
+                    let prev_end = before.start+(before.gate*RATE).to_u64()
+                    if note.start>prev_end+12700 { inhale(mut out,note) }
+                }
+            }
+            let last = i+1==t.notes.len() || !t.notes[i+1].linked
+            let count = if last { (note.gate*RATE+0.5).to_u64() }
+                else { t.notes[i+1].start-note.start }
+            let len = std.num.min(count,out.len()-note.start-delay)
+            sing(mut singer,mut out,note,len,delay,last,member,crowd)
+        }
+    }
+}
+
+/// A quick intake in the gaps between complete phrases.
+fn inhale(mut out: [f32], e: Event) {
+    let lung = Noise { state: e.seed }
+    let throat = Svf.new(1280.0,1.65)
+    let teeth = Svf.new(3560.0,1.35)
+    let n: u64 = 9800
+    for i in 0..n {
+        let x = lung.next()
+        let amp = sine(0.5*i.to_f64()/n.to_f64())
+        let air = throat.run(x).band + 0.41*teeth.run(x).band
+        out[e.start-11600+i] += (air*amp*amp*0.19).to_f32()
     }
 }

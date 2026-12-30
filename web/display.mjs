@@ -12,6 +12,7 @@ const icons={
   Hat:'M12 2v19M2 10l8-3h4l8 3ZM2 13h20M8 22l4-4 4 4',
   Default:'M3 10v4m4-9v14m5-12v10m5-13v16m4-10v4'
 };
+Object.assign(icons,{Stomp:icons.Kick,Slack:icons.Snare,Jingle:icons.Hat,Clap:"M3 14l5 6q5 5 10-1l4-5M6 16l-3-6q-1-3 2-2l4 5-3-7q0-3 3-1l4 7-1-6q1-2 3 0l2 7 2-3q3-1 2 3l-2 5M3 4l-1-1m15 0 1-2"});
 function el(type,cls,text){
   const node=document.createElement(type);
   node.className=cls;
@@ -110,16 +111,17 @@ export async function display(bytes,score,monitor,openCode){
     $('ruler').replaceChildren();
     const step=Math.max(1,2**Math.ceil(Math.log2(score.bars*(timeline.clientWidth<460?26:38)/timeline.clientWidth)));
     for(let j=0;j<score.bars;j+=step){
+      if((score.bars-j)*timeline.clientWidth/score.bars<22) break;
       const n=el('span','',j+1);
       n.style.width=100*step/score.bars+'%';
       $('ruler').append(n);
     }
     for(const s of sections){
+      s.classList.remove('initial');
       s.textContent=s.title;
       if(s.scrollWidth>s.clientWidth){
-        const short=s.title[0]+s.title.slice(1).replace(/[aeiou]/gi,'');
-        s.textContent=short;
-        if(s.scrollWidth>s.clientWidth) s.textContent=s.title[0];
+        s.textContent=s.title[0];
+        s.classList.add('initial');
       }
     };
     rows.forEach(draw);

@@ -1,152 +1,202 @@
-/// Switchboard — an original short for two synthetic singers and a six-piece band.
-/// Change this file and rebuild. Time is in sixteenths, pitch in MIDI notes.
+/// Switchboard / second take. A caller trying to talk through a crowded exchange.
+/// Count in sixteenths. The floor keeps moving even when the caller loses the line.
 namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Switchboard", credit: "Original demo", bpm: 112, bars: 24, swing: 0.085,
-        seed: 1701, master: 1.32
+        title: "Switchboard", credit: "Original demo · Take 02",
+        bpm: 108, bars: 84, seed: 6027, master: 1.08, warmth: 0.84
     }
-    //                             patch    level   pan   room
-    let lead = s.track("Lead vocal", .Lead, 0.52, 0.00, 0.22)
-    let choir = s.track("Chorus", .Choir, 0.30, -0.18, 0.43)
-    let horns = s.track("Brass", .Brass, 0.20, 0.32, 0.25)
-    let keys = s.track("Clavinet", .Clav, 0.22, -0.42, 0.19)
-    let bass = s.track("Bass", .Bass, 0.40, 0.00, 0.02)
-    let kick = s.track("Kick", .Kick, 0.53, 0.00, 0.02)
-    let snare = s.track("Snare", .Snare, 0.39, 0.06, 0.25)
-    let hats = s.track("Hi-hat", .Hat, 0.19, 0.38, 0.09)
+    //                                     level   pan    room
+    let lead = s.track("Caller", .Lead,     0.62,  0.00, 0.24)
+    let mob = s.track("Crowd", .Choir,      0.50, -0.14, 0.48)
+    let band = s.track("Brass", .Brass,     0.23,  0.22, 0.31)
+    let bass = s.track("Bass", .Bass,       0.36,  0.00, 0.04)
+    let feet = s.track("Stomp", .Stomp,     0.48,  0.00, 0.14)
+    let drum = s.track("Snare", .Slack,     0.40,  0.03, 0.28)
+    let hands = s.track("Hands", .Clap,     0.20, -0.23, 0.45)
+    let metal = s.track("Tambourine", .Jingle,0.165,0.31, 0.19)
 
-    s.section(0, "Intro")
-    s.section(2, "Verse")
-    s.section(8, "Hook")
-    s.section(12, "Break")
-    s.section(16, "Reprise")
-    s.section(22, "Outro")
+    s.section(0, "Dial")
+    s.section(4, "Signal")
+    s.section(16, "Rally")
+    s.section(28, "Redial")
+    s.section(40, "Static")
+    s.section(48, "Relay")
+    s.section(60, "Overload")
+    s.section(72, "All lines")
 
-    for bar in 0..s.bars {
-        let at = bar.to_f64()*16.0
-        let end = bar == 23
-        let fill = bar%4 == 3
-        let hook = (bar>=8 && bar<12) || (bar>=16 && bar<22)
-        let drop = bar==12 || bar==13
-        let root = changes(bar)
-        let minor = root == 42 || root == 40
-        if end {
-            s.grid(kick, at, "X..x..X")
-            s.grid(snare, at, "....x.X")
-            s.grid(hats, at, "x.x.x.o")
-        } else {
-            if !drop {
-                s.grid(kick, at, if fill { "X..x..x.X.x...x." } else { "X.....x.X..x..+." })
-            }
-            s.grid(snare, at, if fill { "....X..+.+..X.xx" } else { "....X....+..X..+" }, if drop { 0.43 } else { 1.0 })
-            s.grid(hats, at, if bar%2==0 { "x.X+x.x.X.x+x.o." } else { "X.x.x.o.x+X.x.x+" })
-        }
-        // The pickup anticipates the next chord. Keep the break almost empty.
-        if bar>0 && !drop {
-            s.put(bass,at,root,2.5,1.0)
-            s.put(bass,at+3.0,root+12,0.82,0.57)
-            s.put(bass,at+5.9,root+7,1.7,0.88)
-            if !end {
-                s.put(bass,at+8.0,root,2.0,0.92)
-                s.put(bass,at+10.1,root+10,0.75,0.52)
-                s.put(bass,at+11.0,root+12,1.9,0.86)
-                s.put(bass,at+14.5,changes(bar+1)-1,1.0,0.60)
-            }
-        }
-        if !drop || bar==13 {
-            stab(mut s,keys,at+2.0,root,minor,0.76,0.82)
-            stab(mut s,keys,at+5.05,root,minor,0.41,0.44)
-            if !end {
-                stab(mut s,keys,at+7.0,root,minor,1.10,0.88)
-                stab(mut s,keys,at+10.0,root,minor,0.6,0.62)
-                if !fill { stab(mut s,keys,at+13.95,root,minor,0.9,0.78) }
-            }
-        }
-        if hook || bar==1 || bar==7 || bar==15 || bar>=22 {
-            let off = if end { 0.0 } else if bar%2==1 { 9.0 } else { 1.0 }
-            stab(mut s,horns,at+off,root,minor,1.2,0.85)
-            stab(mut s,horns,at+off+3.0,root,minor,if fill { 2.5 } else { 1.4 },0.69)
-            if end { stab(mut s,horns,at+6.0,root,minor,4.0,0.94) }
-        }
-        if bar>=2 && bar<=22 {
-            if hook {
-                refrain(mut s,lead,choir,at,bar%2==0)
-            } else {
-                chatter(mut s,lead,at,bar%4,if drop { 3 } else { 0 })
-                if bar%2==1 {
-                    answer(mut s,choir,at+10.15,61,"vay")
-                    answer(mut s,choir,at+13.0,59,"nau")
-                }
-            }
-        }
+    floor_take(mut s,feet,drum,hands,metal,bass)
+    brass_take(mut s,band)
+    response_take(mut s,mob)
+    caller(mut s,lead)
+
+    // Build by opening microphones. No chord change underneath the calls.
+    s.level(bass,0,1,0.0)
+    s.level(bass,40,44,0.0)
+    s.level(hands,0,4,0.0)
+    s.level(hands,4,16,0.31)
+    s.level(hands,28,36,0.28)
+    s.level(hands,48,56,0.44)
+    s.level(metal,0,2,0.0)
+    s.level(metal,40,44,0.0)
+    s.level(metal,60,82,1.22)
+    s.level(mob,0,3,0.0)
+    s.level(mob,4,10,0.0)
+    s.level(mob,12,14,0.0)
+    s.level(mob,28,34,0.0)
+    s.level(mob,36,38,0.0)
+    s.level(mob,48,54,0.0)
+    s.level(mob,56,58,0.0)
+    s.level(mob,72,82,1.16)
+    s.level(band,0,2,0.0)
+    for start in [4u64,28,48] {
+        s.level(band,start,start+3,0.0)
+        s.level(band,start+4,start+7,0.0)
+        s.level(band,start+8,start+10,0.0)
     }
-    s.put(lead,27.0,49,1.8,0.92,"ka")
-    s.put(lead,29.0,52,2.5,0.85,"lou")
-    s.put(lead,368.0,54,2.7,0.98,"bem")
-    answer(mut s,choir,374.0,61,"ow")
+    s.level(band,40,46,0.0)
+    s.level(band,60,64,0.0)
+    s.level(band,72,82,1.14)
+    // Pull the band away for the last challenge. One bar of empty phone line.
+    for lane in [mob,band,bass,drum,hands,metal] { s.level(lane,82,84,0.0) }
+    s.level(feet,83,84,0.0)
     s
 }
 
-fn changes(bar: u64) -> u64 {
-    let roots: [u64; 8] = [42,42,42,40,42,45,35,37]
-    if bar==23 { return 42 }
-    if bar>=8 && bar<12 { return roots[bar-4] }
-    roots[bar%8]
-}
-
-fn stab(mut s: Score, id: u64, at: f64, root: u64, minor: bool, gate: f64, power: f64) {
-    let third: u64 = if minor { 3 } else { 4 }
-    let high = root + (if root < 40 { 24 } else { 12 })
-    s.put(id,at,high+third,gate,power*0.82)
-    s.put(id,at+0.035,high+10,gate,power*0.72)
-    s.put(id,at+0.072,high+14,gate,power*0.60)
-}
-
-/// Invented syllables with a loose, speech-like pitch contour.
-fn chatter(mut s: Score, id: u64, at: f64, turn: u64, lift: u64) {
-    // The long calls tumble over the beat. The shorter ones leave the last
-    // beat and a half open for a two-voice reply.
-    let words = if turn == 0 { "wesh de ron nai ven da shom bi raun" }
-        else if turn == 1 { "flai tum bi za wen" }
-        else if turn == 2 { "voon de la skim bo ra til de shai" }
-        else { "nem sha lo di gan" }
-    let line = words.split(" ")
-    let notes: [u64; 9] = [48,47,50,52,48,46,49,47,45]
-    let times: [f64; 9] = [0.0,1.92,3.05,4.0,6.95,8.05,9.08,11.09,12.0]
-    let pickup: [f64; 5] = [0.42,2.94,4.03,5.16,6.8]
-    for j in 0..line.len() {
-        let short = line.len()==5
-        let pos = if short { pickup[j] } else { times[j] }
-        let last = j+1==line.len()
-        let next = if last { pos+2.65 } else if short { pickup[j+1] } else { times[j+1] }
-        let stress = if last || j==0 || j==3 || j==6 { 1.0 } else { 0.72 }
-        let key = notes[(j+turn)%9]+lift
-        s.put(id,at+pos+0.08,key,next-pos-0.045,stress,line[j])
+fn floor_take(mut s: Score, feet: u64, snare: u64, hands: u64, metal: u64, bass: u64) {
+    for id in [feet,snare,hands,metal,bass] { s.tape(id,6) }
+    for bar in 0..6 {
+        let t = bar.to_f64()*16.0
+        // Stamp the four quarters. Snare lags the shoes. Hands spread farther.
+        for beat in 0..4 {
+            let tick = t+4.0*beat.to_f64()
+            let weight = if beat==0 { 1.0 } else if beat==2 { 0.93 } else { 0.72 }
+            s.put(feet,tick,38,1.0,weight)
+            s.put(bass,tick+0.08,38,if beat==0 { 3.44 } else { 2.55 },weight)
+            s.put(metal,tick+0.06,48,0.46,0.42)
+            s.put(metal,tick+1.96,48,if beat==3 { 1.75 } else { 0.74 },0.88)
+            if beat%2==1 {
+                s.put(snare,tick+0.074,48,1.0,if beat==3 { 1.0 } else { 0.92 })
+                s.put(hands,tick+0.015,48,0.5,0.64)
+                s.put(hands,tick+0.175,48,0.5,0.88)
+                s.put(hands,tick+0.28,48,0.5,0.46)
+            }
+        }
+        // A choked upper octave answers the weight on the floor.
+        s.put(bass,t+6.79,50,0.69,0.61)
+        if bar%2==1 {
+            s.put(feet,t+14.98,38,0.6,0.56)
+            s.put(bass,t+14.94,38,0.82,0.64)
+        }
+        if bar==5 { s.grid(snare,t+13.09,"+x+",0.62) }
     }
 }
 
-fn answer(mut s: Score, id: u64, at: f64, key: u64, word: str) {
-    s.put(id,at,key,2.45,0.85,word)
-    s.put(id,at+0.09,key-7,2.34,0.68,word)
+/// A small section playing in octaves. An upper voice answers in contrary motion.
+fn blow(mut s: Score, lane: u64, t: f64, note: u64, span: f64, velocity: f64) {
+    s.put(lane,t,note,span,velocity)
+    s.put(lane,t+0.071,note-12,span+0.02,velocity*0.73)
+    s.put(lane,t+0.103,note,span*0.88,velocity*0.48)
 }
 
-fn refrain(mut s: Score, id: u64, choir: u64, at: f64, call: bool) {
-    if call {
-        s.put(id,at,54,2.4,1.0,"weh")
-        s.put(id,at+2.9,57,1.7,0.86,"ba")
-        s.put(id,at+5.0,61,3.4,0.95,"lou")
-        s.put(id,at+9.0,59,1.7,0.80,"ren")
-        s.put(id,at+11.0,56,1.5,0.8,"da")
-        s.put(id,at+13.0,54,2.5,0.93,"vay")
-        answer(mut s,choir,at+5.25,64,"oo")
-    } else {
-        s.put(id,at+0.1,52,2.0,0.91,"zun")
-        s.put(id,at+3.0,49,1.4,0.82,"ka")
-        s.put(id,at+5.0,52,2.33,0.95,"dow")
-        answer(mut s,choir,at+8.0,61,"weh")
-        answer(mut s,choir,at+11.0,64,"ba")
-        answer(mut s,choir,at+13.0,61,"lou")
+fn brass_take(mut s: Score, lane: u64) {
+    s.tape(lane,12)
+    for pair in 0..6 {
+        let t = pair.to_f64()*32.0
+        blow(mut s,lane,t+0.06,62,2.48,0.99)
+        blow(mut s,lane,t+3.07,67,0.81,0.74)
+        blow(mut s,lane,t+4.07,65,2.07,0.98)
+        blow(mut s,lane,t+10.0,60,1.05,0.79)
+        blow(mut s,lane,t+11.85,62,3.15,1.0)
+        if pair%2==0 {
+            blow(mut s,lane,t+22.1,57,1.24,0.85)
+            blow(mut s,lane,t+24.08,60,3.5,0.93)
+            s.put(lane,t+22.16,72,1.3,0.62)
+            s.put(lane,t+24.16,69,3.0,0.64)
+        } else {
+            blow(mut s,lane,t+26.92,65,0.8,0.76)
+            blow(mut s,lane,t+28.05,62,2.55,0.98)
+        }
     }
+}
+
+/// Five people take up the caller's most emphatic fragments.
+/// Every line is one breath. The two digit strings are duration and inflection.
+fn response_take(mut s: Score, id: u64) {
+    s.tape(id,12)
+    for pair in 0..6 {
+        let t = pair.to_f64()*32.0
+        if pair%3==0 {
+            s.line(id,t+15.96,"brak @ dei", "215","447",46)
+            s.line(id,t+25.88,"haw", "4","4",46,1.08)
+        } else if pair%3==1 {
+            s.line(id,t+16.11,"dem @ rin zi", "3124","4474",46)
+            s.line(id,t+27.97,"brak", "3","4",46)
+        } else {
+            s.line(id,t+14.91,"wei do lai n@ wei", "32123","77447",46)
+            s.line(id,t+27.1,"ha ho", "22","74",46,0.91)
+        }
+    }
+}
+
+fn caller(mut s: Score, id: u64) {
+    s.line(id,1.03,"heh", "3","8",46)
+    s.line(id,6.6,"dre wan nu", "232","763",45)
+    s.line(id,15.71,"stek i daun bre lai", "21124","65843",46)
+    s.line(id,33.85,"brak @ dei", "216","468",45)
+    s.line(id,45.88,"ha", "2","7",44)
+    for pair in 2..41 {
+        let t = pair.to_f64()*32.0
+        let verse = (pair>=2 && pair<8) || (pair>=14 && pair<20) || (pair>=24 && pair<30)
+        let hot = pair>=30
+        let base: u64 = if hot { 47 } else if pair>=20 && pair<24 { 43 } else { 45 }
+        let mode = (pair*5 + pair/6)%8
+        if pair==8 || pair==30 || pair==36 {
+            s.line(id,t+0.07,"brak @ dei", "215","447",base,1.1)
+            s.line(id,t+10.02,"hup", "2","9",base)
+        } else if pair==15 || pair==25 {
+            s.line(id,t+0.07,"dren @ kin da slat @ tru b@ rak @ nei", "11112111113","73156934261",base)
+        } else if pair==20 || pair==22 {
+            s.line(id,t+0.18,"diz @", "31","65",base)
+            s.line(id,t+5.53,"diz @", "21","87",base)
+            s.line(id,t+10.03,"skrai", "4","8",base)
+        } else if pair==34 || pair==39 {
+            s.line(id,t+0.05,"za rak @ ti za rak @ ti za rak", "1211121113","3754586479",base,1.03)
+        } else if mode==0 {
+            s.line(id,t+0.22,"strai k@ d@n blez i tu wan", "2112313","8465732",base)
+        } else if mode==1 {
+            s.line(id,t+0.91,"hav @ bren dit so k@ dai", "1122223","3365472",base)
+        } else if mode==2 {
+            s.line(id,t+0.10,"wei l@ maun d@ ki za dren", "2131114","6573651",base)
+        } else if mode==3 {
+            s.line(id,t+0.5,"ju st@ lin z@ bon ra kei", "2111323","5376952",base)
+        } else if mode==4 {
+            s.line(id,t+0.02,"grit m@ rak @ win d@ rei", "3121114","7343547",base)
+        } else if mode==5 {
+            s.line(id,t+1.12,"hup bi lai k@ brin g@ stek", "1221123","2768351",base)
+        } else if mode==6 {
+            s.line(id,t+0.35,"dei no s@ krav i naun", "321114","653674",base)
+        } else {
+            s.line(id,t+0.12,"Sku d@ ven t@ laun dr@ dei", "2121214","6375941",base)
+        }
+        if verse {
+            if pair==3 || pair==17 || pair==29 {
+                s.line(id,t+14.97,"ho bei d@ lai t@ wil @ mi ki sai d@ tren", "121211111212","576343657942",base,0.94)
+            } else if pair%3==0 {
+                s.line(id,t+15.26,"fran d@ tai n@ wi d@ skim bo ven", "212111213","648539542",base,0.94)
+            } else if pair%3==1 {
+                s.line(id,t+16.54,"vi st@ lak o din dre mai", "1121215","2374631",base,1.01)
+            } else {
+                s.line(id,t+15.94,"dra S@ nein l@ drif i do", "3131213","8523763",base,0.91)
+            }
+        } else if pair%2==0 {
+            s.line(id,t+23.46,"eh", "2","9",base,1.07)
+        } else if hot {
+            s.line(id,t+24.45,"brak @ dei", "213","477",base,1.04)
+        }
+    }
+    s.line(id,1312.0,"brak @ dei", "215","368",45)
+    s.line(id,1323.92,"hei", "3","4",45,1.12)
+    s.line(id,1331.85,"tSk", "1","3",45,0.68)
 }

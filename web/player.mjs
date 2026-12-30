@@ -27,6 +27,9 @@ function update(){
   $('current').textContent=clock(t);
   const fraction=t/duration;
   $('cursor').style.left=(100*fraction)+'%';
+  const section=score.sections.findLast(m=>m.bar<=fraction*score.bars);
+  const label=innerWidth<741&&t>0&&section?section.label:score.tracks.length+' tracks';
+  if($('count').textContent!==label) $('count').textContent=label;
   timeline.setAttribute('aria-valuenow',Math.round(fraction*100));
   timeline.setAttribute('aria-valuetext',clock(t));
   if(!reduced.matches){
@@ -189,7 +192,16 @@ function captions(t){
   const hit=words.find(w=>(mask&w.bit)&&w.frame<=now&&now<w.frame+w.duration);
   if(lastWord===hit) return;
   lastWord=hit;
-  $('caption').textContent=hit?.phone||'';
+  const caption=$('caption');
+  caption.replaceChildren();
+  if(!hit) return;
+  const radius=innerWidth<740?1:4;
+  const from=Math.max(0,hit.index-radius);
+  for(const part of hit.phrase.slice(from,hit.index+radius+1)){
+    const word=document.createElement(part===hit?'b':'span');
+    word.textContent=part.phone.replaceAll('@','uh').replaceAll('S','sh').replaceAll('T','th');
+    caption.append(word);
+  }
 }
 function accept(data){
   if(data.type==='error') throw Error(data.message);
@@ -214,6 +226,16 @@ function fail(e){
   console.error(e);
   state(e.message||'Could not render audio. Reload to retry.');
 }
+// Section links open at the start of that part without autoplay.
+function jump(){
+  if(!score || !screen) return;
+  const label=location.hash.slice(1).toLowerCase();
+  const marker=score.sections.find(s=>s.label.toLowerCase().replaceAll(' ','-')===label);
+  if(marker) seek(duration*marker.bar/score.bars);
+  else if(!label) seek(0);
+}
+addEventListener('hashchange',jump);
+
 async function init(){
   worker.onerror=fail;
   const response=await fetch('./engine.wasm');
@@ -229,9 +251,17 @@ async function init(){
         duration=score.frames/score.rate;
         $('end').textContent=clock(duration);
         score.tracks.forEach((row,i)=>{
-          for(const hit of row.hits) if(hit.phone) words.push({...hit,bit:1<<i});
+          let phrase=[];
+          for(const hit of row.hits){
+            if(!hit.phone) continue;
+            if(!hit.linked) phrase=[];
+            const word={...hit,bit:1<<i,phrase,index:phrase.length};
+            words.push(word);
+            phrase.push(word);
+          }
         });
         screen=await display(bytes,score,monitor,name=>viewCode(true,name));
+        jump();
         for(const pending of queue) accept(pending);
         queue.length=0;
       }else if(!screen) queue.push(data);

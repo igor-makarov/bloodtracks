@@ -4,7 +4,9 @@
 
 Bloodtracks is a code-first music workstation written in [Blood](https://blood-lang.org/). Write a song in `compose()`, then build a native renderer or a browser player from that same function. All persistent musical decisions live in Blood source.
 
-**Switchboard** is an original 24-bar funk demo. A synthetic lead trades invented, English-sounding syllables with a two-part chorus over brass, clavinet, bass and drums. Both voices use glottal pulses, filtered noise and moving formants. The program synthesizes every sound on the listener's device.
+**Switchboard · Take 02** is an original 84-bar piece at 108 BPM. A caller tries to talk through a crowded exchange. A low snare and a stamping bass drum underpin a repeated brass figure, clipped bass, handclaps and tambourine. Five voices take up fragments of the call. Every sound is synthesized on the listener's device.
+
+Skip to [Rally at 0:36](https://bloodtracks.thedarkchef.workers.dev/#rally), [Static at 1:29](https://bloodtracks.thedarkchef.workers.dev/#static) or [All lines at 2:40](https://bloodtracks.thedarkchef.workers.dev/#all-lines), then press Play. Solo Caller to hear the voice model or solo Stomp and Snare together to hear the drum tape. [The original take](https://github.com/igor-makarov/bloodtracks/tree/c047206d0f9dd67982dd9d0ed74bc91fde0e8f0c) remains in Git history.
 
 ## Play and inspect
 
@@ -54,13 +56,19 @@ pub fn compose() -> Score {
 - `put(lane, step, midi, length, gain, syllable)` adds a note. Positions and lengths are in sixteenth notes. Fractional positions are allowed. The syllable is optional.
 - `grid(lane, step, pattern)` reads `X` as an accent, `x` as a hit, `+` as a ghost note, `o` as a longer hit and `.` as a rest.
 - `section(bar, label)` marks a zero-based bar. Add markers in order. The player numbers bars from one.
-- [Patch](src/score.blood) includes Kick, Snare, Clap, Hat, Shaker, Tom, Bass, Sub, Clav, Brass, Organ, Tine, Bell, Pluck, Lead and Choir. [The voice model](src/voice.blood) reads a rough phonetic spelling one syllable at a time.
+- `tape(lane, bars)` sets the length of a repeating take before its first note. Choose a whole number of frames, such as six bars at 108 BPM. A note starts inside the take and its release can spill across the seam. The tape wraps up to two seconds of tail.
+- `level(lane, first, end, gain)` automates a microphone over a range of bars, excluding the end bar. The transition takes five milliseconds. The room continues to ring.
+- `line(lane, step, syllables, spans, shape, base, level)` links a breath into a single vocal performance. Each space-separated syllable has one digit of duration in sixteenths and one digit for semitones above the base pitch. A repeatable timing variation moves the internal boundaries.
+
+For example, replace the voice note in the example with `s.line(vox, t+4.0, "skim @ lau", "213", "463", 45)`. The [voice model](src/voice.blood) processes every letter in sequence. Adjacent vowels glide, stops close and release, and the mouth and vocal folds carry through to the next syllable. Use `S` for sh, `T` for th and `@` for the unstressed vowel in “about”. Choir spreads five speakers in time and pitch. The voices are intentionally synthetic and the spelling system is approximate.
+
+The 19 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Organ, Tine, Bell and Pluck](src/keys.blood), and [Lead and Choir](src/voice.blood).
 
 ## Rendering
 
 [The studio](src/studio.blood) renders each lane to a dry mono stem, mixes selected stems into stereo and encodes WAV. The native CLI and [WebAssembly exports](src/browser.blood) call those same functions. [Display math](src/viewer.blood) also runs in Blood. The browser host handles DOM, canvas, worker messages, the Web Audio clock, audio output and file downloads. It receives a read-only JSON snapshot in memory to label the timeline. The displayed source files are build outputs for reading.
 
-The worker renders the entire arrangement before playback. Stems cost four bytes per sample per track, plus the mix and playback buffers. This version supports up to 24 tracks and suits short pieces. Long scores can exhaust a phone's memory. The vocal patches sound synthetic.
+The worker renders each take once before playback. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 59 MB for eight dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
 
 ## Verify and publish
 

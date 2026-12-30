@@ -1,0 +1,77 @@
+namespace bloodtracks
+
+/// Two loosely tensioned skins. A quick displacement of the head pulls
+/// the modes sharp. Inharmonic partials and the snare wires fall separately.
+fn drum(mut out: [f32], e: Event, wires: bool) {
+    let n = length(out,e,if wires { 0.55 } else { 0.61 })
+    let rng = Noise { state: e.seed }
+    let pitch = (if wires { 133.0 } else { 63.5 }) + 1.8*rng.next()
+    let bend = decay(0.026)
+    let body = decay(if wires { 0.087 } else { 0.118 })
+    let rim = decay(0.046)
+    let click = decay(if wires { 0.009 } else { 0.005 })
+    let buzz = decay(if wires { 0.092 } else { 0.044 })
+    let a = Svf.new(if wires { 2400.0 } else { 1180.0 },1.25)
+    let b = Svf.new(if wires { 4100.0 } else { 260.0 },0.79)
+    let sand = Svf.new(6920.0,0.78)
+    let room = Svf.new(if wires { 516.0 } else { 167.0 },2.5)
+    let p: f64 = 0.0
+    let pressure: f64 = 1.0; let ring: f64 = 1.0; let skin: f64 = 1.0
+    let mallet: f64 = 1.0; let rattle: f64 = 1.0
+    for i in 0..n {
+        let grain = rng.next()
+        p += pitch*(1.0+0.32*pressure+0.72*mallet*e.gain)/RATE
+        let base = sine(p)*skin
+        let hoop = 0.63*sine(p*1.594)+0.32*sine(p*2.167)+0.21*sine(p*2.72)
+        let stick = a.run(grain).band
+        let shell = room.run(grain).band
+        let air = b.run(grain).band
+        let head = base+hoop*ring+shell*0.40*skin
+        let x = if wires {
+            let wire = (0.76*stick + 0.72*air + 0.26*sand.run(grain).high)
+            let chatter = wire*(1.30+0.74*base+0.26*hoop)*rattle
+            0.86*head + 0.78*chatter + (1.14*stick+0.62*sine(p*5.36))*mallet
+        } else {
+            1.04*head + (1.28*stick+0.93*air)*mallet + 0.60*air*rattle
+        }
+        add(mut out,e,i,n,limit(x*(1.26+e.gain*0.62)))
+        pressure *= bend; ring *= rim; skin *= body; mallet *= click; rattle *= buzz
+    }
+}
+
+/// Several pairs of metal discs bounce against one another after the shake.
+fn jingle(mut out: [f32], e: Event) {
+    let rng = Noise { state: e.seed }
+    let n = length(out,e,0.39)
+    let metal = Svf.new(5960.0+340.0*rng.next(),6.5)
+    let top = Svf.new(7950.0+560.0*rng.next(),8.5)
+    let hat = Svf.new(9350.0,0.77)
+    let release = decay(if e.gate>0.20 { 0.075 } else { 0.038 })
+    let gap = 331+(130.0*(1.0+rng.next())).to_u64()
+    let env: f64 = 0.76
+    for i in 0..n {
+        if i==gap { env = 1.0 }
+        if i==gap*3 { env = 0.42 }
+        let noise = rng.next()
+        let disks = metal.run(noise).band+top.run(noise).band
+        let hiss = hat.run(noise).high
+        add(mut out,e,i,n,(0.54*disks+0.4*hiss)*env)
+        env *= release
+    }
+}
+
+/// A short, asymmetric room printed on the drum tape. Delays are distance
+/// differences in samples, summed from back to front to avoid feedback.
+fn live_room(mut dst: [f32]) {
+    let i = dst.len()
+    while i>0 {
+        i -= 1
+        let x = dst[i]
+        if i>=319 { x += 0.21*dst[i-319] }
+        if i>=557 { x -= 0.17*dst[i-557] }
+        if i>=921 { x += 0.145*dst[i-921] }
+        if i>=1517 { x += 0.11*dst[i-1517] }
+        if i>=2071 { x -= 0.084*dst[i-2071] }
+        dst[i] = x
+    }
+}

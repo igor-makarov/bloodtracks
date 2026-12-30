@@ -8,7 +8,7 @@ export async function openStudio(bytes) {
     return p;
   }
   const memory=()=>x.memory.buffer;
-  let capacity=128*1024, info=alloc(capacity), len=x.bt_view(info,capacity);
+  let capacity=384*1024, info=alloc(capacity), len=x.bt_view(info,capacity);
   if (len>capacity) {
     x.blood_free(info,capacity);
     capacity=len;
@@ -16,17 +16,19 @@ export async function openStudio(bytes) {
   }
   const score=JSON.parse(new TextDecoder().decode(new Uint8Array(memory(),info,len)));
   x.blood_free(info,capacity);
-  const n=score.frames, count=score.tracks.length;
-  const rows=alloc(n*count*4), bus=alloc(n*3*4), bins=4096, scratch=alloc(bins*4);
+  const n=score.frames;
+  let samples=0;
+  const offsets=score.tracks.map(t=>{ const p=samples; samples+=t.samples; return p });
+  const rows=alloc(samples*4), bus=alloc(n*3*4), bins=4096, scratch=alloc(bins*4);
   function row(i) {
-    return new Float32Array(memory(),rows+i*n*4,n);
+    return new Float32Array(memory(),rows+offsets[i]*4,score.tracks[i].samples);
   }
   function track(i) {
-    if(!x.bt_track(i,rows+i*n*4,n,scratch,bins)) throw Error('Invalid track buffer');
+    if(!x.bt_track(i,rows+offsets[i]*4,score.tracks[i].samples,scratch,bins)) throw Error('Invalid track buffer');
     return new Float32Array(memory(),scratch,bins).slice();
   }
   function mix(mask) {
-    if(!x.bt_mix(rows,n*count,mask,bus,3*n)) throw Error('Invalid output buffer');
+    if(!x.bt_mix(rows,samples,mask,bus,3*n)) throw Error('Invalid output buffer');
     return new Float32Array(memory(),bus,2*n);
   }
   function wav() {

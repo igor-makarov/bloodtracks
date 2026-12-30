@@ -2,9 +2,9 @@
 namespace bloodtracks
 
 @derive(std.Json)
-struct DisplayTrack { name: str, patch: str, hits: Vec<Hit> }
+struct DisplayTrack { samples: u64, name: str, patch: str, hits: Vec<Hit> }
 @derive(std.Json)
-struct Hit { frame: u64, duration: u64, note: u64, phone: str }
+struct Hit { frame: u64, duration: u64, note: u64, phone: str, linked: bool }
 @derive(std.Json)
 struct Marker { bar: u64, label: str }
 @derive(std.Json)
@@ -20,10 +20,23 @@ pub fn view_data(mut dst: [u8]) -> u32 {
     let v = View { title: s.title.clone(), credit: s.credit.clone(), bpm: s.bpm, beats: s.beats, bars: s.bars,
         frames: s.frames(), rate: RATE.to_u64(), tracks: [], sections: [] }
     for t in s.tracks {
-        let row = DisplayTrack { name: t.name.clone(), patch: std.text.show(t.patch), hits: [] }
-        for h in t.notes {
-            row.hits.push(Hit { frame: h.start, duration: (h.gate*RATE).to_u64(),
-                                note: h.midi, phone: h.syllable.clone() })
+        let row = DisplayTrack { samples: s.frames_on(v.tracks.len()), name: t.name.clone(), patch: std.text.show(t.patch), hits: [] }
+        // Publish the audible timeline, including repeated takes. Skip
+        // microphone cuts and respect the next syllable's actual onset.
+        let offset: u64 = 0
+        while offset<s.frames() {
+            for i in 0..t.notes.len() {
+                let h = t.notes[i]
+                let frame = offset+h.start
+                if frame>=s.frames() { continue }
+                let bar = ((frame.to_f64()+0.5)/(RATE*s.step()*4.0*s.beats.to_f64())).floor().to_u64()
+                if t.level_at(bar)==0.0 { continue }
+                let linked = i+1<t.notes.len() && t.notes[i+1].linked
+                let duration = if linked { t.notes[i+1].start-h.start }
+                    else { (h.gate*RATE+0.5).to_u64() }
+                row.hits.push(Hit { frame, duration, note: h.midi, phone: h.syllable.clone(), linked: h.linked })
+            }
+            offset += row.samples
         }
         v.tracks.push(move row)
     }
@@ -38,16 +51,16 @@ pub fn view_data(mut dst: [u8]) -> u32 {
 @export("bt_track")
 pub fn track_data(id: u32, mut dst: [f32], mut preview: [f32]) -> u32 {
     let s = compose()
-    if id.to_u64() >= s.tracks.len() || dst.len()!=s.frames() { return 0u32 }
+    if id.to_u64() >= s.tracks.len() || dst.len()!=s.frames_on(id.to_u64()) { return 0u32 }
     render_track(s, id.to_u64(), mut dst)
-    peaks(dst,mut preview)
+    timeline_peaks(s,id.to_u64(),dst,mut preview)
     1u32
 }
 
 @export("bt_mix")
 pub fn mix_data(src: [f32], mask: u32, mut dst: [f32]) -> u32 {
     let s = compose()
-    if src.len()!=s.frames()*s.tracks.len() || dst.len()!=s.frames()*3 { return 0u32 }
+    if src.len()!=s.storage() || dst.len()!=s.frames()*3 { return 0u32 }
     mix(s,src,mask,mut dst)
     1u32
 }
