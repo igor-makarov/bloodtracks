@@ -4,9 +4,9 @@
 
 Bloodtracks is a code-first music workstation written in [Blood](https://blood-lang.org/). Write a song in `compose()`, then build a native renderer or a browser player from that same function. All persistent musical decisions live in Blood source.
 
-**Brackaday! · Take 04** is a 72-bar rock ’n’ roll number at 125 BPM. A caller teaches the room one made-up word. The crowd learns it, changes the accent, starts interrupting him and gets the last word. Blood builds the words, directs the voices and plays all ten tracks in the browser. The player uses a 1.10 MB bank of sampled speech sounds. There is no backing track, TTS service or neural runtime.
+**Brackaday! · Take 05** is an original hot-rod parody in 72 bars at 125 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All eleven tracks, including the sputtering starter, are played by Blood in the browser. The voices use a 1.40 MB bank of individual sound transitions.
 
-Jump to the [first rally at 0:31](https://bloodtracks.thedarkchef.workers.dev/#rally), the [piano and brass chase at 1:01](https://bloodtracks.thedarkchef.workers.dev/#chase), the [crowd takeover at 1:17](https://bloodtracks.thedarkchef.workers.dev/#static) or the [false ending at 2:11](https://bloodtracks.thedarkchef.workers.dev/#tag), then press Play. Solo Caller and Crowd together to hear the interruptions. Add Hands and Stomp to hear how the band comes back in. [Take 03](https://github.com/igor-makarov/bloodtracks/tree/9c7d7ace02d11ccc08aba37dc408fecd6fb8145f) remains in Git history.
+Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/#chase). The [breakdown](https://bloodtracks.thedarkchef.workers.dev/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. [Take 04](https://github.com/igor-makarov/bloodtracks/tree/7768b3ef5a1b4f877b2b9ffb1cd9bdab30a31757) remains in Git history.
 
 ## Play and inspect
 
@@ -71,11 +71,13 @@ pub fn compose() -> Score {
 
 For example, replace the voice note in the example with `s.line(vox, t+4.0, "skim @ lau", "213", "463", 45)`. The [voice model](src/voice.blood) processes every letter in sequence. Adjacent vowels glide, stops close and release, and the mouth and vocal folds carry through to the next syllable. Use `S` for sh, `T` for th and `@` for the unstressed vowel in “about”. Choir spreads five speakers in time and pitch. The voices are intentionally synthetic and the spelling system is approximate.
 
-The 23 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Piano, Guitar, Organ, Tine, Bell and Pluck](src/keys.blood), [Lead and Choir](src/voice.blood), and [Speech and Gang](src/sampler.blood).
+The 24 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Piano, Guitar, Organ, Tine, Bell, Pluck and Motor](src/keys.blood), [Lead and Choir](src/voice.blood), and [Speech and Gang](src/sampler.blood).
+
+The `.Motor` patch uses the note frequency as the peak firing rate of eight cylinders. Each pulse excites a pair of resonant filters. Notes shorter than 450 ms cough and die. Longer notes open the throttle and coast back down.
 
 ## Write a vocal part
 
-Use `.Speech` for the caller or `.Gang` for four parts with small timing, tuning and octave differences. The caller uses Quoll. The four crowd parts alternate Civet and Phascogale. These are three timbres from the same recorded singer. In [diction.blood](src/diction.blood), `part` pairs a caption with its pronunciation. `fuse` joins syllables and `then` joins words with an optional breath. `drawl` rotates onset and vowel combinations from the score seed. The same seed and score always produce the same words.
+Use `.Speech` for the caller or `.Gang` for four parts with small timing, tuning and octave differences. The caller uses Quoll. The four crowd parts alternate Civet and Phascogale. These are three timbres from the same recorded singer. In [diction.blood](src/diction.blood), `part` pairs a caption with its pronunciation. `fuse` joins syllables and `then` joins words with an optional breath. `automatic` shifts a pair of nonsense syllables through three gears. `crank` runs the first two syllables of the title as many times as the score asks before releasing the final vowel. In `patter`, four three-beat phrases fit into three bars, with the next bar left for a reply.
 
 ```blood
 let lane = s.track("Answer", .Gang, 0.56, -0.14, 0.34)
@@ -90,7 +92,7 @@ s.chant(lane, 16.0, reply, 53, "952", "314", 1.08)
 
 ### Voicebank
 
-A diphone contains the end of one sound and the beginning of its neighbour. [The Blood sampler](src/sampler.blood) picks a pitch layer, decodes IMA ADPCM at 24 kHz and joins recordings inside each phoneme. It aligns overlapping waves, stretches held vowels and varies pitch independently of duration. The sampler adjusts for the measured pitch on each side of a transition. The three files in `assets/` cover 167 distinct transitions across seven pitch layers. Quoll has A2 and E3, Civet has A2, E3 and A3, and Phascogale has E3 and A3. Each timbre carries only the vocabulary it uses. The full set of phrase recordings is never needed. Some missing transitions use a neighbouring vowel or two halves of other recordings.
+A diphone contains the end of one sound and the beginning of its neighbour. [The Blood sampler](src/sampler.blood) picks a pitch layer, decodes IMA ADPCM at 24 kHz and joins recordings inside each phoneme. It aligns overlapping waves, stretches held vowels and varies pitch independently of duration. The sampler adjusts for the measured pitch on each side of a transition. An exhale can supply the tail of a final vowel when the corpus has no direct transition into silence. The three files in `assets/` cover 192 distinct transitions across seven pitch layers. Quoll has A2 and E3, Civet has A2, E3 and A3, and Phascogale has E3 and A3. Each timbre carries only the vocabulary it uses. The full set of phrase recordings is never needed. Some missing transitions use a neighbouring vowel or two halves of other recordings.
 
 Changing timing, pitch or word order within a part usually needs only a normal rebuild. Adding transitions or moving words to a different timbre may require the source recordings. To repack, obtain the [pinned CC BY 4.0 corpus](https://huggingface.co/datasets/wik-wav/lem-singing-corpus/tree/b0abb62885d662d718af017afff75cea94f4fff8/utau). Keep the two original Parquet files and `metadata/{train,validation}.jsonl` under the same `utau` directory. The full data is needed only on the build machine.
 
@@ -106,7 +108,7 @@ With this variable set, a build repacks when a required transition is absent. To
 
 [The studio](src/studio.blood) renders each lane to a dry mono stem, mixes selected stems into stereo and encodes WAV. The native CLI and [WebAssembly exports](src/browser.blood) call those same functions. [Display math](src/viewer.blood) also runs in Blood. The browser host handles DOM, canvas, worker messages, the Web Audio clock, audio output and file downloads. It receives a read-only JSON snapshot in memory to label the timeline. The displayed source files are build outputs for reading.
 
-The worker renders each take once before playback. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 106 MB for ten dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
+The worker renders each take once before playback. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 115 MB for eleven dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
 
 ## Verify and publish
 

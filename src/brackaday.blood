@@ -1,10 +1,10 @@
-/// Brackaday! The crowd learns a word, interrupts the caller, and steals the ending.
+/// Brackaday! A salesman says his hot rod roars. The crowd can hear it.
 /// Bars are zero-based. The beat named in chant() is the vowel, not the breath.
 namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Brackaday!", credit: "Dance hall · Take 04",
+        title: "Brackaday!", credit: "Coupe de Voom · Take 05",
         bpm: 125, bars: 72, seed: 6027, master: 1.05, warmth: 0.82
     }
     let lead = s.track("Caller", .Speech,     0.60,  0.00, 0.17)
@@ -17,15 +17,16 @@ pub fn compose() -> Score {
     let drum = s.track("Snare", .Slack,       0.40,  0.03, 0.28)
     let hands = s.track("Hands", .Clap,       0.20, -0.23, 0.45)
     let metal = s.track("Tambourine", .Jingle,0.155, 0.31, 0.19)
+    let car = s.track("Starter", .Motor,     0.39,  0.13, 0.08)
 
-    s.section(0, "Dial")
-    s.section(4, "Signal")
+    s.section(0, "Key")
+    s.section(4, "Chrome")
     s.section(16, "Rally")
-    s.section(24, "Redial")
+    s.section(24, "Hood")
     s.section(32, "Chase")
     s.section(40, "Static")
-    s.section(48, "Relay")
-    s.section(56, "Overload")
+    s.section(48, "Push")
+    s.section(56, "Gears")
     s.section(60, "All lines")
     s.section(68, "Tag")
 
@@ -35,9 +36,10 @@ pub fn compose() -> Score {
     barrelhouse(mut s,piano)
     brass_take(mut s,horns)
     conversation(mut s,lead,mob)
+    ignition(mut s,car)
 
-    // Teach the audience the refrain before the full band comes in.
-    for lane in [horns,bass,piano,drum,metal] { s.level(lane,0,1,0.0) }
+    // For one bar only, the car and the sales pitch are the rhythm section.
+    for lane in [horns,bass,piano,drum,metal,feet,hands] { s.level(lane,0,1,0.0) }
     s.level(guitar,0,10,0.0)
     s.level(guitar,10,16,0.36)
     s.level(guitar,16,24,0.73)
@@ -83,7 +85,7 @@ pub fn compose() -> Score {
     s.level(metal,44,46,0.0)
     s.level(mob,56,68,1.10)
     // The room attempts a whisper and builds to the next downbeat.
-    s.level(mob,40,41,0.59)
+    s.level(mob,40,41,0.76)
     s.level(mob,41,42,0.77)
     s.level(mob,42,43,0.90)
     s.level(mob,43,44,1.10)
@@ -91,7 +93,12 @@ pub fn compose() -> Score {
     s.level(hands,41,42,0.52)
     s.level(hands,56,68,1.17)
     s.level(metal,56,68,1.19)
-    // At bar 68 the room thinks it is over. The crowd has other plans.
+    // A first sudden stall teaches the audience what to listen for.
+    for lane in [bass,horns,piano,drum,metal,feet,hands,guitar] {
+        s.level(lane,3,4,0.0)
+        s.level(lane,15,16,0.0)
+    }
+    // The salesman gives up during the four-bar coda.
     for lane in [bass,drum,hands,metal,feet,piano,horns] {
         s.level(lane,68,71,0.0)
     }
@@ -244,172 +251,126 @@ fn brass_take(mut s: Score, id: u64) {
     }
 }
 
-/// When a figure returns, the audience can already sing the last syllable.
-/// The caller dips from D to C and back. The crowd answers in a higher register.
+/// Four three-beat phrases across three bars. The stressed syllables
+/// travel round the backbeat and the band gets the fourth bar to answer.
+/// A pickup belongs to the next phrase, even when it arrives a bar early.
+fn patter(mut s: Score, lead: u64, bar: u64, verse: u64) {
+    let down = 16.0*bar.to_f64()
+    let page = verse*4
+    let up = verse==1 || verse==3
+    s.chant(lead,down-3.0,pitch_line(page),50,if up { "358555" } else { "355385" },"213132")
+    s.chant(lead,down+10.0,pitch_line(page+1),50,if up { "538535" } else { "355335" },"112114")
+    s.chant(lead,down+21.0,pitch_line(page+2),50,if up { "358535" } else { "358585" },"213132")
+    s.chant(lead,down+34.0,pitch_line(page+3),50,if verse==3 { "558358" } else { "558535" },"112114")
+}
+
+fn boast(mut s: Score, lead: u64, mob: u64, t: f64, high: bool = false) {
+    s.chant(lead,t,rev(),53,if high { "59" } else { "27" },"16",1.09)
+    s.chant(mob,t+8.0,sputter(),53,"22","32",0.99)
+}
+
 fn slogan(mut s: Score, id: u64, at: f64, answer: bool = false) {
-    if answer {
-        s.chant(id,at,brackaday(true),53,"952","314",1.05)
-    } else {
-        s.chant(id,at,brackaday(),50,"535","314",1.04)
-    }
+    if answer { s.chant(id,at,brackaday(true),53,"752","313",1.07) }
+    else { s.chant(id,at,brackaday(),50,"535","313",1.03) }
 }
 
-fn challenge() -> Utterance { part("Say","s + ey").then(part("wha","w + aa")).ask() }
-fn whoza() -> Utterance { part("Who","hh + uw").fuse(part("za","z ax")).then(part("now","n + aw")).ask() }
-fn shake() -> Utterance { part("Shack","sh + ae k").then(part("it","ih t")).shout() }
-fn whoop() -> Utterance { part("Way","w + ey").fuse(part("oh","+ ow"),true).shout() }
-fn ride() -> Utterance { part("Ride","r + ay dx").fuse(weak(),true).fuse(part("lie","l + ay"),true).shout() }
-fn ha() -> Utterance { part("Hah","hh + aa").shout() }
-
-fn banter(mut s: Score, id: u64, t: f64, which: u64) {
-    let seed = s.seed
-    // A few recurring rhythms for the long lines. Leave the gap at the end.
-    if which==0 {
-        s.chant(id,t,run_on(seed,9),50,"53535853","31212222",1.01)
-    } else if which==1 {
-        s.chant(id,t,run_on(seed,0),50,"303050535","212211213")
-    } else if which==2 {
-        s.chant(id,t,run_on(seed,7),50,"533535853","211212222")
-    } else if which==3 {
-        let chatter = double(part("H","hh"),part("b","b"),part("onna","ah n ax"))
-        s.chant(id,t,chatter.then(on_a()).then(drawl(seed,14)).shout(),50,"5353558","2121124")
-    } else if which==4 {
-        let front = part("Dawganna","d + ao g ax n ax").then(part("nackle","n + ae k ax l"))
-        let tail = part("rella","r + eh l ax").fuse(drawl(seed,13)).shout()
-        s.chant(id,t,front.then(tail),50,"53353535","21122213")
-    } else {
-        s.chant(id,t,run_on(seed,4),50,"533503035","211311122")
-    }
-}
-
-/// A short pickup leaves room for a five-syllable punch line. The last
-/// vowel arrives early and hangs across the snare.
-fn couplet(mut s: Score, id: u64, t: f64, turn: u64) {
-    let seed = s.seed
-    if turn==0 {
-        s.chant(id,t,little().then(part("biddy","b + ih dx iy")),50,"5353","2121",0.96)
-        s.chant(id,t+8.0,landing(seed,2),50,"53538","21113")
-    } else if turn==1 {
-        s.chant(id,t,pickup(7),50,"3053","2122",0.94)
-        s.chant(id,t+8.0,landing(seed,0),50,"50305","21113")
-    } else if turn==2 {
-        s.chant(id,t,pickup(9),50,"5385","2121",0.93)
-        s.chant(id,t+7.0,landing(seed,1),50,"53530","21213")
-    } else {
-        s.chant(id,t,pickup(8),50,"5350","2121",0.94)
-        s.chant(id,t+8.0,landing(seed,9),50,"53535","21113")
-    }
-}
-
-fn refrain(mut s: Score, lead: u64, mob: u64, bar: u64, final_round: bool) {
+/// He keeps selling it. They keep making the noise it actually makes.
+fn refrain(mut s: Score, lead: u64, mob: u64, bar: u64, round: u64) {
     let t = bar.to_f64()*16.0
-    slogan(mut s,lead,t)
-    if final_round {
-        s.chant(mob,t+6.0,whoop(),53,"79","24")
-        s.chant(lead,t+12.0,hey(),50,"8","2")
-    } else { s.chant(mob,t+10.0,whoop(),53,"52","23") }
-    slogan(mut s,mob,t+16.0,true)
-    s.chant(lead,t+25.0,challenge(),50,"35","32")
-    if final_round {
-        s.chant(lead,t+32.0,whaddaya(),50,"535","211")
-        s.chant(mob,t+36.0,shake(),53,"52","21")
-        s.chant(lead,t+40.0,whaddaya(),50,"853","211")
-        s.chant(mob,t+44.0,shake(),53,"75","21")
-        slogan(mut s,lead,t+48.0)
-        slogan(mut s,mob,t+52.0,true)
+    boast(mut s,lead,mob,t-1.0)
+    boast(mut s,lead,mob,t+15.0,true)
+    s.chant(lead,t+32.0,crank(2),53,"2252752","2121215",1.02)
+    if round==0 {
+        s.chant(mob,t+48.0,clunk(),53,"52","13")
+        s.chant(lead,t+55.0,baby(),50,"53","42")
+    } else if round==1 {
+        s.chant(mob,t+46.0,automatic(2).shout(),53,"5272","3132")
+        s.chant(lead,t+58.0,part("Naw","n + ao").shout(),50,"8","4")
     } else {
-        banter(mut s,lead,t+32.0,if bar==16 { 0 } else { 3 })
-        s.chant(mob,t+48.0,shake(),53,"52","31")
-        s.chant(mob,t+54.0,shake(),53,"75","21")
+        s.chant(mob,t+45.0,crank(1),53,"52752","21213")
+        s.chant(mob,t+56.0,push(),53,"9","3")
+        s.chant(mob,t+60.0,push(),53,"7","3")
     }
     slogan(mut s,lead,t+64.0)
     slogan(mut s,mob,t+72.0,true)
-    s.chant(lead,t+80.0,whaddaya(),50,"533","211")
-    s.chant(lead,t+86.0,whaddaya(),50,"855","211")
-    if final_round {
-        slogan(mut s,mob,t+96.0,true)
-        slogan(mut s,lead,t+96.0)
-        s.chant(mob,t+106.0,whoop(),53,"97","23",1.05)
+    if round==2 {
+        s.chant(lead,t+79.0,rev(),50,"58","16")
+        s.chant(mob,t+84.0,sputter(),53,"22","22")
+        s.chant(lead,t+87.0,rev(),50,"35","14")
+        s.chant(mob,t+90.0,sputter(),53,"55","22")
+        s.chant(lead,t+96.0,crank(1),50,"53535","21215")
+        s.chant(mob,t+96.0,crank(1),53,"75752","21215")
+        s.chant(mob,t+109.0,clunk(),53,"52","13")
     } else {
-        s.chant(lead,t+96.0,challenge(),50,"53","33")
-        s.chant(mob,t+104.0,whoza(),53,"259","214")
+        s.chant(lead,t+80.0,coupe(),53,"752","317")
+        s.chant(mob,t+94.0,coupe(true),53,"257","314")
+        slogan(mut s,lead,t+104.0)
+        s.chant(mob,t+113.0,sputter(),53,"52","32")
     }
-    s.chant(mob,t+120.0,ha(),53,"5","2")
-    s.chant(mob,t+124.0,ha(),53,"9","2")
 }
 
 fn conversation(mut s: Score, lead: u64, mob: u64) {
-    // Count the room in with a question. The response becomes the title.
-    s.chant(lead,1.0,hey(),50,"5","3",1.09)
-    s.chant(lead,6.0,whaddaya(),50,"830","311")
-    s.chant(mob,12.0,ha(),53,"9","2")
-    slogan(mut s,lead,16.0)
-    slogan(mut s,mob,24.0,true)
-    s.chant(lead,34.0,challenge(),50,"35","23")
-    s.chant(mob,42.0,whoop(),53,"52","23")
-    s.chant(lead,55.0,huh(),50,"0","2")
+    // The salesman opens his mouth. His car gets the first laugh.
+    s.chant(lead,1.0,rev(),53,"25","16",1.04)
+    s.chant(mob,10.0,sputter(),53,"22","32")
+    s.chant(lead,16.0,coupe(),53,"579","315",1.10)
+    s.chant(mob,28.0,coupe(true),53,"257","314")
+    slogan(mut s,lead,38.0)
+    s.chant(mob,48.0,clunk(),53,"52","13")
 
-    // Three exchanges with a different answer in each fourth bar.
-    for round in 0..3 {
-        let t = 64.0+64.0*round.to_f64()
-        banter(mut s,lead,t,round)
-        couplet(mut s,lead,t+16.0,round)
-        if round==0 {
-            s.chant(lead,t+32.0,whaddaya(),50,"530","211")
-            s.chant(lead,t+38.0,whaddaya(),50,"535","211")
-            s.chant(mob,t+53.0,whoza(),53,"259","314")
-        } else if round==1 {
-            banter(mut s,lead,t+32.0,3)
-            s.chant(mob,t+54.0,ride(),53,"975","314")
-        } else {
-            slogan(mut s,lead,t+32.0)
-            s.chant(mob,t+40.0,whoop(),53,"52","24")
-        }
-    }
-    refrain(mut s,lead,mob,16,false)
-    for round in 0..2 {
-        let t = 384.0+64.0*round.to_f64()
-        couplet(mut s,lead,t,3-round)
-        banter(mut s,lead,t+16.0,4+round)
-        s.chant(mob,t+32.0,whoza(),53,"259","314")
-        s.chant(lead,t+40.0,challenge(),50,"35","23")
-        if round==0 { s.chant(mob,t+54.0,shake(),53,"52","31") }
-        else { s.chant(lead,t+55.0,part("Sheww","sh + uw").shout(),50,"8","6") }
-    }
+    patter(mut s,lead,4,0)
+    s.chant(lead,111.0,coupe(),53,"752","213")
+    s.chant(mob,118.0,coupe(true),53,"257","213")
+    patter(mut s,lead,8,1)
+    s.chant(lead,174.0,automatic(0).shout(),50,"5385","2121")
+    s.chant(mob,181.0,automatic(2).shout(),53,"5272","2122")
+    patter(mut s,lead,12,2)
+    s.chant(lead,238.0,part("Ticka","t + ih k ax").fuse(part("ticka","t ~ ih k ax"),true)
+        .then(part("tick","t + ih k")).shout(),50,"53538","21212")
+    s.chant(mob,248.0,clunk(),53,"52","13")
+    refrain(mut s,lead,mob,16,0)
 
-    // Eight bars without a verse. The band trades two-bar answers.
-    s.chant(lead,557.0,huh(),50,"0","2")
-    s.chant(mob,606.0,ha(),53,"9","2")
-    // The leader drops out and the audience takes a turn at asking.
-    s.chant(mob,640.0,whoza(),53,"259","315")
-    s.chant(lead,650.0,huh(),45,"5","2")
-    s.chant(mob,656.0,whoza(),53,"579","315")
-    s.chant(lead,666.0,huh(),45,"8","2")
-    s.chant(mob,672.0,ride(),53,"975","314")
-    s.chant(lead,680.0,challenge(),50,"35","23")
-    slogan(mut s,mob,688.0,true)
-    slogan(mut s,lead,696.0)
-    for round in 0..2 {
-        let t = 704.0+32.0*round.to_f64()
-        banter(mut s,lead,t,1+round)
-        slogan(mut s,mob,t+16.0,true)
-        s.chant(lead,t+26.0,hey(),50,"8","3")
+    // Open the hood. The mechanic speaks exactly the same nonsense.
+    patter(mut s,lead,24,3)
+    s.chant(lead,430.0,part("Framma","f r + ae m ax").ask(),50,"58","32")
+    s.chant(mob,436.0,part("Jamma","jh + ae m ax").shout(),53,"52","32")
+    patter(mut s,lead,28,4)
+    s.chant(mob,493.0,part("Still","s t + ih l").shout(),53,"2","4")
+    s.chant(lead,500.0,part("Aw","+ ao").then(baby(),true).shout(),50,"853","332")
+
+    // Eight bars of imaginary racing, then the engine dies.
+    s.chant(lead,557.0,hey(),50,"8","2")
+    s.chant(mob,606.0,hey(),53,"9","2")
+    s.chant(lead,632.0,rev(),50,"58","16")
+    s.chant(mob,644.0,putt(),53,"2","2",0.83)
+    s.chant(mob,650.0,putt(),53,"2","2",0.72)
+    s.chant(lead,656.0,part("Voom","v + uw m").ask(),50,"5","5",0.85)
+    s.chant(mob,664.0,putt(),53,"2","2",0.70)
+    s.chant(lead,672.0,part("Voom","v + uw m").ask(),50,"8","5")
+    s.chant(mob,681.0,part("No","n + ow").shout(),53,"2","4")
+    s.chant(lead,688.0,part("Oh","+ ow"),45,"5","4",0.83)
+    s.chant(mob,696.0,push(),53,"2","4")
+    for turn in 0..2 {
+        let t = 704.0+32.0*turn.to_f64()
+        s.chant(lead,t,crank(turn+1),50,if turn==0 { "53535" } else { "5353855" },
+            if turn==0 { "31314" } else { "2121214" })
+        s.chant(mob,t+16.0,push(),53,"5","4",1.04)
+        s.chant(mob,t+24.0,push(),53,"7","4",1.09)
     }
-    refrain(mut s,lead,mob,48,false)
-    // The last time around, the audience answers before the call finishes.
-    banter(mut s,lead,896.0,1)
-    s.chant(mob,910.0,ride(),53,"975","314")
-    s.chant(mob,920.0,whoop(),53,"52","23")
-    couplet(mut s,lead,928.0,0)
-    slogan(mut s,mob,942.0,true)
-    s.chant(lead,952.0,huh(),50,"0","2")
-    refrain(mut s,lead,mob,60,true)
-    s.chant(lead,1092.0,huh(),45,"5","2",0.84)
-    s.chant(mob,1100.0,ha(),53,"9","2",0.82)
-    s.chant(lead,1104.0,whaddaya(),50,"530","311",0.91)
-    s.chant(mob,1112.0,shake(),53,"52","31")
-    slogan(mut s,lead,1120.0)
-    s.chant(mob,1132.0,brackaday(true),53,"952","314",1.08)
+    refrain(mut s,lead,mob,48,1)
+    // Try it in every gear. Leave the fourth bar to the motor.
+    for gear in 0..3 {
+        let t = 896.0+16.0*gear.to_f64()
+        s.chant(lead,t,automatic(gear).shout(),50,if gear==0 { "5353" } else { "8585" },"3131")
+        s.chant(mob,t+9.0,push(),53,if gear==0 { "2" } else { "9" },"3")
+    }
+    refrain(mut s,lead,mob,60,2)
+
+    // A last grandiose claim, a very small noise and a practical suggestion.
+    s.chant(lead,1088.0,coupe(),50,"538","319",0.93)
+    s.chant(mob,1107.0,putt(),53,"2","2",0.63)
+    s.chant(lead,1116.0,part("Voom","v + uw m").ask(),50,"5","4",0.84)
+    s.chant(lead,1130.0,taxi(),53,"95","32",1.12)
 }
 
 /// Short offbeat strokes answer the piano. On the second verse a pair
@@ -485,4 +446,38 @@ fn piano_run(mut s: Score, id: u64, bar: u64) {
             s.put(id,at+0.05,r+15,1.21,1.01)
         }
     }
+}
+
+/// The car plays the same pair of short notes as the crowd. A 24-bar
+/// reel holds the different attempts. Mute the unwanted starts on each lap.
+fn ignition(mut s: Score, id: u64) {
+    s.tape(id,24)
+    for at in [10.08f64,119.05,263.10,279.14,369.12] {
+        s.put(id,at,39,1.64,1.21)
+        s.put(id,at+3.10,33,2.23,1.12)
+    }
+    s.put(id,0.03,53,8.10,1.20)
+    s.put(id,49.0,42,2.26,1.03)
+    s.put(id,54.16,45,4.64,1.18)
+    s.put(id,59.0,34,1.22,0.94)
+    s.put(id,175.0,47,11.83,1.04)
+    s.put(id,187.61,36,2.10,0.87)
+    s.put(id,249.0,38,2.21,1.12)
+    s.put(id,289.13,55,13.76,0.92)
+    s.put(id,305.01,33,2.61,1.07)
+    s.put(id,339.0,36,1.57,0.91)
+    s.put(id,352.82,49,5.73,1.09)
+    s.put(id,359.70,29,1.36,0.80)
+    s.level(id,11,12,0.0)
+    s.level(id,48,49,0.45)
+    s.level(id,18,19,0.56)
+    s.level(id,21,23,0.0)
+    s.level(id,24,32,0.0)
+    s.level(id,35,36,0.46)
+    s.level(id,39,40,0.0)
+    s.level(id,40,47,0.0)
+    s.level(id,47,48,0.72)
+    s.level(id,50,56,0.0)
+    s.level(id,63,68,0.0)
+    s.level(id,71,72,0.0)
 }

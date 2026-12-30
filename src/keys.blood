@@ -85,6 +85,7 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
     match patch {
         Patch.Stomp => drum(mut out,e,false),
         Patch.Slack => drum(mut out,e,true),
+        Patch.Motor => motor(mut out,e),
         Patch.Jingle => jingle(mut out,e),
         Patch.Kick => kick(mut out,e,patch == .Tom),
         Patch.Tom => kick(mut out,e,patch == .Tom),
@@ -184,5 +185,54 @@ fn six_string(mut out: [f32], e: Event) {
         wire*=edge
         ring*=fade
         if t>e.gate { ring*=cut; wire*=cut }
+    }
+}
+
+
+/// The cylinders share a crankshaft. Alternating banks send a slightly
+/// different pulse down the exhaust. Short notes cough, long ones rev.
+fn motor(mut out: [f32], e: Event) {
+    let n = length(out,e,e.gate)
+    let top = pitch(e.midi)
+    let flutter = Noise { state: e.seed }
+    let pipe = Svf.new(116.0,3.9)
+    let rasp = Svf.new(415.0,2.8)
+    let metal = Svf.new(1930.0,2.3)
+    let air = Svf.new(3520.0,0.86)
+    let shaft = Osc {}
+    let crank = Osc {}
+    let pulse: f64 = 1.0
+    let pressure: f64 = 1.0
+    let ignition: f64 = 1.0
+    let hammer = decay(0.007)
+    let fuel = decay(0.0024)
+    let cylinder: u64 = 0
+    let strength: [f64;8] = [1.0,0.51,0.81,0.42,0.90,0.85,0.52,0.71]
+    let cough = e.gate<0.45
+    for i in 0..n {
+        let x = i.to_f64()/n.to_f64()
+        let up = ramp(x*2.35)
+        let down = ramp((1.0-x)*1.76)
+        let throttle = if cough { (1.0-x)*(1.0-x) } else { up*down }
+        let speed = (0.28+0.72*throttle)*top*(1.0+0.033*sine(3.0*x))
+        let p = shaft.step(speed)
+        if p>shaft.phase {
+            cylinder = (cylinder+1)%8
+            pressure = strength[cylinder]*(0.93+0.12*flutter.next())
+            pulse = pressure
+        }
+        let noise = flutter.next()
+        let burst = pulse*(1.0+0.53*noise)
+        let exhaust = pipe.run(burst).band*2.4+rasp.run(burst).band*1.23
+        let gear = crank.step(speed*0.5)
+        let whine = sine(gear*11.0)+0.48*sine(gear*17.0)
+        let grind = metal.run(pulse*noise+ignition*noise).band
+        let engine = 0.47*sine(p)*pressure+0.18*sine(gear)+0.095*whine
+        let drive = 1.16*exhaust+engine+2.4*grind+0.53*ignition*noise
+        let level = if cough { (0.24+0.76*throttle)*ramp((1.0-x)*3.0) } else { 0.41+0.59*throttle }
+        let fade = ramp((n-i).to_f64()/980.0)
+        add(mut out,e,i,n,air.run(limit(drive*1.53)).low*level*fade)
+        pulse *= fuel
+        ignition *= hammer
     }
 }

@@ -11,8 +11,8 @@ test "swing delays offbeats but the downbeat and bar length stay fixed" {
 }
 
 test "every self-contained patch generates a finite nonempty stem and fades out" {
-    let patches: [Patch;21] = [.Kick,.Snare,.Clap,.Hat,.Shaker,.Tom,.Bass,.Sub,
-        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar]
+    let patches: [Patch;22] = [.Kick,.Snare,.Clap,.Hat,.Shaker,.Tom,.Bass,.Sub,
+        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar,.Motor]
     let song = Score { title: "Patches", bpm: 240, bars: 1, beats: 1 }
     let row = Vec.filled<f32>(song.frames(),0.0)
     for patch in patches {
@@ -106,12 +106,15 @@ test "elastic timing holds a steady tone while increasing duration" {
     assert cycles>=78 && cycles<=81
 }
 
-test "generated nonsense is repeatable and alternate stresses have the same spelling" {
+test "the starter repeats a syllable and alternate stresses keep their spelling" {
     assert brackaday().label=="Brackaday!"
     assert brackaday(true).label==brackaday().label
     assert brackaday(true).sounds!=brackaday().sounds
-    assert drawl(6027,4).sounds==drawl(6027,4).sounds
-    assert drawl(6027,4).sounds!=drawl(6028,4).sounds
+    assert crank(0).sounds==brackaday(true).sounds
+    assert crank(2).label=="Bracka-bracka-brackaday!"
+    assert automatic(2).label=="Stuck-o-static"
+    assert coupe().label=="Coupe de Voom!"
+    assert coupe(true).label=="Coupe de wha?"
 }
 
 test "a sampled word assigns pitch and duration to vowels only" {
@@ -164,4 +167,32 @@ test "the final band cutoff closes a looping microphone on the absolute timeline
     assert tail_gain(cut,cut-120)==0.5
     assert tail_gain(cut,cut)==0.0
     assert tail_gain(cut,cut+24000)==0.0
+}
+
+test "the salesman and crowd leave room for each of their own consonant pickups" {
+    let s = compose()
+    for t in s.tracks {
+        if t.patch!=.Speech && t.patch!=.Gang { continue }
+        let end: u64 = 0
+        for cue in t.notes {
+            assert cue.start>=end
+            end = cue.start+(cue.gate*RATE+0.5).to_u64()
+        }
+        assert end<=s.frames()
+    }
+}
+
+test "scoops and falls leave both ends of a sung vowel intact" {
+    for n in [384.0f64,2400.0,14400.0,47520.0] {
+        for release in [-0.14f64,0.11] {
+            let prior = inflection(0.0,n,0.136,release)
+            assert prior==0.0
+            for i in 1..1001 {
+                let p = inflection(i.to_f64()/1000.0,n,0.136,release)
+                assert p>prior && p<=1.0
+                prior=p
+            }
+            assert prior==1.0
+        }
+    }
 }

@@ -23,117 +23,75 @@ pub fn Utterance.then(a: Utterance, b: Utterance, breath: bool = false) -> Utter
 pub fn Utterance.shout(a: Utterance) -> Utterance { a.fuse(part("!","!")) }
 pub fn Utterance.ask(a: Utterance) -> Utterance { a.fuse(part("?","?")) }
 
-// ARPAbet with + for a primary accent, ~ for a lift and SP for a breath.
-// Pair a consonant onset with a stressed rhyme. The second beat in a
-// double gets the main stress, even if the vowels are identical.
-fn attack(onset: Utterance, rhyme: Utterance, strong: bool = true) -> Utterance {
-    let stress = if strong { "+" } else { "~" }
-    onset.fuse(part("",stress)).fuse(rhyme)
-}
-
-fn double(first: Utterance, next: Utterance, rhyme: Utterance) -> Utterance {
-    attack(first,rhyme,false).fuse(attack(next,rhyme),true)
-}
-
-// Reusable small sounds. A light t or d between vowels becomes an American flap.
-fn flap(vowel: Utterance) -> Utterance { part("dd","dx").fuse(vowel) }
-fn weak() -> Utterance { part("a","ax") }
-fn little() -> Utterance { part("li","l + ih").fuse(flap(part("le","ax l"))) }
-fn whatcha() -> Utterance { part("Wha","w ~ ah").fuse(part("tcha","ch ax")) }
-fn on_a() -> Utterance { part("on","aa n").then(weak()) }
-fn wheezy() -> Utterance { part("whee","w + iy").fuse(part("zy","z iy")) }
-fn brack(capital: bool = false) -> Utterance { attack(part(if capital { "Br" } else { "br" },"b r"),part("ack","ae k")) }
+// Build the sales pitch by ear. A + before a vowel marks the
+// accented syllable. The little grammatical words run together between the stresses.
 fn hey() -> Utterance { part("Hey","hh + ey").shout() }
-fn huh() -> Utterance { part("Huh","hh + ah").shout() }
-fn whaddaya() -> Utterance {
-    part("Wha","w + ah").fuse(flap(weak())).fuse(part("ya","y ax")).shout()
-}
+fn wella() -> Utterance { part("Well-a","w ~ eh l ax") }
+fn sheeza() -> Utterance { part("Sheeza","sh ~ iy z ax") }
+fn anna() -> Utterance { part("an'a","ae n ax") }
+fn widda() -> Utterance { part("widda","w ih dx ax") }
+fn inna() -> Utterance { part("inna","ih n ax") }
+fn gotcha() -> Utterance { part("Gotcha","g ~ aa ch ax") }
+fn izza() -> Utterance { part("Izza","~ ih z ax") }
+fn baby() -> Utterance { part("baybeh","b + ey b iy") }
 
-/// The crowd moves the accent onto the last syllable of the caller's word.
+// The title is the only word both parties agree on. The first two
+// syllables can loop like a starter motor before the final release.
+fn bracka(capital: bool = true) -> Utterance {
+    part(if capital { "Bracka" } else { "bracka" }, "b r + ae k ax")
+}
 fn brackaday(answer: bool = false) -> Utterance {
-    brack(true).fuse(weak()).fuse(attack(part("d","d"),part("ay","ey"),answer)).shout()
+    let stress = if answer { "+" } else { "~" }
+    bracka().fuse(part("day","d ${stress} ey")).shout()
+}
+fn crank(turns: u64) -> Utterance {
+    assert turns<=3
+    let word = bracka()
+    for j in 0..turns { word = word.fuse(bracka(false),true) }
+    word.fuse(part("day","d + ey")).shout()
 }
 
-// Short, half-recognizable English pickups. Cut before the accented answer.
-fn pickup(i: u64) -> Utterance {
-    if i==0 { return part("Well","w eh l").then(weak()).then(part("shu","sh + uh").fuse(flap(weak()))).then(part("been","b ih n")).then(weak()) }
-    if i==1 { return whatcha().fuse(part("gana","g ax n ax")).then(part("flim","f l + ih m").fuse(part("ma","ax"))) }
-    if i==2 { return part("J'evver","jh ~ eh v er").then(part("kettle","k + eh dx ax l")).then(weak()) }
-    if i==3 { return part("Aww","+ ao").then(part("gimma","g + ih m ax"),true).then(part("dah","d aa")) }
-    if i==4 { return part("Se","s + eh").fuse(flap(weak())).then(little()).then(part("bi","b + ih").fuse(flap(part("y","iy")))) }
-    if i==5 { return wheezy().then(on_a()) }
-    if i==6 { return part("Iffya","ih f y ax").then(part("fli","f l + ih").fuse(flap(part("er","er")))).then(part("onna","aa n ax")) }
-    if i==7 { return part("Willya","w + ih l y ax").then(part("won'tcha","w + ow n ch ax"),true) }
-    if i==8 { return part("Bettcha","b + eh ch ax").then(part("never","n + eh v er")) }
-    part("Wouldja","w + uh jh ax").then(part("kinna","k + ih n ax"))
+// Three gears of an imaginary automatic transmission. Suffixes are spoken
+// the same way each time, so the audience can beat the salesman to the rhyme.
+fn automatic(gear: u64) -> Utterance {
+    let ends = [part("matic","m + ae dx ih k"),part("datic","d + ae dx ih k"),part("static","s t + ae dx ih k")]
+    let starts = [part("Slick-o","s l + ih k ax"),part("Dipsy","d + ih p s iy"),part("Stuck-o","s t + ah k ax")]
+    starts[gear].fuse(ends[gear],true)
 }
-
-/// Make a new last word by rotating consonant clusters against the rhyme.
-/// A score seed fixes the dialect. Varying the bar changes its inflection.
-fn drawl(seed: u64, turn: u64) -> Utterance {
-    let starts = [part("sh","sh"),part("br","b r"),part("fr","f r"),part("dr","d r"),
-                  part("sw","s w"),part("str","s t r"),part("ch","ch"),part("sl","s l")]
-    let ends = [part("ay","ey"),part("oy","oy"),part("een","iy n"),part("awn","ao n"),
-                part("ide","ay d"),part("air","eh r"),part("oo","uw"),part("ow","aw")]
-    attack(starts[(seed%8+turn*5)%8],ends[(seed/8+turn*3+turn/8)%8])
+fn coupe(what: bool = false) -> Utterance {
+    let body = part("Coupe","k ~ uw p").then(part("de","d ax"))
+    if what { body.then(part("wha","w + ah")).ask() }
+    else { body.then(part("Voom","v + uw m")).shout() }
 }
+fn rev() -> Utterance { part("Vuh-ROOM","v ax r + uw m").shout() }
+fn putt() -> Utterance { part("Putt","p + uh t") }
+fn sputter() -> Utterance { putt().fuse(part("putt","p ~ uh t"),true).shout() }
+fn taxi() -> Utterance { part("Taxi","t + ae k s ~ iy").shout() }
+fn clunk() -> Utterance { part("Ka-CHUNK","k ax ch + ah ng k").shout() }
+fn push() -> Utterance { part("Push","p + uh sh").shout() }
 
-fn landing(seed: u64, i: u64) -> Utterance {
-    let last = drawl(seed,i)
-    if i==0 { return brack().fuse(part("shaw","sh ao")).then(part("shanda","sh ~ ae n d ax").fuse(last)).shout() }
-    if i==1 { return part("brawway","b r + ao w ey").then(part("shimmy","sh + ih m iy").fuse(part("shack","sh + ae k"),true)).shout() }
-    if i==2 { return part("rattle","r + ae dx ax l").fuse(part("trap","t r ~ ae p")).fuse(weak(),true).fuse(part("roo","r + uw"),true).shout() }
-    if i==3 { return part("flippity","f l + ih p ax dx iy").then(part("doun","d + aw n").fuse(last)).shout() }
-    if i==4 { return part("wen","w + eh n").fuse(part("sheel","sh iy l")).then(part("dragga","d r ~ ae g ax").fuse(last)).shout() }
-    if i==5 { return part("side","s + ay d").fuse(part("wawk","w ao k")).then(part("renna","r ~ eh n ax").fuse(last)).shout() }
-    if i==6 { return part("jy","jh + ay").fuse(part("vinna","v ih n ax"),true).then(part("rayn","r + ey n").fuse(part("chek","ch eh k"))).shout() }
-    if i==7 { return part("chuckin'","ch + ah k ih n").then(on_a()).then(last).shout() }
-    if i==8 { return part("stagger","s t + ae g er").then(part("down","d + aw n").fuse(weak()).fuse(last)).ask() }
-    part("crankin'","k r + ae ng k ih n").then(part("outta","+ aw dx ax")).then(last).shout()
-}
-
-/// Longer breaths. Alternate the opening stress pattern, pivot through
-/// reduced function words and land on a stretched vowel or a clipped stop.
-fn run_on(seed: u64, turn: u64) -> Utterance {
-    let i = turn%10
-    let last = drawl(seed,turn+11)
-    let in_the = part("in","ih n").then(part("the","dh ax"))
-    if i==0 {
-        let bounce = double(part("Sh","sh"),part("l","l"),part("amma","ae m ax"))
-        return bounce.then(whatcha()).then(part("regga","r + eh g ax").fuse(last)).ask()
-    }
-    if i==1 {
-        let down = part("Down","d + aw n").then(part("on","aa n")).then(part("the","dh ax"))
-        return down.then(part("shivver","sh + ih v er")).then(part("ovva","ax v ax")).then(part("breck","b r + eh k").fuse(last)).shout()
-    }
-    if i==2 {
-        let front = part("Daw","d + ao").fuse(part("ganna","g ax n ax")).then(part("nackle","n + ae k ax l"))
-        return front.then(part("issa","ih s ax"),true).then(part("reller","r + eh l er").fuse(last)).shout()
-    }
-    if i==3 {
-        let front = part("Hush","hh + ah sh").fuse(weak(),true).fuse(part("ba","b ax"),true)
-        return front.then(part("honna","hh + ah n ax")).then(on_a()).then(part("whirli","w + er l iy").fuse(last)).shout()
-    }
-    if i==4 {
-        let front = part("Jack","jh + ae k").fuse(part("amy","ax m iy")).then(part("jingle","jh + ih ng g ax l"))
-        return front.then(part("when","w eh n")).then(part("the","dh ax")).then(part("stry","s t r + ay").fuse(last)).shout()
-    }
-    if i==5 {
-        let front = part("Runna","r ~ ah n ax").fuse(part("duzz'n","d + ah z ax n")).then(part("dahla","d + aa l ax"))
-        return front.then(part("dunna","d + ah n ax"),true).then(part("inner","~ ih n er").fuse(last)).shout()
-    }
-    if i==6 {
-        let bounce = part("ga","g aa").fuse(flap(weak())).fuse(part("ge","g ~ eh")).fuse(flap(weak()))
-        return part("Wazza","w + ah z ax").then(little()).then(bounce).then(part("holly","hh + aa l iy").fuse(last)).ask()
-    }
-    if i==7 {
-        let front = part("Shuck","sh + ah k").fuse(part("alin","ax l ih n")).then(part("uppa","~ ah p ax"))
-        return front.then(part("down","d + aw n").fuse(last)).then(wheezy()).shout()
-    }
-    if i==8 {
-        let front = part("Rolly","r + aa l iy").then(in_the).then(part("hooda","hh + uw d ax"))
-        return front.then(part("wu","w uh").fuse(flap(weak())),true).then(part("zavin'","z + ae v ih n").fuse(last)).shout()
-    }
-    let front = part("Rokka","r + aa k ax").then(part("lika","l ~ ay k ax"))
-    front.then(part("swidja","s w ~ ih jh ax").fuse(part("rooney","r + uw n iy"),true)).shout()
+// Each half of the boast is a single breath with two light lead-in vowels.
+// The same pseudo-English grammar carries all the way to the breakdown.
+fn pitch_line(line: u64) -> Utterance {
+    if line==0 { return wella().then(part("chroma-loney","k r + ow m ax l ~ ow n iy")) }
+    if line==1 { return anna().then(part("shabba-de-Loo","sh + ae b ax d ax l + uw")) }
+    if line==2 { return sheeza().then(part("twenny-finny","t w + eh n iy f ~ ih n iy")) }
+    if line==3 { return widda().then(part("skiddle-dee-doo","s k + ih dx ax l iy d + uw")).shout() }
+    if line==4 { return gotcha().then(part("hydra-whatsa","hh + ay d r ax w ~ ah t s ax")) }
+    if line==5 { return inna().then(automatic(0)) }
+    if line==6 { return anna().then(part("push-a-budda","p + uh sh ax b ~ ah dx ax")) }
+    if line==7 { return widda().then(automatic(1)).shout() }
+    if line==8 { return wella().then(part("wanna-wanna","w + aa n ax w ~ aa n ax")) }
+    if line==9 { return part("gimme","g ih m iy").then(part("wiggle-dee-key","w + ih g ax l iy k + iy")) }
+    if line==10 { return sheeza().then(part("hot-ta-molly","hh + aa dx ax m ~ aa l iy")) }
+    if line==11 { return inna().then(part("hunnerd-an'-three","hh + ah n er d ax n th r + iy")).shout() }
+    if line==12 { return izza().then(part("carba-rooter","k + aa r b ax r ~ uw dx er")).ask() }
+    if line==13 { return izza().then(part("fizzle-de-fuel","f + ih z ax l d ax f y + uw l")).ask() }
+    if line==14 { return izza().then(part("framma-jamma","f r + ae m ax jh ~ ae m ax")).ask() }
+    if line==15 { return inna().then(part("rickety-cool","r + ih k ax dx iy k + uw l")).ask() }
+    if line==16 { return wella().then(part("limmy-lemme","l + ih m iy l ~ eh m iy")) }
+    if line==17 { return part("whyncha","w ay n ch ax").then(part("giddy-ma-go","g + ih dx iy m ax g + ow")).ask() }
+    if line==18 { return gotcha().then(part("mighty-mile-a","m + ay dx iy m ~ ay l ax")) }
+    assert line==19
+    part("minnit","m ih n ih t").then(part("standin' a-still","s t + ae n d ih n ax s t + ih l")).shout()
 }

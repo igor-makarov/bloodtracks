@@ -194,7 +194,7 @@ fn articulation(p: str, stress: u64) -> Articulation {
     let weight = if vowel {
         if stress==2 { 1.46 } else if stress==1 { 1.06 } else if p=="ax" { 0.52 } else { 0.79 }
     } else if p=="dx" { 0.033 } else if p=="SP" { 0.059 }
-      else if wide { 0.068 } else if p=="r" || p=="l" || p=="w" { 0.043 } else { 0.050 }
+      else if p=="k" { 0.073 } else if p=="v" { 0.072 } else if wide { 0.077 } else if p=="r" || p=="l" || p=="w" { 0.043 } else { 0.050 }
     Articulation { id: phone_id(p), vowel, stress, weight, rest: p=="SP" }
 }
 
@@ -271,6 +271,20 @@ fn durations(seq: [Articulation], seconds: f64, pickup: f64) -> Vec<f64> {
     times
 }
 
+/// Move into the pitch at the start, then roll off it at the end. The
+/// warp is the integral of two short ramps. Zero at the ends keeps both
+/// consonant joins intact even on a long scooped vowel.
+fn inflection(t: f64, n: f64, lift: f64, release: f64) -> f64 {
+    let w1 = std.f64.min(0.38,2500.0/n)
+    let w2 = std.f64.min(0.32,3200.0/n)
+    let a = ramp(1.0-t/w1)
+    let b = ramp(1.0-(1.0-t)/w2)
+    let into = lift*w1/3.0*(t-1.0+a*a*a)
+    let away = release*w2/3.0*(b*b*b-t)
+    let vib = 0.00053*RATE/n*ramp((t*n-7000.0)/4100.0)*ramp((1.0-t)*10.0)
+    t+into+away+vib*sine(t*n*5.55/RATE)
+}
+
 fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd: bool) {
     let delays: [u64;4] = [0,357,923,1301]
     let detune: [f64;4] = [0.0,0.081,-0.114,-0.067]
@@ -289,8 +303,10 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
     let previous = diphone(bank,layer,sp,seq[0].id)
     let clock: f64 = 0.0
     let start: u64 = 0
-    let mic = Svf.new(2050.0,0.83)
-    let low = Svf.new(90.0,0.66)
+    let mic = Svf.new(2450.0,0.87)
+    let air = Svf.new(2900.0,1.14)
+    let hiss = Noise { state: e.seed+571*who }
+    let low = Svf.new(132.0,0.73)
     let high = Svf.new(8500.0,0.71)
     let weight = if crowd { 0.41 } else { 1.0 }
     let level: f64 = 0.0
@@ -315,24 +331,31 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
             let m = std.num.max(2u64,(count.to_f64()*0.5*factor+0.5).to_u64())
             let pcm = stitch(previous.pcm.items.slice(previous.pivot,previous.pcm.len()),
                              upcoming.pcm.items.slice(0,upcoming.pivot),m)
-            let emphasis = if !a.vowel { 1.08 } else if a.stress==2 { 1.14 } else if a.stress==1 { 1.0 } else { 0.87 }
-            // A small scoop into the vowel and vibrato on held notes.
-            // The warp is zero at both ends, keeping the joins sample-aligned.
+            let emphasis = if !a.vowel { 1.21 } else if a.stress==2 { 1.24 } else if a.stress==1 { 1.0 } else { 0.77 }
+            let hard = a.id==phone_id("k") && !last && seq[i+1].vowel
+            let buzz = a.id==phone_id("v")
+            let strong = a.stress==2
+            let lift = if crowd { 0.055 } else if strong { 0.136 } else { 0.057 }
+            let release = if question && i+2>=seq.len() { 0.11 }
+                else if crowd { -0.041 } else if i+2>=seq.len() { -0.14 } else { -0.046 }
             for j in 0..count {
                 let t = j.to_f64()/count.to_f64()
-                let vib = if a.vowel && count>11000 { 0.00069*sine(j.to_f64()*5.4/RATE+t*0.1) } else { 0.0 }
-                let scoop = if a.vowel { (if crowd { 0.024 } else { 0.039 })*(t-0.44)+vib*4.0 } else { 0.0 }
-                let pos = (t+t*(1.0-t)*scoop)*m.to_f64()
+                let read = if a.vowel { inflection(t,count.to_f64(),lift,release) } else { t }
+                let pos = std.f64.clamp(read,0.0,0.99999999)*m.to_f64()
                 let k = pos.to_u64()
                 let x = between(pcm[k].to_f64(),pcm[k+1].to_f64(),pos-k.to_f64())
-                let dry = low.run(x).high
-                let bright = dry+0.42*mic.run(dry).band
-                let signal = high.run(limit(2.06*bright)).low
+                // Reinforce a clipped initial /k/ with a short aspirated release.
+                let breath = if hard && t>=0.36 { 0.44*air.run(hiss.next()).band*ramp((1.0-t)*1.75) }
+                    else if buzz { 0.064*air.run(hiss.next()).band } else { 0.0 }
+                let dry = low.run(x+breath).high
+                let bright = dry+0.84*mic.run(dry).band
+                let signal = high.run(limit(1.78*bright)).low
                 let at = start+j
                 let rise = if i==0 || seq[i-1].rest { ramp(j.to_f64()/180.0) } else { 1.0 }
                 let fall = if last || seq[i+1].rest { ramp((count-j).to_f64()/520.0) } else { 1.0 }
                 let edge = rise*fall
-                level+=0.004*(emphasis-level)
+                let stress = if a.vowel && strong { 1.11-0.19*t } else { 1.0 }
+                level+=0.007*(emphasis*stress-level)
                 dst[e.start+shift+at] += (signal*level*edge*weight*e.gain).to_f32()
             }
         }

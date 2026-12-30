@@ -109,7 +109,12 @@ def select(choices, root, pair):
     close = {'ax':'ah', 'ah':'aa', 'ow':'ao', 'ao':'aa', 'uh':'uw',
              'ae':'eh', 'ey':'eh', 'w':'uw', 'l':'el'}
     a,b = pair
-    options = [(a,b),(close.get(a,a),b),(a,close.get(b,b)),(close.get(a,a),close.get(b,b))]
+    options = [(a,b)]
+    # A final sustained vowel must release to air. The longest generic
+    # half may end in a rhotic glide, which turns an "ee" into an "ear".
+    if b=='SP' and a in VOWELS:
+        options.append((a,'exh'))
+    options.extend([(close.get(a,a),b),(a,close.get(b,b)),(close.get(a,a),close.get(b,b))])
     for left,right in options:
         if choices[root,left,right]:
             return (left,right), max(choices[root,left,right])
