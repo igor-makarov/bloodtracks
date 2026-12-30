@@ -1,16 +1,22 @@
 const $=id=>document.getElementById(id);
-const files=['switchboard','score','voice','kit','floor','keys','dsp','studio','viewer','browser','main'];
+const files=['brackaday','diction','sampler','score','voice','kit','floor','keys','dsp','studio','viewer','browser','main'];
 const file=$('file'),listing=$('listing');
 for(const name of files) file.add(new Option(name+'.blood',name));
-let request=0;
-async function show(name){
-  const id=++request;
-  listing.textContent='Loading…';
+let sources,highlight;
+export function setSources(next){
+  const y=listing.scrollTop, x=listing.scrollLeft;
+  sources=next;
+  if(!$('source').hidden){
+    show(highlight);
+    listing.scrollTop=y;
+    listing.scrollLeft=x;
+  }else listing.replaceChildren();
+}
+function show(name){
+  highlight=name;
   try{
-    const response=await fetch('./'+file.value+'.blood.txt');
-    if(!response.ok) throw Error('Cannot load source');
-    const text=await response.text();
-    if(id!==request) return;
+    if(!sources){listing.textContent='Loading…';return}
+    const text=sources[file.value];
     const lines=text.trimEnd().split('\n');
     listing.replaceChildren();
     let selected;

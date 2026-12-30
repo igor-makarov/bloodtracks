@@ -1,11 +1,12 @@
 import {display} from './display.mjs';
-import {viewCode} from './source.mjs';
+import {viewCode,setSources} from './source.mjs';
+import {follow} from './live.mjs';
 
 const $=id=>document.getElementById(id);
-const worker=new Worker('./worker.mjs',{type:'module'});
+let worker;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const timeline=$('timeline');
-let score,screen,bytes,buffer,ctx,output,playing;
+let score,screen,buffer,ctx,output,playing;
 let duration=0,offset=0,origin=0,loop=false,muted=0,solo=0,all=0,mask=0;
 let mixing=false,saving=false,volume=0.8,quiet=false,frame=0;
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t)%60).padStart(2,'0');
@@ -19,7 +20,7 @@ function status(){
 }
 function position(){
   if(!playing) return offset;
-  const t=ctx.currentTime-origin;
+  const t=Math.max(0,ctx.currentTime-origin);
   return loop?t%duration:Math.min(duration,t);
 }
 function update(){
@@ -48,32 +49,37 @@ function paint(){
   if(buffer) status();
   update();
 }
-function release(){
+function release(when=ctx.currentTime){
   if(!playing) return;
   const {node,fader}=playing;
   playing=null;
   node.onended=null;
-  fader.gain.cancelScheduledValues(ctx.currentTime);
-  fader.gain.setTargetAtTime(0,ctx.currentTime,.003);
-  node.stop(ctx.currentTime+.020);
+  if(fader.gain.cancelAndHoldAtTime) fader.gain.cancelAndHoldAtTime(when);
+  else {
+    fader.gain.cancelScheduledValues(when);
+    fader.gain.setValueAtTime(fader.gain.value,when);
+  }
+  fader.gain.linearRampToValueAtTime(0,when+.015);
+  node.stop(when+.016);
 }
-function start(t){
-  release();
+function start(t,when=ctx.currentTime){
   const node=ctx.createBufferSource(),fader=ctx.createGain();
   node.buffer=buffer;
   node.loop=loop;
   node.connect(fader).connect(output);
-  fader.gain.setValueAtTime(0,ctx.currentTime);
-  fader.gain.linearRampToValueAtTime(1,ctx.currentTime+.009);
+  // Couple the two ramps to one audio clock, even if the UI is busy.
+  release(when);
+  fader.gain.setValueAtTime(0,when);
+  fader.gain.linearRampToValueAtTime(1,when+.015);
   offset=t>=duration?0:t;
-  origin=ctx.currentTime-offset;
+  origin=when-offset;
   playing={node,fader};
   node.onended=()=>{
     if(playing?.node!==node) return;
     playing=null; offset=0;
     paint();
   };
-  node.start(0,offset);
+  node.start(when,offset);
   paint();
 }
 function seek(t){
@@ -195,6 +201,10 @@ function captions(t){
   const caption=$('caption');
   caption.replaceChildren();
   if(!hit) return;
+  if(hit.utterance){
+    caption.textContent=hit.phone;
+    return;
+  }
   const radius=innerWidth<740?1:4;
   const from=Math.max(0,hit.index-radius);
   for(const part of hit.phrase.slice(from,hit.index+radius+1)){
@@ -203,28 +213,26 @@ function captions(t){
     caption.append(word);
   }
 }
+function audioBuffer(s,pcm){
+  const audio=new AudioBuffer({length:s.frames,sampleRate:s.rate,numberOfChannels:2});
+  audio.copyToChannel(pcm.subarray(0,s.frames),0);
+  audio.copyToChannel(pcm.subarray(s.frames),1);
+  return audio;
+}
 function accept(data){
-  if(data.type==='error') throw Error(data.message);
+  if(data.type==='error') return fail(Error(data.message));
   if(data.type==='wav') return save(data);
-  if(data.type==='peaks'){
-    screen.peaks(data.i,data.peaks);
-    state('Rendering '+(data.i+1)+' / '+score.tracks.length);
-  }
   if(data.type==='audio'&&data.mask===mask){
-    const next=new AudioBuffer({length:score.frames,sampleRate:score.rate,numberOfChannels:2});
-    next.copyToChannel(data.pcm.subarray(0,score.frames),0);
-    next.copyToChannel(data.pcm.subarray(score.frames),1);
-    buffer=next;
-    screen.monitor(all,muted,solo);
-    $('toggle').disabled=$('start').disabled=false;
+    buffer=audioBuffer(score,data.pcm);
     mixing=false;
     if(playing) start(position());
     else paint();
   }
 }
 function fail(e){
+  mixing=saving=false;
   console.error(e);
-  state(e.message||'Could not render audio. Reload to retry.');
+  state(e.message||'Audio engine failed.');
 }
 // Section links open at the start of that part without autoplay.
 function jump(){
@@ -236,38 +244,82 @@ function jump(){
 }
 addEventListener('hashchange',jump);
 
-async function init(){
-  worker.onerror=fail;
-  const response=await fetch('./engine.wasm');
-  if(!response.ok) throw Error('Could not load the Blood engine.');
-  bytes=await response.arrayBuffer();
-  const queue=[];
-  worker.onmessage=async({data})=>{
-    try{
-      if(data.type==='error') throw Error(data.message);
-      if(data.type==='score'){
-        score=data.score;
-        mask=all=(1<<score.tracks.length)-1;
-        duration=score.frames/score.rate;
-        $('end').textContent=clock(duration);
-        score.tracks.forEach((row,i)=>{
-          let phrase=[];
-          for(const hit of row.hits){
-            if(!hit.phone) continue;
-            if(!hit.linked) phrase=[];
-            const word={...hit,bit:1<<i,phrase,index:phrase.length};
-            words.push(word);
-            phrase.push(word);
-          }
-        });
-        screen=await display(bytes,score,monitor,name=>viewCode(true,name));
-        jump();
-        for(const pending of queue) accept(pending);
-        queue.length=0;
-      }else if(!screen) queue.push(data);
-      else accept(data);
-    }catch(e){fail(e)}
-  };
-  worker.postMessage({type:'init',bytes});
+function bindView(next){
+  screen?.dispose();
+  score=next.score;
+  screen=next.screen=display(next.x,score,monitor,name=>viewCode(true,name));
+  setSources(next.sources);
+  duration=score.frames/score.rate;
+  $('end').textContent=clock(duration);
+  all=(1<<score.tracks.length)-1;
+  words.length=0;
+  lastWord=null;
+  $('caption').replaceChildren();
+  score.tracks.forEach((row,i)=>{
+    let phrase=[];
+    const utterance=['Patch.Speech','Patch.Gang'].includes(row.patch);
+    for(const hit of row.hits){
+      if(!hit.phone) continue;
+      if(!hit.linked) phrase=[];
+      const word={...hit,bit:1<<i,phrase,index:phrase.length,utterance};
+      words.push(word);
+      phrase.push(word);
+    }
+  });
 }
-init().catch(fail);
+function maskFor(next){
+  // Preserve monitoring by track name, even across reordered instruments.
+  function remap(bits){
+    let result=0;
+    if(bits) next.score.tracks.forEach((track,i)=>{
+      const old=score.tracks.findIndex(t=>t.name===track.name);
+      if(old>=0&&(bits&(1<<old))) result|=1<<i;
+    });
+    return result;
+  }
+  const m=remap(muted),s=remap(solo);
+  return {muted:m,solo:s,mask:next.x.bt_monitor((1<<next.score.tracks.length)-1,m,s)};
+}
+function install(next,pcm,selection){
+  // The previous output remains audible until all new samples are ready.
+  if(saving) throw Error('Waiting for WAV export');
+  const audio=audioBuffer(next.score,pcm);
+  const old=worker;
+  const oldBpm=score.bpm,oldDuration=duration;
+  if(!next.screen){
+    bindView(next);
+    next.peaks.forEach((data,i)=>screen.peaks(i,data));
+  }
+  worker=next.worker;
+  worker.onmessage=({data})=>accept(data);
+  worker.onerror=fail;
+  buffer=audio;
+  ({muted,solo,mask}=selection);
+  screen.monitor(all,muted,solo);
+  $('toggle').disabled=$('start').disabled=false;
+  mixing=false;
+  // Sample the transport after rebuilding the timeline. The old audio
+  // has kept advancing throughout synthesis and layout.
+  const when=playing?ctx.currentTime+.025:0;
+  const elapsed=playing?when-origin:offset;
+  const at=(loop?elapsed%oldDuration:elapsed)*oldBpm/score.bpm;
+  offset=at>=duration?(loop?at%duration:0):at;
+  if(playing) start(offset,when);
+  else paint();
+  old?.terminate();
+}
+follow({
+  prepare(next){
+    bindView(next);
+    mask=all;
+    jump();
+  },
+  maskFor,install,
+  progress:state,
+  failed(e,isUpdate){
+    if(isUpdate){
+      console.warn('Keeping the current take.',e.message);
+      state('Update pending · retrying');
+    }else state('Waiting for the score · retrying');
+  }
+});

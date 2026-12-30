@@ -1,5 +1,5 @@
 // Bind the Blood slice ABI once. All DSP, timing, analysis and WAV encoding live in Blood.
-export async function openStudio(bytes) {
+export async function openStudio(bytes,voices) {
   const {instance:{exports:x}}=await WebAssembly.instantiate(bytes);
   x.__wasm_call_ctors();
   function alloc(size) {
@@ -16,6 +16,8 @@ export async function openStudio(bytes) {
   }
   const score=JSON.parse(new TextDecoder().decode(new Uint8Array(memory(),info,len)));
   x.blood_free(info,capacity);
+  const bank=alloc(voices.byteLength);
+  new Uint8Array(memory(),bank,voices.byteLength).set(new Uint8Array(voices));
   const n=score.frames;
   let samples=0;
   const offsets=score.tracks.map(t=>{ const p=samples; samples+=t.samples; return p });
@@ -24,7 +26,7 @@ export async function openStudio(bytes) {
     return new Float32Array(memory(),rows+offsets[i]*4,score.tracks[i].samples);
   }
   function track(i) {
-    if(!x.bt_track(i,rows+offsets[i]*4,score.tracks[i].samples,scratch,bins)) throw Error('Invalid track buffer');
+    if(!x.bt_track(i,rows+offsets[i]*4,score.tracks[i].samples,scratch,bins,bank,voices.byteLength)) throw Error('Invalid track buffer');
     return new Float32Array(memory(),scratch,bins).slice();
   }
   function mix(mask) {

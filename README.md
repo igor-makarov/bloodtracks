@@ -1,12 +1,12 @@
 # Bloodtracks
 
-[Play Switchboard](https://bloodtracks.thedarkchef.workers.dev/) · [Read the score](src/switchboard.blood) · [Explore the instruments](src/keys.blood)
+[Play Brackaday!](https://bloodtracks.thedarkchef.workers.dev/) · [Read the score](src/brackaday.blood) · [Explore the instruments](src/keys.blood)
 
 Bloodtracks is a code-first music workstation written in [Blood](https://blood-lang.org/). Write a song in `compose()`, then build a native renderer or a browser player from that same function. All persistent musical decisions live in Blood source.
 
-**Switchboard · Take 02** is an original 84-bar piece at 108 BPM. A caller tries to talk through a crowded exchange. A low snare and a stamping bass drum underpin a repeated brass figure, clipped bass, handclaps and tambourine. Five voices take up fragments of the call. Every sound is synthesized on the listener's device.
+**Brackaday! · Take 03** is an original 84-bar funk piece at 108 BPM. The caller invents an English-sounding language and a crowd answers with the same word stressed differently. Blood builds the words, directs the voices and plays every instrument in the browser. A 1.78 MB bank of sampled sound transitions supplies the human voice. There is no backing track, TTS service or neural runtime.
 
-Skip to [Rally at 0:36](https://bloodtracks.thedarkchef.workers.dev/#rally), [Static at 1:29](https://bloodtracks.thedarkchef.workers.dev/#static) or [All lines at 2:40](https://bloodtracks.thedarkchef.workers.dev/#all-lines), then press Play. Solo Caller to hear the voice model or solo Stomp and Snare together to hear the drum tape. [The original take](https://github.com/igor-makarov/bloodtracks/tree/c047206d0f9dd67982dd9d0ed74bc91fde0e8f0c) remains in Git history.
+Skip to [Rally at 0:36](https://bloodtracks.thedarkchef.workers.dev/#rally), [Static at 1:29](https://bloodtracks.thedarkchef.workers.dev/#static) or [All lines at 2:40](https://bloodtracks.thedarkchef.workers.dev/#all-lines), then press Play. Solo Caller or Crowd to hear the voicebank or solo Stomp and Snare together to hear the drum tape. [The original take](https://github.com/igor-makarov/bloodtracks/tree/c047206d0f9dd67982dd9d0ed74bc91fde0e8f0c) remains in Git history.
 
 ## Play and inspect
 
@@ -16,7 +16,7 @@ Press **Play** or Space. Click or drag the playhead to seek. Left and right move
 
 ## Build
 
-Tested on Linux with [Blood 0.0.23](https://github.com/anomalyco/blood/tree/f3fc22cb0beab5bef698feaf274a7d472deb61af), Clang 19 and `wasm-ld` 19. Have `blood` and the LLVM tools on your path. If the linker is versioned, set `BLOOD_WASM_LD` to its absolute path.
+Tested on Linux with [Blood 0.0.23](https://github.com/anomalyco/blood/tree/f3fc22cb0beab5bef698feaf274a7d472deb61af), Clang 19, `wasm-ld` 19 and Python 3.12. Ordinary builds use the Python standard library. Have `blood` and the LLVM tools on your path. If the linker is versioned, set `BLOOD_WASM_LD` to its absolute path.
 
 ```sh
 blood test --release
@@ -29,9 +29,17 @@ python3 -m http.server 8776 --directory dist --bind 127.0.0.1
 
 Open [localhost:8776](http://127.0.0.1:8776/). The browser needs HTTP to load the worker and WebAssembly. To build only the command-line renderer, run `mkdir -p build` and `blood build --release -o build/bloodtracks`.
 
+## Live updates
+
+Run `python3 tools/watch.py` in a second terminal alongside the static server. Save a Blood file to trigger a rebuild. The local player checks every two seconds. A published player checks every 15 seconds while visible and checks again on focus or reconnect. Deploy the new static build to update other listeners.
+
+The player checks a release manifest, reuses unchanged files and verifies the new Wasm, source and voice layers by SHA-256. A second worker renders the next take while the current audio plays. A 15 ms crossfade hands over at the same musical beat, even after a tempo change. Pause, loop, output volume, code view and mute/solo selections survive. Give tracks unique names so selections survive reordering. An incomplete release leaves the previous audio running and is retried automatically.
+
+The live boundary covers compositions and their render assets. Reload for changes to the HTML or JavaScript player itself.
+
 ## Write a piece
 
-Replace the body of the score by editing `compose()` in [src/switchboard.blood](src/switchboard.blood), then rebuild. Here is a complete two-bar example.
+Replace the body of the score by editing `compose()` in [src/brackaday.blood](src/brackaday.blood), then rebuild. Here is a complete two-bar example.
 
 ```blood
 pub fn compose() -> Score {
@@ -62,7 +70,34 @@ pub fn compose() -> Score {
 
 For example, replace the voice note in the example with `s.line(vox, t+4.0, "skim @ lau", "213", "463", 45)`. The [voice model](src/voice.blood) processes every letter in sequence. Adjacent vowels glide, stops close and release, and the mouth and vocal folds carry through to the next syllable. Use `S` for sh, `T` for th and `@` for the unstressed vowel in “about”. Choir spreads five speakers in time and pitch. The voices are intentionally synthetic and the spelling system is approximate.
 
-The 19 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Organ, Tine, Bell and Pluck](src/keys.blood), and [Lead and Choir](src/voice.blood).
+The 21 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Organ, Tine, Bell and Pluck](src/keys.blood), [Lead and Choir](src/voice.blood), and [Speech and Gang](src/sampler.blood).
+
+## Write a vocal part
+
+Use `.Speech` for the caller or `.Gang` for four parts with small timing, tuning and octave differences. All four parts use the same recorded singer. In [diction.blood](src/diction.blood), `part` pairs a caption with its pronunciation. `fuse` joins syllables and `then` joins words with an optional breath. `drawl` rotates onset and vowel combinations from the score seed. The same seed and score always produce the same words.
+
+```blood
+let lane = s.track("Answer", .Gang, 0.56, -0.14, 0.34)
+let call = part("Brack","b r + ae k").fuse(part("a","ax"))
+let reply = call.fuse(part("day","d + ey")).shout()
+s.say(lane, 16.0, reply, 5.71, 1.08, 53, "525", "213")
+```
+
+`say(lane, step, word, length, level, key, shape, spans)` places one utterance. The step and total length are in sixteenths. Use lowercase ARPAbet phones separated by spaces. A plus marks primary stress, a tilde adds a lighter accent, and `SP` marks a breath. Each pitch digit gives a semitone offset from the MIDI key, with 5 as zero. The example gives the three vowels targets of 53, 50 and 53. Each duration digit is a relative weight for one vowel after consonants get their share. Omit the last two arguments for automatic phrasing. Run `./build/bloodtracks dictionary` to inspect all generated readings.
+
+### Voicebank
+
+A diphone contains the end of one sound and the beginning of its neighbour. [The Blood sampler](src/sampler.blood) picks a pitch layer, decodes IMA ADPCM at 24 kHz and joins recordings inside each phoneme. It aligns overlapping waves, stretches held vowels and varies pitch independently of duration. The three files in `assets/` cover the 251 transitions used here at A2, E3 and A3. The full set of phrase recordings is never needed. Some missing transitions use a neighbouring vowel or two halves of other recordings.
+
+Changing timing, pitch or the order of existing words usually needs only a normal rebuild. Adding new transitions requires the source recordings. To repack, obtain the [pinned CC BY 4.0 corpus](https://huggingface.co/datasets/wik-wav/lem-singing-corpus/tree/b0abb62885d662d718af017afff75cea94f4fff8/utau). Keep the two original Parquet files and `metadata/{train,validation}.jsonl` under the same `utau` directory. The full data is needed only on the build machine.
+
+```sh
+python3 -m pip install numpy scipy pyarrow
+export BLOODTRACKS_CORPUS=/path/to/utau
+./tools/build.sh
+```
+
+With this variable set, a build repacks when a required transition is absent. To shrink the bank to the exact current vocabulary, run `python3 tools/voices.py --source "$BLOODTRACKS_CORPUS"` after compiling the native renderer, then rebuild. An ordinary checkout ships with all three layers ready to use.
 
 ## Rendering
 
@@ -72,10 +107,12 @@ The worker renders each take once before playback. A full-length mono track cost
 
 ## Verify and publish
 
-With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the native file. This checks the import-free Wasm module, signal bounds, repeatability, mute and solo masks, and PCM agreement. The optional `node tools/player.cjs http://127.0.0.1:8776/ build/mix.wav` test uses Playwright and Chromium with the local server running. Set `CHROMIUM` to use a system browser executable. The UI test exercises the bundled demo.
+With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the native file. This checks the import-free Wasm module, signal bounds, repeatability, mute and solo masks, and PCM agreement. The optional `node tools/player.cjs http://127.0.0.1:8776/ build/mix.wav` test uses Playwright and Chromium with the local server running. Set `CHROMIUM` to use a system browser executable. Run `./tools/test-live.sh` with the same server to build an alternate score in a temporary directory, simulate a broken release, then verify two swaps in one tab. It checks the audio clock, track remapping, bank reuse and paused playback.
 
-The [Cloudflare configuration](wrangler.toml) publishes `dist/` as Workers Static Assets. After a successful build, deploy with `wrangler deploy` under your own Cloudflare account. Generated audio, build outputs and credentials stay out of Git.
+The [Cloudflare configuration](wrangler.toml) publishes `dist/` as Workers Static Assets. After a successful build, deploy with `wrangler deploy` under your own Cloudflare account. Keep rendered mixes, the original corpus, build outputs and credentials out of Git. Commit the small voice layers alongside any score that needs new transitions.
 
 ## Credits
+
+Voice recordings by [wik_wav](https://huggingface.co/datasets/wik-wav/lem-singing-corpus) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The original English phonemes were selected, trimmed, filtered, resampled, levelled, spliced where needed and compressed. See [voicebank attribution](licenses/Voicebank.txt).
 
 The code-first workflow follows Bloodshot. The browser build follows the client-rendered Jaffa 1944 project. Oscillators, filters, envelopes and parts of the drum and sub voices adapt [Retake's DSP](https://github.com/nodetool-ai/retake/blob/b1cf7ec2b1d2bcc5b1b25b030e49674bb1c59c5d/engine/dsp.blood) and [modern instruments](https://github.com/nodetool-ai/retake/blob/b1cf7ec2b1d2bcc5b1b25b030e49674bb1c59c5d/instruments/modern.blood), © 2026 nodetool-ai, under the [MIT license](licenses/Retake.txt). The typography follows the Blood site. [Anton](licenses/Anton.txt) and [OpenMono](licenses/OpenMono.txt) ship under the SIL Open Font License.

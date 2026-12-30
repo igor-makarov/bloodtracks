@@ -4,19 +4,19 @@ function sendMix(mask) {
   const pcm=studio.mix(mask).slice();
   postMessage({type:'audio',mask,pcm},[pcm.buffer]);
 }
-async function render(bytes) {
-  studio=await openStudio(bytes);
+async function render(bytes,voices) {
+  studio=await openStudio(bytes,voices);
   postMessage({type:'score',score:studio.score});
   for(let i=0;i<studio.score.tracks.length;i++){
     const peaks=studio.track(i);
     postMessage({type:'peaks',i,peaks},[peaks.buffer]);
   }
-  sendMix((1<<studio.score.tracks.length)-1);
+  postMessage({type:'rendered'});
 }
 function fail(e) { postMessage({type:'error',message:e.message||String(e)}) }
 onmessage=({data})=>{
   try{
-    if(data.type==='init') render(data.bytes).catch(fail);
+    if(data.type==='init') render(data.bytes,data.voices).catch(fail);
     if(data.type==='mix') sendMix(data.mask);
     if(data.type==='wav'){
       const bytes=studio.wav();

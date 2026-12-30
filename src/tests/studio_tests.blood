@@ -84,3 +84,52 @@ test "a tape reuses its original samples with bar-level automation" {
     assert bins[0]>0.1 && bins[0]==bins[6]
     assert bins[2]==0.0 && bins[4]==bins[0]*0.5
 }
+
+test "a sampled voice has a separate gate, pitch and caption" {
+    let song = Score { title: "Cues", bpm: 120, bars: 1 }
+    let lane = song.track("Caller",.Speech,0.6,0.0,0.2)
+    song.say(lane,4.0,hey(),3.0,0.8,62)
+    let cue = song.tracks[lane].notes[0]
+    assert cue.start==24000 && cue.gate==0.375 && cue.midi==62
+    assert cue.syllable==hey().label
+}
+
+test "elastic timing holds a steady tone while increasing duration" {
+    let src = Vec.filled<f32>(7200,0.0)
+    for i in 0..src.len() { src[i] = sine(i.to_f64()/120.0).to_f32() }
+    let stretched = elastic(src,9600)
+    let cycles: u64 = 0
+    for j in 1..9600 {
+        assert stretched[j].is_finite()
+        if stretched[j-1]<0.0 && stretched[j]>=0.0 { cycles += 1 }
+    }
+    assert cycles>=78 && cycles<=81
+}
+
+test "generated nonsense is repeatable and alternate stresses have the same spelling" {
+    assert brackaday().label=="Brackaday!"
+    assert brackaday(true).label==brackaday().label
+    assert brackaday(true).sounds!=brackaday().sounds
+    assert drawl(6027,4).sounds==drawl(6027,4).sounds
+    assert drawl(6027,4).sounds!=drawl(6028,4).sounds
+}
+
+test "a sampled word assigns pitch and duration to vowels only" {
+    let phones = articulate(brackaday().sounds,"527","213")
+    assert phones.len()==7
+    assert phones[2].vowel && phones[2].stress==2 && phones[2].semitones==0.0
+    assert phones[4].vowel && phones[4].semitones== -3.0
+    assert phones[6].weight==3.0 && phones[6].semitones==2.0
+}
+
+test "stitching keeps attacks and releases on short and long vowels" {
+    let left = Vec.filled<f32>(1800,0.0)
+    let right = Vec.filled<f32>(1600,0.0)
+    for i in 0..left.len() { left[i]=sine(i.to_f64()/136.0).to_f32() }
+    for i in 0..right.len() { right[i]=sine(i.to_f64()/143.0).to_f32() }
+    for n in [480u64,1440,8200] {
+        let signal = stitch(left,right,n)
+        assert signal[1]==left[1] && signal[n-1]==right[1599]
+        for i in 0..n { assert signal[i].is_finite() }
+    }
+}

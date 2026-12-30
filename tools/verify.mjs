@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {openStudio} from '../web/engine.mjs';
 const bytes=readFileSync('dist/engine.wasm');
 assert.deepEqual(WebAssembly.Module.imports(new WebAssembly.Module(bytes)),[]);
-const engine=await openStudio(bytes);
+const engine=await openStudio(bytes,Buffer.concat(['a2','e3','a3'].map(name=>readFileSync('dist/'+name+'.btv'))));
 const {tracks,frames,bars,rate}=engine.score;
 console.log(engine.score.title,frames,rate,bars);
 for (let i=0;i<tracks.length;i++){

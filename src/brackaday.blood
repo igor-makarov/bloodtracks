@@ -1,15 +1,15 @@
-/// Switchboard / second take. A caller trying to talk through a crowded exchange.
+/// Brackaday! / third take. A caller trading invented words with a crowd.
 /// Count in sixteenths. The floor keeps moving even when the caller loses the line.
 namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Switchboard", credit: "Original demo · Take 02",
+        title: "Brackaday!", credit: "English voicebank · Take 03",
         bpm: 108, bars: 84, seed: 6027, master: 1.08, warmth: 0.84
     }
     //                                     level   pan    room
-    let lead = s.track("Caller", .Lead,     0.62,  0.00, 0.24)
-    let mob = s.track("Crowd", .Choir,      0.50, -0.14, 0.48)
+    let lead = s.track("Caller", .Speech,   0.61,  0.00, 0.18)
+    let mob = s.track("Crowd", .Gang,       0.56, -0.14, 0.34)
     let band = s.track("Brass", .Brass,     0.23,  0.22, 0.31)
     let bass = s.track("Bass", .Bass,       0.36,  0.00, 0.04)
     let feet = s.track("Stomp", .Stomp,     0.48,  0.00, 0.14)
@@ -121,82 +121,82 @@ fn brass_take(mut s: Score, lane: u64) {
     }
 }
 
-/// Five people take up the caller's most emphatic fragments.
-/// Every line is one breath. The two digit strings are duration and inflection.
+/// The crowd repeats the caller's word with a new final stress, then
+/// sings back in pairs. Each response has four independently timed voices.
 fn response_take(mut s: Score, id: u64) {
+    let way = part("Way","w + ey").fuse(part("oh","+ ow"),true).shout()
+    let who = part("Who","hh + uw").fuse(part("za","z ax")).then(part("now","n + aw")).ask()
+    let snap = part("Shack","sh + ae k").then(part("it","ih t")).shout()
+    let laugh = part("Hah","hh + aa").shout()
+    let ride = part("Ride","r + ay dx").fuse(weak(),true).fuse(part("lie","l + ay"),true).shout()
     s.tape(id,12)
     for pair in 0..6 {
         let t = pair.to_f64()*32.0
         if pair%3==0 {
-            s.line(id,t+15.96,"brak @ dei", "215","447",46)
-            s.line(id,t+25.88,"haw", "4","4",46,1.08)
+            s.say(id,t+16.0,brackaday(true),5.71,1.08,53,"525","213")
+            s.say(id,t+24.0,way,4.70,0.90,50,"85","23")
         } else if pair%3==1 {
-            s.line(id,t+16.11,"dem @ rin zi", "3124","4474",46)
-            s.line(id,t+27.97,"brak", "3","4",46)
+            s.say(id,t+15.96,who,6.4,1.06,50,"558","213")
+            s.say(id,t+25.92,snap,4.1,1.0,55,"52","21")
         } else {
-            s.line(id,t+14.91,"wei do lai n@ wei", "32123","77447",46)
-            s.line(id,t+27.1,"ha ho", "22","74",46,0.91)
+            s.say(id,t+15.87,ride,5.15,0.98,53,"527","213")
+            s.say(id,t+23.99,laugh,2.84,0.92,53)
+            s.say(id,t+27.98,laugh,2.84,1.03,57)
         }
     }
 }
 
+/// Short words ride separately on the grid. A run-on shares one breath.
 fn caller(mut s: Score, id: u64) {
-    s.line(id,1.03,"heh", "3","8",46)
-    s.line(id,6.6,"dre wan nu", "232","763",45)
-    s.line(id,15.71,"stek i daun bre lai", "21124","65843",46)
-    s.line(id,33.85,"brak @ dei", "216","468",45)
-    s.line(id,45.88,"ha", "2","7",44)
+    let seed = s.seed
+    let challenge = part("Say","s + ey").then(part("wha","w + aa")).ask()
+    s.say(id,0.67,hey(),3.45,1.08,46)
+    s.say(id,6.14,whaddaya(),4.76,0.93,44)
+    s.say(id,15.78,pickup(3),5.18,0.89,44)
+    s.say(id,21.05,landing(seed,2),7.14,1.0,45)
+    s.say(id,33.54,brackaday(),5.52,1.07,46)
+    s.say(id,43.98,huh(),2.83,0.93,44)
+    let front: [u64;10] = [0,7,3,1,5,8,4,2,9,6]
+    let back: [u64;10] = [0,3,5,4,8,7,1,9,2,6]
+    let spans: [f64;10] = [7.4,7.7,7.0,5.2,7.1,6.4,7.45,6.8,5.5,5.7]
     for pair in 2..41 {
         let t = pair.to_f64()*32.0
         let verse = (pair>=2 && pair<8) || (pair>=14 && pair<20) || (pair>=24 && pair<30)
-        let hot = pair>=30
-        let base: u64 = if hot { 47 } else if pair>=20 && pair<24 { 43 } else { 45 }
-        let mode = (pair*5 + pair/6)%8
+        let j = (pair*7+pair/6)%10
+        let rise: u64 = if pair>=30 { 2 } else { 0 }
+        let pitch = 44+rise+pair%2
+        let delay = if pair%2==0 { 0.04 } else { 0.84 }
         if pair==8 || pair==30 || pair==36 {
-            s.line(id,t+0.07,"brak @ dei", "215","447",base,1.1)
-            s.line(id,t+10.02,"hup", "2","9",base)
-        } else if pair==15 || pair==25 {
-            s.line(id,t+0.07,"dren @ kin da slat @ tru b@ rak @ nei", "11112111113","73156934261",base)
+            s.say(id,t+0.06,brackaday(),5.6,1.06,46)
+            s.say(id,t+8.15,challenge,5.77,0.95,45)
         } else if pair==20 || pair==22 {
-            s.line(id,t+0.18,"diz @", "31","65",base)
-            s.line(id,t+5.53,"diz @", "21","87",base)
-            s.line(id,t+10.03,"skrai", "4","8",base)
-        } else if pair==34 || pair==39 {
-            s.line(id,t+0.05,"za rak @ ti za rak @ ti za rak", "1211121113","3754586479",base,1.03)
-        } else if mode==0 {
-            s.line(id,t+0.22,"strai k@ d@n blez i tu wan", "2112313","8465732",base)
-        } else if mode==1 {
-            s.line(id,t+0.91,"hav @ bren dit so k@ dai", "1122223","3365472",base)
-        } else if mode==2 {
-            s.line(id,t+0.10,"wei l@ maun d@ ki za dren", "2131114","6573651",base)
-        } else if mode==3 {
-            s.line(id,t+0.5,"ju st@ lin z@ bon ra kei", "2111323","5376952",base)
-        } else if mode==4 {
-            s.line(id,t+0.02,"grit m@ rak @ win d@ rei", "3121114","7343547",base)
-        } else if mode==5 {
-            s.line(id,t+1.12,"hup bi lai k@ brin g@ stek", "1221123","2768351",base)
-        } else if mode==6 {
-            s.line(id,t+0.35,"dei no s@ krav i naun", "321114","653674",base)
+            s.say(id,t+0.04,whaddaya(),4.5,0.94,43)
+            s.say(id,t+5.12,whaddaya(),4.03,0.98,45)
+            s.say(id,t+10.25,brackaday(),5.13,1.09,46)
+        } else if pair%3==0 || pair==2 || pair==13 {
+            s.say(id,t+delay,run_on(seed,(pair*3+1)%10),13.91,0.98,pitch)
         } else {
-            s.line(id,t+0.12,"Sku d@ ven t@ laun dr@ dei", "2121214","6375941",base)
+            let cut = spans[front[j]]
+            let first = t+delay
+            s.say(id,first,pickup(front[j]),cut,0.94,pitch)
+            s.say(id,first+cut+0.04,landing(seed,back[(j+pair/8)%10]),7.37,1.04,pitch+1)
         }
         if verse {
-            if pair==3 || pair==17 || pair==29 {
-                s.line(id,t+14.97,"ho bei d@ lai t@ wil @ mi ki sai d@ tren", "121211111212","576343657942",base,0.94)
-            } else if pair%3==0 {
-                s.line(id,t+15.26,"fran d@ tai n@ wi d@ skim bo ven", "212111213","648539542",base,0.94)
-            } else if pair%3==1 {
-                s.line(id,t+16.54,"vi st@ lak o din dre mai", "1121215","2374631",base,1.01)
+            if pair%2==0 {
+                s.say(id,t+15.92,run_on(seed,(pair*7+5)%10),14.34,0.98,44)
             } else {
-                s.line(id,t+15.94,"dra S@ nein l@ drif i do", "3131213","8523763",base,0.91)
+                let a = (pair+2)%10
+                let width = spans[a]
+                s.say(id,t+16.19,pickup(a),width,0.94,43)
+                s.say(id,t+16.22+width,landing(seed,(3*pair+2)%10),7.58,1.04,45)
             }
         } else if pair%2==0 {
-            s.line(id,t+23.46,"eh", "2","9",base,1.07)
-        } else if hot {
-            s.line(id,t+24.45,"brak @ dei", "213","477",base,1.04)
+            s.say(id,t+21.76,if pair%4==0 { hey() } else { huh() },2.49,0.94,45)
+        } else if pair>=30 {
+            s.say(id,t+24.14,brackaday(),5.65,0.96,44)
         }
     }
-    s.line(id,1312.0,"brak @ dei", "215","368",45)
-    s.line(id,1323.92,"hei", "3","4",45,1.12)
-    s.line(id,1331.85,"tSk", "1","3",45,0.68)
+    s.say(id,1312.0,brackaday(),6.0,1.05,44)
+    s.say(id,1323.97,part("Sheww","sh + uw").shout(),3.4,0.98,43)
+    s.say(id,1331.94,huh(),3.86,0.86,42)
 }

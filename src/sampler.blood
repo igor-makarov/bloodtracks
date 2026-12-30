@@ -1,0 +1,306 @@
+namespace bloodtracks
+
+/// A pitch layer is a sorted table of transitions from one sound to the
+/// next. The pivot is the exact boundary marked in the singer's recording.
+fn read32(b: [u8], at: u64) -> u64 {
+    b[at].to_u64()+256*b[at+1].to_u64()+65536*b[at+2].to_u64()+16777216*b[at+3].to_u64()
+}
+
+fn phone_id(name: str) -> u64 {
+    assert name.len()==1 || name.len()==2
+    if name.len()==1 { name.byte(0).to_u64() }
+    else { name.byte(0).to_u64()+256*name.byte(1).to_u64() }
+}
+
+fn register(bank: [u8], note: u64) -> u64 {
+    let at: u64 = 0
+    let nearest: u64 = 0
+    let distance = 128.0
+    while at<bank.len() {
+        assert at+16<=bank.len() && read32(bank,at)==844518466
+        let n = read32(bank,at+4)
+        assert n>=16 && n<=bank.len()-at
+        let delta = (read32(bank,at+8).to_f64()-note.to_f64()).abs()
+        if delta<distance { nearest=at; distance=delta }
+        at += n
+    }
+    nearest
+}
+
+struct Diphone { pcm: Vec<f32>, pivot: u64 }
+
+fn diphone(bank: [u8], layer: u64, left: u64, right: u64) -> Diphone {
+    let key = left*65536+right
+    let lo: u64 = 0
+    let hi = read32(bank,layer+12)
+    while lo<hi {
+        let mid = (lo+hi)/2
+        if read32(bank,layer+16+20*mid)<key { lo=mid+1 }
+        else { hi=mid }
+    }
+    let entry = layer+16+20*lo
+    assert lo<read32(bank,layer+12) && read32(bank,entry)==key
+    let start = layer+read32(bank,entry+4)
+    let n = read32(bank,entry+8)
+    let pivot = read32(bank,entry+12)
+    assert pivot>0 && pivot<n && start+(n+1)/2<=bank.len()
+    Diphone { pcm: unpack(bank,start,n), pivot }
+}
+
+/// Mono IMA ADPCM at 24 kHz, with an independent predictor per transition.
+fn unpack(bank: [u8], start: u64, n: u64) -> Vec<f32> {
+    let steps: [i64;89] = [
+        7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,
+        88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,
+        544,598,658,724,796,876,963,1060,1166,1282,1411,1552,1707,1878,2066,2272,2499,
+        2749,3024,3327,3660,4026,4428,4871,5358,5894,6484,7132,7845,8630,9493,10442,
+        11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767
+    ]
+    let change: [i64;8] = [-1,-1,-1,-1,2,4,6,8]
+    let pcm = Vec.filled<f32>(n,0.0)
+    let value: i64 = 0
+    let index: i64 = 0
+    for i in 0..n {
+        let pair = bank[start+i/2].to_u64()
+        let code = if i%2==0 { pair%16 } else { pair/16 }
+        let step = steps[index.to_u64()]
+        let delta = step/8
+        if code%2==1 { delta += step/4 }
+        if code%4>=2 { delta += step/2 }
+        if code%8>=4 { delta += step }
+        value += if code>=8 { -delta } else { delta }
+        value = std.num.max(-32768i64,std.num.min(32767i64,value))
+        index = std.num.max(0i64,std.num.min(88i64,index+change[code%8]))
+        pcm[i] = value.to_f32()/32768.0
+    }
+    pcm
+}
+
+/// Find the highest correlation between the outgoing grain and incoming
+/// wave cycles near the target, so moving a vowel in time preserves pitch.
+fn seam(src: [f32], target: u64, tail: [f32]) -> u64 {
+    let lo = target-std.num.min(target,197u64)
+    let hi = std.num.min(target+197,src.len()-960)
+    let best = target
+    let high: f32 = -2.0
+    let i = lo
+    while i<=hi {
+        let dot: f32 = 0.0
+        let power: f32 = 0.00001
+        let j: u64 = 0
+        while j<480 {
+            let x = src[i+j]
+            dot += tail[j]*x
+            power += x*x
+            j += 6
+        }
+        let merit = dot/power.sqrt()
+        if merit>high { high = merit; best = i }
+        i += 2
+    }
+    best
+}
+
+fn elastic(src: [f32], total: u64) -> Vec<f32> {
+    let dst = Vec.filled<f32>(total+960,0.0)
+    let pos: u64 = 0
+    while pos<total {
+        let goal = std.num.min(src.len()-960,pos*(src.len()-480)/(std.num.max(total,481u64)-480))
+        let at = if pos==0 { 0 } else { seam(src,goal,dst.items.slice(pos,pos+480)) }
+        for j in 0..480 {
+            let t: f32 = if pos==0 { 1.0 } else { j.to_f32()/480.0 }
+            dst[pos+j] += t*(src[at+j]-dst[pos+j])
+            dst[pos+480+j] = src[at+480+j]
+        }
+        pos += 480
+    }
+    dst
+}
+
+/// Meet in the middle of a phone, never at a consonant attack. Slide the
+/// outgoing cut by up to one glottal period for the closest waveform match.
+fn stitch(a: [f32], b: [f32], count: u64) -> Vec<f32> {
+    let overlap = std.num.min(std.num.min(540u64,count/3),std.num.min(a.len(),b.len())/2)
+    let budget = a.len()+b.len()-overlap
+    let use = std.num.min(budget,count)
+    let na = (use-overlap)*(a.len()-overlap)/std.num.max(budget-overlap,1u64)+overlap
+    let nb = use+overlap-na
+    let slide = std.num.min(222u64,std.num.min(na-overlap,nb-overlap)/2)
+    let low = std.num.max(na-slide,use+overlap-std.num.min(b.len(),use+overlap))
+    let high = std.num.min(na+slide,a.len())
+    let split = na
+    let best: f32 = -3.0
+    let i = low
+    while i<=high {
+        let cross: f32 = 0.0
+        let energy: f32 = 0.00001
+        let j: u64 = 0
+        while j<overlap {
+            let x = a[i-overlap+j]
+            let y = b[b.len()+i-use-overlap+j]
+            cross += x*y
+            energy += x*x+y*y
+            j += 5
+        }
+        if cross/energy>best { best=cross/energy; split=i }
+        i += 4
+    }
+    let edge = split-overlap
+    let raw = Vec.filled<f32>(use+1,0.0)
+    for j in 0..edge { raw[j]=a[j] }
+    for j in edge..use {
+        let x = b[b.len()+j-use]
+        if j>=split { raw[j] = x }
+        else { raw[j] = a[j]+(x-a[j])*(j-edge).to_f32()/overlap.to_f32() }
+    }
+    raw[use]=raw[use-1]
+    if count<=use { return raw }
+    // Sustain a long vowel by repeating matched grains. Preserve its last
+    // 15 ms so that the following consonant always joins the original sound.
+    if use<960 {
+        let tiny = Vec.filled<f32>(count+1,0.0)
+        for j in 0..count+1 { tiny[j]=raw[j*use/count] }
+        return tiny
+    }
+    let expanded = elastic(raw,count)
+    for j in 0..360 {
+        let k = count-360+j
+        expanded[k] += (raw[use-360+j]-expanded[k])*j.to_f32()/359.0
+    }
+    expanded[count-1]=raw[use-1]
+    expanded[count]=raw[use]
+    expanded
+}
+
+@derive(Copy)
+struct Articulation {
+    id: u64, vowel: bool, stress: u64, weight: f64, rest: bool,
+    semitones: f64 = 0.0
+}
+
+fn articulation(p: str, stress: u64) -> Articulation {
+    let c = p.byte(0)
+    let vowel = c=='a' || c=='e' || c=='i' || c=='o' || c=='u'
+    let wide = p=="sh" || p=="ch" || p=="s" || p=="f" || p=="jh"
+    let weight = if vowel {
+        if stress==2 { 1.46 } else if stress==1 { 1.06 } else if p=="ax" { 0.52 } else { 0.79 }
+    } else if p=="dx" { 0.033 } else if p=="SP" { 0.059 }
+      else if wide { 0.068 } else if p=="r" || p=="l" || p=="w" { 0.043 } else { 0.050 }
+    Articulation { id: phone_id(p), vowel, stress, weight, rest: p=="SP" }
+}
+
+/// Primary stress, secondary stress, pitch digits and time weights live in
+/// the score. One pitch digit per vowel, with 5 at the cue's base pitch.
+fn articulate(text: str, shape: str, spans: str) -> Vec<Articulation> {
+    let seq: Vec<Articulation> = []
+    let stress: u64 = 0
+    let n: u64 = 0
+    for p in text.split(" ") {
+        if p=="+" { stress=2; continue }
+        if p=="~" { stress=1; continue }
+        if p=="?" || p=="!" || p.is_empty() { continue }
+        let a = articulation(p,stress)
+        if a.vowel {
+            if !shape.is_empty() {
+                let digit = shape.byte(n)
+                assert digit>='0' && digit<='9'
+                a.semitones = digit.to_f64()-53.0
+            } else {
+                a.semitones = if stress==2 { 1.65 } else if stress==1 { 0.45 } else { -1.37 }
+            }
+            if !spans.is_empty() {
+                let digit = spans.byte(n)
+                assert digit>='1' && digit<='9'
+                a.weight = digit.to_f64()-48.0
+            }
+            stress=0
+            n+=1
+        }
+        seq.push(a)
+    }
+    assert n>0 && (shape.is_empty() || n==shape.len()) && (spans.is_empty() || n==spans.len())
+    seq
+}
+
+fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd: bool) {
+    let delays: [u64;4] = [0,525,1340,1660]
+    let detune: [f64;4] = [0.0,0.24,-0.29,-0.14]
+    let shift = delays[who]
+    let size = length(dst,e,e.gate)
+    if size<=shift+1500 { return }
+    let n = size-shift
+    let key = if who==2 && e.midi>=12 { e.midi-12 } else { e.midi }
+    let layer = register(bank,key)
+    let rate = pitch(key)/pitch(read32(bank,layer+8))
+    let seq = articulate(reading.sounds,e.shape,e.spans)
+    let question = reading.sounds.byte(reading.sounds.len()-1)=='?'
+    let seconds = n.to_f64()/RATE
+    let consonants: f64 = 0.0
+    let mass: f64 = 0.0
+    for a in seq {
+        if a.vowel { mass+=a.weight } else { consonants+=a.weight }
+    }
+    let reserved = std.f64.min(seconds*0.56,consonants)
+    let stretch = reserved/std.f64.max(consonants,0.0001)
+    let per_vowel = (seconds-reserved)/mass
+    let sp = phone_id("SP")
+    let previous = diphone(bank,layer,sp,seq[0].id)
+    let clock: f64 = 0.0
+    let start: u64 = 0
+    let mic = Svf.new(2050.0,0.83)
+    let low = Svf.new(90.0,0.66)
+    let high = Svf.new(8500.0,0.71)
+    let weight = if crowd { 0.41 } else { 1.0 }
+    let level: f64 = 0.0
+    let rng = Noise { state: e.seed+1033*who }
+    for i in 0..seq.len() {
+        let a = seq[i]
+        let last = i+1==seq.len()
+        let next = if last { sp } else { seq[i+1].id }
+        let upcoming = diphone(bank,layer,a.id,next)
+        clock += a.weight*(if a.vowel { per_vowel } else { stretch })
+        let end = if last { n } else { std.num.min(n,(clock*RATE).to_u64()) }
+        if end>start && !a.rest {
+            let count = end-start
+            let u = (start+end).to_f64()*0.5/n.to_f64()
+            let inflect = if question { 4.2*ramp((u-0.62)*3.0) } else { 1.0-2.1*u }
+            let contour = if e.shape.is_empty() { inflect } else { 0.0 }
+            let tilt = a.semitones+detune[who]+contour+0.19*rng.next()
+            let factor = std.f64.clamp(rate*(0.057762265*tilt).exp(),0.64,1.54)
+            let m = std.num.max(2u64,(count.to_f64()*0.5*factor+0.5).to_u64())
+            let pcm = stitch(previous.pcm.items.slice(previous.pivot,previous.pcm.len()),
+                             upcoming.pcm.items.slice(0,upcoming.pivot),m)
+            let emphasis = if !a.vowel { 1.08 } else if a.stress==2 { 1.14 } else if a.stress==1 { 1.0 } else { 0.87 }
+            // A small scoop into the vowel and vibrato on held notes.
+            // The warp is zero at both ends, keeping the joins sample-aligned.
+            for j in 0..count {
+                let t = j.to_f64()/count.to_f64()
+                let vib = if a.vowel && count>11000 { 0.0014*sine(j.to_f64()*5.4/RATE+t*0.1) } else { 0.0 }
+                let scoop = if a.vowel { (if crowd { 0.085 } else { 0.176 })*(t-0.44)+vib*4.0 } else { 0.0 }
+                let pos = (t+t*(1.0-t)*scoop)*m.to_f64()
+                let k = pos.to_u64()
+                let x = between(pcm[k].to_f64(),pcm[k+1].to_f64(),pos-k.to_f64())
+                let dry = low.run(x).high
+                let bright = dry+0.42*mic.run(dry).band
+                let signal = high.run(limit(2.06*bright)).low
+                let at = start+j
+                let rise = if i==0 || seq[i-1].rest { ramp(j.to_f64()/180.0) } else { 1.0 }
+                let fall = if last || seq[i+1].rest { ramp((count-j).to_f64()/520.0) } else { 1.0 }
+                let edge = rise*fall
+                level+=0.004*(emphasis-level)
+                dst[e.start+shift+at] += (signal*level*edge*weight*e.gain).to_f32()
+            }
+        }
+        previous=move upcoming
+        start=end
+    }
+}
+
+fn speak(t: Track, mut dst: [f32], bank: [u8], words: [Reading]) {
+    let crowd = t.patch==.Gang
+    let voices: u64 = if crowd { 4 } else { 1 }
+    for cue in t.notes {
+        for who in 0..voices { actor(mut dst,cue,bank,words[cue.unit],who,crowd) }
+    }
+    if crowd { live_room(mut dst) }
+}

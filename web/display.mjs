@@ -12,7 +12,7 @@ const icons={
   Hat:'M12 2v19M2 10l8-3h4l8 3ZM2 13h20M8 22l4-4 4 4',
   Default:'M3 10v4m4-9v14m5-12v10m5-13v16m4-10v4'
 };
-Object.assign(icons,{Stomp:icons.Kick,Slack:icons.Snare,Jingle:icons.Hat,Clap:"M3 14l5 6q5 5 10-1l4-5M6 16l-3-6q-1-3 2-2l4 5-3-7q0-3 3-1l4 7-1-6q1-2 3 0l2 7 2-3q3-1 2 3l-2 5M3 4l-1-1m15 0 1-2"});
+Object.assign(icons,{Speech:icons.Lead,Gang:icons.Choir,Stomp:icons.Kick,Slack:icons.Snare,Jingle:icons.Hat,Clap:"M3 14l5 6q5 5 10-1l4-5M6 16l-3-6q-1-3 2-2l4 5-3-7q0-3 3-1l4 7-1-6q1-2 3 0l2 7 2-3q3-1 2 3l-2 5M3 4l-1-1m15 0 1-2"});
 function el(type,cls,text){
   const node=document.createElement(type);
   node.className=cls;
@@ -25,9 +25,7 @@ function fit(canvas){
   canvas.height=Math.round(canvas.clientHeight*dpr);
   return canvas.getContext('2d');
 }
-export async function display(bytes,score,monitor,openCode){
-  const {instance:{exports:x}}=await WebAssembly.instantiate(bytes);
-  x.__wasm_call_ctors();
+export function display(x,score,monitor,openCode){
   const width=360, lines=54, size=width*lines, bins=4096, maxWidth=8192;
   const ptr=x.blood_alloc(size*4,16), src=x.blood_alloc(bins*4,16), dst=x.blood_alloc(maxWidth*4,16);
   const hero=$('ribbon'),ctx=hero.getContext('2d');
@@ -132,6 +130,12 @@ export async function display(bytes,score,monitor,openCode){
   resize();
   return {
     ribbon,
+    dispose(){
+      observer.disconnect();
+      for(const {row,canvas} of rows){row.remove();canvas.remove()}
+      $('sections').replaceChildren();
+      $('ruler').replaceChildren();
+    },
     peaks(i,peaks){rows[i].peaks=peaks;draw(rows[i])},
     monitor(all,muted,solo){
       const mask=x.bt_monitor(all,muted,solo);

@@ -49,10 +49,10 @@ pub fn view_data(mut dst: [u8]) -> u32 {
 }
 
 @export("bt_track")
-pub fn track_data(id: u32, mut dst: [f32], mut preview: [f32]) -> u32 {
+pub fn track_data(id: u32, mut dst: [f32], mut preview: [f32], bank: [u8]) -> u32 {
     let s = compose()
     if id.to_u64() >= s.tracks.len() || dst.len()!=s.frames_on(id.to_u64()) { return 0u32 }
-    render_track(s, id.to_u64(), mut dst)
+    render_with_bank(s, id.to_u64(), mut dst, bank)
     timeline_peaks(s,id.to_u64(),dst,mut preview)
     1u32
 }

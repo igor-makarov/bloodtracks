@@ -100,6 +100,8 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
         Patch.Organ => keys(mut out,e,patch),
         Patch.Tine => keys(mut out,e,patch),
         Patch.Bell => keys(mut out,e,patch),
+        Patch.Speech => {},
+        Patch.Gang => {},
         Patch.Lead => {},
         Patch.Choir => {},
     }

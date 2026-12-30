@@ -3,8 +3,15 @@ namespace bloodtracks
 /// The native entry point uses the same functions as the browser worker.
 fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let name = if args.is_empty() { "inspect" } else { args[0].clone() }
+    if name == "dictionary" {
+        let score = compose()
+        for word in score.readings {
+            std.sys.Stdio.write_out("${word.cast}\t${word.label}\t${word.sounds}\n")?
+        }
+        return 0u8
+    }
     if name != "render" && name != "inspect" && name != "check" {
-        std.sys.Stdio.eprintln("Usage: bloodtracks inspect | check | render [mix.wav]")
+        std.sys.Stdio.eprintln("Usage: bloodtracks inspect | dictionary | check | render [mix.wav]")
         return 2u8
     }
     let s = compose()
@@ -15,11 +22,16 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
         std.sys.Stdio.write_out("${t.name}  ${voice}  ${t.notes.len()} events\n")?
     }
     if name == "inspect" { return 0u8 }
+    let bank: Vec<u8> = []
+    for file in ["assets/a2.btv","assets/e3.btv","assets/a3.btv"] {
+        let layer = std.sys.Fs.read(file)?
+        for byte in layer { bank.push(byte) }
+    }
     let rows = Vec.filled<f32>(s.storage(),0.0)
     let start: u64 = 0
     for id in 0..s.tracks.len() {
         let end = start+s.frames_on(id)
-        render_track(s,id,mut rows.items.slice_mut(start,end))
+        render_with_bank(s,id,mut rows.items.slice_mut(start,end),bank)
         let peak: f32 = 0.0
         for j in start..end {
             let x = rows[j]

@@ -5,7 +5,7 @@ namespace bloodtracks
 @derive(Copy, Eq, Show)
 pub enum Patch {
     Kick, Snare, Clap, Hat, Shaker, Tom, Bass, Sub, Clav, Brass, Organ,
-    Tine, Bell, Pluck, Lead, Choir, Stomp, Slack, Jingle
+    Tine, Bell, Pluck, Lead, Choir, Stomp, Slack, Jingle, Speech, Gang
 }
 
 pub struct Event {
@@ -16,6 +16,9 @@ pub struct Event {
     seed: u64
     syllable: str = ""
     linked: bool = false
+    unit: u64 = 0
+    shape: str = ""
+    spans: str = ""
 }
 
 pub struct Track {
@@ -31,7 +34,11 @@ pub struct Track {
 
 pub struct Section { bar: u64, name: str }
 
+/// Pronunciations belong to the score. A reading contains no sampled audio.
+pub struct Reading { cast: str, sounds: str, label: str }
+
 pub struct Score {
+    readings: Vec<Reading> = []
     title: str
     credit: str = ""
     bpm: u64
@@ -150,4 +157,29 @@ pub fn Score.line(mut s: Score, lane: u64, at: f64, words: str, spans: str,
         s.tracks[lane].notes[id].linked = j>0
         pos += span
     }
+}
+
+/// Schedule the utterance directly. Captions follow the current spelling.
+/// Key is the center of the spoken or sung pitch curve in MIDI notes.
+pub fn Score.say(mut s: Score, lane: u64, at: f64, word: Utterance, length: f64,
+                 level: f64 = 1.0, key: u64 = 48, shape: str = "", spans: str = "") {
+    let patch = s.tracks[lane].patch
+    assert patch==.Speech || patch==.Gang
+    assert word.sounds.len()>0 && word.label.len()>0
+    let cast = if patch==.Speech { "caller" } else { "crowd" }
+    let unit = s.readings.len()
+    for j in 0..s.readings.len() {
+        if s.readings[j].cast==cast && s.readings[j].sounds==word.sounds {
+            unit = j
+            break
+        }
+    }
+    if unit==s.readings.len() {
+        s.readings.push(Reading { cast: cast.clone(), sounds: word.sounds.clone(), label: word.label.clone() })
+    }
+    s.put(lane,at,key,length,level,word.label)
+    let id = s.tracks[lane].notes.len()-1
+    s.tracks[lane].notes[id].unit = unit
+    s.tracks[lane].notes[id].shape = shape.clone()
+    s.tracks[lane].notes[id].spans = spans.clone()
 }

@@ -2,23 +2,28 @@ namespace bloodtracks
 
 /// A stem is a single mono take, possibly shorter than the piece.
 pub fn render_track(s: Score, lane: u64, mut dst: [f32]) {
+    render_with_bank(s,lane,mut dst,b"")
+}
+
+pub fn render_with_bank(s: Score, lane: u64, mut dst: [f32], bank: [u8]) {
     assert dst.len() == s.frames_on(lane)
     let t = s.tracks[lane]
     if t.period>0 {
         // Wrap releases and room reflections onto the next pass of the tape.
         let tmp = Vec.filled<f32>(t.period+96000,0.0)
-        render_take(t,mut tmp)
+        render_take(t,mut tmp,bank,s.readings)
         for i in 0..dst.len() { dst[i] = tmp[i] }
         for i in t.period..tmp.len() { dst[i%t.period] += tmp[i] }
     } else {
         for i in 0..dst.len() { dst[i] = 0.0 }
-        render_take(t,mut dst)
+        render_take(t,mut dst,bank,s.readings)
         let tail = std.num.min(1440u64,dst.len())
         for i in 0..tail { dst[dst.len()-1-i] *= i.to_f32()/tail.to_f32() }
     }
 }
 
-fn render_take(t: Track, mut dst: [f32]) {
+fn render_take(t: Track, mut dst: [f32], bank: [u8], words: [Reading]) {
+    if t.patch==.Speech || t.patch==.Gang { speak(t,mut dst,bank,words); return }
     if t.patch==.Lead || t.patch==.Choir { perform(t,mut dst); return }
     for event in t.notes { play_note(mut dst,event,t.patch) }
     if t.patch==.Slack || t.patch==.Stomp || t.patch==.Clap { live_room(mut dst) }

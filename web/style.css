@@ -91,7 +91,7 @@ dialog h2{margin-top:6px;font-size:20px}
 #close{float:right;font-size:22px}
 dl{display:grid;grid-template-columns:1fr auto;line-height:2}
 dd{margin:0;text-align:right;color:var(--hot)}
-dialog p{color:#aaa;line-height:1.6}
+dialog p{color:#aaa;line-height:1.6}dialog a{color:#eee;text-decoration:underline}
 @media(max-width:970px){
  :root{--side:186px}
  .wrap{width:94%}
@@ -170,3 +170,6 @@ dialog p{color:#aaa;line-height:1.6}
 @media(max-width:740px){#caption{font-size:12px;max-width:49%;bottom:4px;gap:.48ch}}
 @media(max-width:380px){#caption{font-size:10px}}
 #sections .initial{padding:0;justify-content:center}
+#caption{font-weight:700;color:#f1efec;text-align:center}
+#caption span{color:#b3abaf;font-weight:400}
+@media(max-width:740px){#caption{white-space:normal;line-height:1.15;overflow-wrap:anywhere;max-width:48%;width:max-content;font-size:11px}#ribbon{height:76%;top:1%}}
