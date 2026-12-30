@@ -322,3 +322,29 @@ test "the crowd jumps the count but leaves the caller's last word clear" {
     }
     assert hits==1
 }
+
+test "a harder tenor attack changes the sound even after gain matching" {
+    let a = Vec.filled<f32>(32000,0.0)
+    let b = Vec.filled<f32>(32000,0.0)
+    let c = Vec.filled<f32>(32000,0.0)
+    for k in [43u64,57,69,76] {
+        let e = Event { midi: k, start: 0, gate: 0.42, gain: 0.76, seed: 428 }
+        tenor_note(mut a,e)
+        e.gain=1.14
+        tenor_note(mut b,e)
+        tenor_note(mut c,e)
+        let difference: f32 = 0.0
+        let energy: f32 = 0.0
+        for i in 0..a.len() {
+            assert a[i].is_finite() && b[i].is_finite()
+            assert b[i]==c[i]
+            difference+=(b[i]-a[i]*1.5).abs()
+            energy+=b[i].abs()
+            if i>26000 { assert a[i]==0.0 && b[i]==0.0 }
+            a[i]=0.0
+            b[i]=0.0
+            c[i]=0.0
+        }
+        assert energy>500.0 && difference>0.08*energy
+    }
+}

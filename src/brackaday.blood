@@ -4,7 +4,7 @@ namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Brackaday!", credit: "Coupe de Voom · Take 08",
+        title: "Brackaday!", credit: "Coupe de Voom · Take 09",
         bpm: 125, bars: 72, seed: 6027, master: 1.05, warmth: 0.82
     }
     let lead = s.track("Caller", .Speech,     0.587, 0.00, 0.26)
@@ -19,6 +19,7 @@ pub fn compose() -> Score {
     let metal = s.track("Tambourine", .Jingle,0.135, 0.31, 0.15)
     let car = s.track("Starter", .Motor,     0.39,  0.13, 0.08)
     let cab = s.track("Car horn", .CarHorn, 0.174,-0.46, 0.54)
+    let sax = s.track("Tenor sax", .Tenor,  0.51,  0.32, 0.28)
 
     s.section(0, "Key")
     s.section(4, "Chrome")
@@ -39,6 +40,7 @@ pub fn compose() -> Score {
     conversation(mut s,lead,mob)
     ignition(mut s,car)
     street_answer(mut s,cab)
+    chase(mut s,sax)
 
     // For one bar only, the car and the sales pitch are the rhythm section.
     for lane in [horns,bass,piano,drum,metal,feet,hands] { s.level(lane,0,1,0.0) }
@@ -69,18 +71,26 @@ pub fn compose() -> Score {
     s.level(piano,60,68,1.13)
     s.level(piano,63,64,0.0)
     s.level(horns,63,64,0.0)
+    s.level(horns,67,68,0.0)
     s.level(guitar,63,64,0.0)
     // Let the next downbeat hang in the air before the last big response.
     for lane in [piano,bass,horns,feet,hands,drum,guitar,metal] { s.level(lane,59,60,0.0) }
     s.level(lead,60,68,1.08)
-    // Each side of the stage gets two bars. Let the piano run under the last reply.
+    // Exchange two bars at a time. The piano keeps playing under the last reply.
+    s.level(horns,48,50,0.0)
     s.level(horns,32,34,0.0)
     s.level(piano,32,34,1.14)
-    s.level(horns,34,36,1.17)
-    s.level(piano,34,36,0.33)
+    s.level(horns,34,36,0.1)
+    s.level(piano,34,36,0.51)
     s.level(horns,36,38,0.0)
     s.level(piano,36,38,1.21)
-    s.level(horns,38,40,1.25)
+    s.level(piano,38,40,0.61)
+    // Leave just the drum, motor and sax for the two dry honks.
+    for lane in [guitar,piano,horns,feet,hands,metal,bass] { s.level(lane,35,36,0.0) }
+    s.level(drum,35,36,0.78)
+    s.level(guitar,38,40,0.52)
+    s.level(hands,34,40,0.50)
+    s.level(horns,38,40,0.34)
     // One long intake of breath, then feet and hands rebuild the groove.
     for lane in [piano,bass,horns,drum,metal] { s.level(lane,40,44,0.0) }
     s.level(feet,40,42,0.0)
@@ -598,4 +608,54 @@ fn street_answer(mut s: Score, id: u64) {
     s.level(id,0,71,0.0)
     s.put(id,7.76,67,0.84,0.79)
     s.put(id,9.99,67,1.68,0.97)
+}
+
+/// In the first exchange the sax tries to start the car. In the second
+/// it accelerates, then slides back down through the last two gears.
+fn chase(mut s: Score, sax: u64) {
+    s.tape(sax,8)
+    s.level(sax,0,34,0.0)
+    s.level(sax,40,72,0.0)
+    // The honks only answer the crowd in the second refrain.
+    s.level(sax,48,50,0.93)
+    for bar in 0..2 {
+        let t = bar.to_f64()*16.0
+        s.put(sax,t+11.92,50,0.85,0.88)
+        s.put(sax,t+13.17,if bar==0 { 50 } else { 53 },1.02,1.01)
+    }
+    // The player gets a last word in the gap before the sales pitch.
+    s.level(sax,67,68,0.79)
+    let entrance = 2.0*16.0
+    let finish = 6.0*16.0
+    for turn in 0..2 {
+        let at = if turn==0 { entrance } else { finish }
+        let call = if turn==0 { 57u64 } else { 62u64 }
+        s.put(sax,at+0.01,call-3,0.29,0.67)
+        s.put(sax,at+0.29,call,1.45,1.07)
+        s.put(sax,at+2.61,call,0.99,0.90)
+        s.put(sax,at+4.09,call,2.04,1.12)
+        if turn==0 {
+            s.put(sax,at+8.01,60,0.86,0.84)
+            s.put(sax,at+8.99,61,0.76,0.73)
+            s.put(sax,at+10.01,62,2.85,1.05)
+            s.put(sax,at+13.76,57,1.53,0.87)
+            s.put(sax,at+16.01,55,1.62,0.86)
+            s.put(sax,at+18.09,53,0.76,0.81)
+            s.put(sax,at+19.86,50,2.81,1.12)
+            s.put(sax,at+26.04,50,0.82,0.84)
+            s.put(sax,at+28.06,50,0.92,1.07)
+        } else {
+            s.put(sax,at+6.30,62,0.94,0.95)
+            s.put(sax,at+7.94,65,1.61,0.96)
+            s.put(sax,at+9.70,66,0.61,0.67)
+            s.put(sax,at+10.34,67,1.39,1.04)
+            s.put(sax,at+12.02,67,1.33,1.12)
+            s.put(sax,at+14.01,67,1.42,1.18)
+            s.put(sax,at+16.01,69,4.53,1.19)
+            s.put(sax,at+20.04,67,0.89,0.89)
+            s.put(sax,at+21.10,65,0.80,0.78)
+            s.put(sax,at+22.08,62,1.69,0.92)
+            s.put(sax,at+24.01,50,1.55,0.94)
+        }
+    }
 }

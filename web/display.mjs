@@ -1,7 +1,8 @@
 // The small second instance owns canvas geometry independent of the render worker.
 const $=id=>document.getElementById(id);
-const colors=['#ff354f','#ff797b','#ffaf68','#ffda95','#b79af9','#8ba9fa','#67c6d3','#96d3b1','#a5c278','#e4abdc','#e49f79','#80d8b8'];
+const colors=['#ff354f','#ff797b','#ffaf68','#ffda95','#b79af9','#8ba9fa','#67c6d3','#96d3b1','#a5c278','#e4abdc','#e49f79','#80d8b8','#ffc25c'];
 const icons={
+  Tenor:'M4 4h4c2 0 3 1 3 3v9a2 2 0 0 0 4 0v-3l-2-3 8-2-1 4v4a7 7 0 0 1-14 0V7H3Zm4 5h1m-1 3h1m-1 3h1m6-2 5-1',
   CarHorn:'M2 10h6l6-5v14l-6-5H2ZM17 9q3 3 0 6m3-9q5 6 0 12',
   Motor:'M3 9h3l3-3h7v3h3v3h2V9h1v10h-3v-3h-2l-3 3H8l-3-4H3Zm0 3H1m0-3v6M10 3h6m-3 0v3',
   Lead:'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8',

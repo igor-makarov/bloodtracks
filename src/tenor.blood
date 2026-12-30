@@ -1,0 +1,107 @@
+namespace bloodtracks
+
+/// A tenor's lower notes can carry more energy in the second and
+/// third partials than in the fundamental. Shape each harmonic by
+/// where it sits in the instrument's resonant bands.
+fn resonance(hz: f64, centre: f64, width: f64) -> f64 {
+    let delta = (hz-centre)/width
+    1.0/(1.0+delta*delta)
+}
+
+/// Build two parts of the waveform once per note. Increasing breath
+/// pressure opens the bright end of the sound without changing pitch.
+/// The bell resonances stay fixed when the player bends a note.
+fn tone_table(mut wood: [f64], mut bark: [f64], hz: f64, salt: u64) {
+    let rand = Noise { state: salt }
+    let energy: f64 = 0.0
+    let lower = ramp((197.0-hz)/52.0)
+    let upper = ramp((hz-320.0)/126.0)
+    let note = 0.96+rand.next()*0.057
+    for harmonic in 1..37 {
+        let k = harmonic.to_f64()
+        let f = hz*k
+        if f>9600.0 { break }
+        let core = resonance(f,423.0*note,166.0)
+        let formant = resonance(f,1370.0*note,314.0)
+        let buzz = resonance(f,2380.0*note,541.0)
+        let cut = 1.0/(1.0+f*f/35455000.0)
+        let shape = if harmonic==1 { 0.27+0.59*ramp((hz-137.0)/120.0) }
+            else if harmonic==2 { 1.03*(1.08-0.50*upper) }
+            else if harmonic==3 { 1.25*(0.12+0.61*lower+0.51*ramp((hz-430.0)/150.0)) }
+            else { (0.80+rand.next()*0.47)*(0.45+core*0.7+formant*0.496+buzz*0.898)/(k*0.66).sqrt() }
+        let a = shape*cut*ramp((9600.0-f)/1400.0)
+        let soft = a/(1.0+f*f/1500000.0)
+        let phase = 0.17*rand.next()+0.085*resonance(f,1690.0,350.0)
+        energy+=a*a
+        for i in 0..256 {
+            let x = sine(i.to_f64()*k/256.0+phase)
+            wood[i]+=x*soft
+            bark[i]+=x*(a-soft)
+        }
+    }
+    let scale = 0.80/std.f64.max(energy.sqrt(),0.1)
+    for i in 0..256 { wood[i]*=scale; bark[i]*=scale }
+    wood[256]=wood[0]
+    bark[256]=bark[0]
+}
+
+/// The same breath controls the pitch scoop and the reed attack.
+/// A hard honk adds a second, slower throat vibration to the airflow.
+fn tenor_note(mut out: [f32], e: Event) {
+    let hz = std.f64.clamp(pitch(e.midi),44.0,3951.0)
+    let n = length(out,e,e.gate+0.098)
+    let rng = Noise { state: e.seed }
+    let wood: [f64;257] = [0.0;257]
+    let bark: [f64;257] = [0.0;257]
+    tone_table(mut wood,mut bark,hz,331+e.midi*389)
+    let bite = ramp((e.gain-0.74)*2.55)
+    let rough = 1.06*ramp((e.gain-0.89)*3.60)
+    let slide = if e.gate>0.34 { 1.0 } else if e.gate<0.14 { 0.1 } else { 0.39 }
+    let push = 0.022-0.008*bite+0.004*rng.next()
+    let lip = 1.0+0.005*rng.next()
+    let flutter = 5.52+0.59*rng.next()
+    let throat = 96.0+21.0*rng.next()
+    let fall_time = if e.gate<0.18 { 0.031 } else { 0.084 }
+    let air = Svf.new(2850.0+312.0*rng.next(),0.66)
+    let pop = Svf.new(1170.0+180.0*rng.next(),2.1)
+    let bell = Svf.new(3320.0,0.75)
+    let reed = Osc {}
+    let voice = Osc {}
+    let dirt: f64 = 0.0
+    let burst: f64 = 1.0
+    let tap = decay(0.011)
+    let pressure: f64 = 0.0
+    let wind: f64 = 0.0
+    let dc: f64 = 0.0
+    for i in 0..n {
+        let t = i.to_f64()/RATE
+        let time = t/e.gate
+        let attack = ramp(t/push)
+        let hold = ramp(1.0-(t-e.gate)/fall_time)
+        let airspeed = attack*attack*(3.0-2.0*attack)*hold*hold
+        let breath = rng.next()
+        wind+=0.003*(breath-wind)
+        dirt+=0.046*(breath-dirt)
+        let drop = ramp((t-e.gate+fall_time*0.56)/(fall_time*1.32))
+        let vib = sine(t*flutter)*(0.0024+0.014*ramp((t-0.10)*5.0))*1.12
+        let scoop = 1.28*(0.022+0.081*bite)*ramp(1.0-t/(0.032+0.028*slide))
+        let pitch_bend = 1.0-scoop+vib-(0.085+0.048*bite)*slide*drop*drop+wind*0.058
+        let growl = sine(voice.step(throat*(1.0+wind)))
+        let buzz = growl*rough*(0.43+0.57*ramp(t*11.0))
+        let phase = reed.step(hz*lip*pitch_bend*(1.0+0.047*buzz))
+        let x = phase*256.0
+        let j = x.to_u64()
+        let mellow = between(wood[j],wood[j+1],x-j.to_f64())
+        let rasp = between(bark[j],bark[j+1],x-j.to_f64())
+        let flow = 0.64+0.32*bite+0.25*buzz+0.748*dirt-0.20*ramp(time)
+        let jet = 0.089*air.run(breath).band*(0.81+0.80*bite+2.0*burst)
+        let key = pop.run(breath).band*burst*0.72
+        pressure+=0.003*(airspeed-pressure)
+        let mouth = (mellow+rasp*flow*pressure)*(1.0+0.19*buzz+0.272*dirt)
+        let wave = limit((mouth+jet+0.21*key)*airspeed*0.6)
+        let radiated = wave+0.31*bell.run(wave).band
+        dc+=0.002*(radiated-dc)
+        add(mut out,e,i,n,1.17*(radiated-dc)+0.19*key)
+        burst*=tap
+    }
+}
