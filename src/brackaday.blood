@@ -4,7 +4,7 @@ namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Brackaday!", credit: "Coupe de Voom · Take 11",
+        title: "Brackaday!", credit: "Coupe de Voom · Take 12",
         bpm: 125, bars: 72, seed: 6027, master: 1.05, warmth: 0.82
     }
     let lead = s.track("Caller", .Speech,     0.624, 0.00, 0.26)
@@ -362,7 +362,7 @@ fn count_off(mut s: Score, lead: u64, mob: u64) {
     s.chant(lead,t+10.0,part("a-two-a","ax t + uw ax").shout(),53,"252","231")
     s.chant(mob,t+18.0,number(2),53,"5","3")
     s.chant(mob,t+23.0,number(3),53,"7","3",1.07)
-    s.chant(lead,t+24.0,odometer(3),53,"0252729522","2221213123")
+    s.chant(lead,t+24.0,odometer(3),53,"0252729522","2221213123",1.0,.Belt)
 }
 
 fn under_the_hood(mut s: Score, lead: u64, mob: u64) {
@@ -383,11 +383,11 @@ fn speed_test(mut s: Score, lead: u64) {
     s.chant(lead,t-3.0,wella().then(part("limmy-lemme","l + ih m iy l ~ eh m iy")),53,"022252","213121")
     s.chant(lead,t+9.0,giddy,53,"025227","122123")
     s.chant(lead,t+21.0,sheeza().then(part("mile-a-minnit","m + ay l ax m ~ ih n ih t")),53,"025275","213131")
-    s.chant(lead,t+34.0,standstill(3),53,"75202","22122")
+    s.chant(lead,t+34.0,standstill(3),53,"75202","22122",1.0,.Belt)
 }
 
 fn boast(mut s: Score, lead: u64, mob: u64, t: f64, high: bool = false) {
-    s.chant(lead,t,rev(),53,if high { "59" } else { "27" },"16",1.09)
+    s.chant(lead,t,rev(),53,if high { "59" } else { "27" },"16",1.09,.Belt)
     s.chant(mob,t+8.0,sputter(),53,"22","32",0.99)
 }
 
@@ -401,13 +401,13 @@ fn refrain(mut s: Score, lead: u64, mob: u64, bar: u64, round: u64) {
     let t = bar.to_f64()*16.0
     boast(mut s,lead,mob,t-1.0)
     boast(mut s,lead,mob,t+15.0,true)
-    s.chant(lead,t+32.0,crank(2),53,"2252752","2121215",1.02)
+    s.chant(lead,t+32.0,crank(2),53,"2252752","2121215",1.02,.Belt)
     if round==0 {
         s.chant(mob,t+48.0,clunk(),53,"52","13")
-        s.chant(lead,t+55.0,baby(),50,"53","42")
+        s.chant(lead,t+55.0,baby(),50,"53","42",1.0,.Soft)
     } else if round==1 {
         s.chant(mob,t+46.0,automatic(2).shout(),53,"5272","3132")
-        s.chant(lead,t+58.0,part("Naw","n + ^ ao").shout(),50,"8","4")
+        s.chant(lead,t+58.0,part("Naw","n + ^ ao").shout(),50,"8","4",1.0,.Belt)
     } else {
         s.chant(mob,t+45.0,crank(1),53,"52752","21213")
         s.chant(mob,t+56.0,push(),53,"9","3")
@@ -416,11 +416,11 @@ fn refrain(mut s: Score, lead: u64, mob: u64, bar: u64, round: u64) {
     slogan(mut s,lead,t+64.0)
     slogan(mut s,mob,t+72.0,true)
     if round==2 {
-        s.chant(lead,t+79.0,rev(),50,"58","16")
+        s.chant(lead,t+79.0,rev(),50,"58","16",1.0,.Belt)
         s.chant(mob,t+84.0,sputter(),53,"22","22")
-        s.chant(lead,t+87.0,rev(),50,"35","14")
+        s.chant(lead,t+87.0,rev(),50,"35","14",1.0,.Belt)
         s.chant(mob,t+90.0,sputter(),53,"55","22")
-        s.chant(lead,t+96.0,crank(1),50,"53535","21215")
+        s.chant(lead,t+96.0,crank(1),50,"53535","21215",1.0,.Belt)
         s.chant(mob,t+96.0,crank(1),53,"75752","21215")
         s.chant(mob,t+109.0,clunk(),53,"52","13")
     } else {
@@ -433,9 +433,9 @@ fn refrain(mut s: Score, lead: u64, mob: u64, bar: u64, round: u64) {
 
 fn conversation(mut s: Score, lead: u64, mob: u64) {
     // The salesman opens his mouth. His car gets the first laugh.
-    s.chant(lead,1.0,rev(),53,"25","16",1.04)
+    s.chant(lead,1.0,rev(),53,"25","16",1.04,.Belt)
     s.chant(mob,10.0,sputter(),53,"22","32")
-    s.chant(lead,16.0,coupe(),53,"579","315",1.10)
+    s.chant(lead,16.0,coupe(),53,"579","315",1.10,.Belt)
     s.chant(mob,28.0,coupe(true),53,"257","314")
     slogan(mut s,lead,38.0)
     s.chant(mob,48.0,clunk(),53,"52","13")
@@ -444,7 +444,7 @@ fn conversation(mut s: Score, lead: u64, mob: u64) {
     s.chant(lead,111.0,coupe(),53,"752","213")
     s.chant(mob,118.0,coupe(true),53,"257","213")
     transmission(mut s,lead)
-    s.chant(lead,174.0,automatic(0).shout(),50,"5385","2121")
+    s.chant(lead,174.0,part("Dipsy-datic","d + ih p s iy d + ae dx ih k").shout(),50,"5385","2121")
     s.chant(mob,181.0,automatic(2).shout(),53,"5272","2122")
     count_off(mut s,lead,mob)
     s.chant(lead,238.0,part("Ticka","t + ih k ax").fuse(part("ticka","t ~ ih k ax"),true)
@@ -461,38 +461,42 @@ fn conversation(mut s: Score, lead: u64, mob: u64) {
     s.chant(lead,500.0,part("Aw","+ ao").then(baby(),true).shout(),50,"853","332")
 
     // Eight bars of imaginary racing, then the engine dies.
-    s.chant(lead,557.0,hey(),50,"8","2")
+    s.chant(lead,557.0,hey(),50,"8","2",1.0,.Belt)
     s.chant(mob,606.0,hey(),53,"9","2")
-    s.chant(lead,632.0,rev(),50,"58","16")
+    s.chant(lead,632.0,rev(),50,"58","16",1.0,.Belt)
     s.chant(mob,644.0,putt(),53,"2","2",0.83)
     s.chant(mob,650.0,putt(),53,"2","2",0.72)
-    s.chant(lead,656.0,doubtful(),50,"5","5",0.85)
+    s.chant(lead,656.0,doubtful(),50,"5","5",0.85,.Soft)
     s.chant(mob,664.0,putt(),53,"2","2",0.70)
-    s.chant(lead,672.0,doubtful(true),50,"8","5")
+    s.chant(lead,672.0,doubtful(true),50,"8","5",1.0,.Soft)
     s.chant(mob,681.0,part("No","n + ow").shout(),53,"2","4")
-    s.chant(lead,688.0,part("Oh","+ ow"),45,"5","4",0.83)
+    s.chant(lead,688.0,part("Oh","+ ow"),45,"5","4",0.83,.Soft)
     s.chant(mob,696.0,push(),53,"2","4")
     for turn in 0..2 {
         let t = 704.0+32.0*turn.to_f64()
         s.chant(lead,t,crank(turn+1),50,if turn==0 { "53535" } else { "5353855" },
-            if turn==0 { "31314" } else { "2121214" })
+            if turn==0 { "31314" } else { "2121214" },1.0,if turn==0 { .Plain } else { .Belt })
         s.chant(mob,t+16.0,push(),53,"5","4",1.04)
         s.chant(mob,t+24.0,push(),53,"7","4",1.09)
     }
     refrain(mut s,lead,mob,48,1)
     // Try it in every gear. Leave the fourth bar to the motor.
+    let pitches = ["7375","959575","85858552"]
+    let rhythm = ["3232","212132","21111131"]
     for gear in 0..3 {
         let t = 896.0+16.0*gear.to_f64()
-        s.chant(lead,t,automatic(gear).shout(),50,if gear==0 { "5353" } else { "8585" },"3131")
-        s.chant(mob,t+9.0,push(),53,if gear==0 { "2" } else { "9" },"3")
+        s.chant(lead,t,automatic(gear,gear).shout(),50,pitches[gear],rhythm[gear],1.0,
+            if gear==2 { .Belt } else { .Plain })
+        s.chant(mob,t+12.0,push(),53,if gear==0 { "2" } else if gear==1 { "5" } else { "9" },
+            "3",0.87+0.11*gear.to_f64(),if gear==2 { .Belt } else { .Plain })
     }
     refrain(mut s,lead,mob,60,2)
 
     // A last grandiose claim, a very small noise and a practical suggestion.
-    s.chant(lead,1088.0,coupe(),50,"538","319",0.93)
+    s.chant(lead,1088.0,coupe(),50,"538","319",0.93,.Soft)
     s.chant(mob,1107.0,putt(),53,"2","2",0.63)
-    s.chant(lead,1116.0,doubtful(),50,"5","4",0.84)
-    s.chant(lead,1130.0,taxi(),53,"95","32",1.12)
+    s.chant(lead,1116.0,doubtful(),50,"5","4",0.84,.Soft)
+    s.chant(lead,1130.0,taxi(),53,"95","32",1.12,.Belt)
 }
 
 /// Two adjacent strings. Hold the top note still while the lower

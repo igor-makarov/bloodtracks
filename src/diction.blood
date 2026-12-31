@@ -50,12 +50,19 @@ fn crank(turns: u64) -> Utterance {
     word.fuse(part("day","d + ey")).shout()
 }
 
-// Three gears of an imaginary automatic transmission. Suffixes are spoken
-// the same way each time, so the audience can beat the salesman to the rhyme.
-fn automatic(gear: u64) -> Utterance {
-    let ends = [part("matic","m + ae dx ih k"),part("datic","d + ae dx ih k"),part("static","s t + ae dx ih k")]
-    let starts = [part("Slick-o","s l + ih k ax"),part("Dipsy","d + ih p s iy"),part("Stuck-o","s t + ah k ax")]
-    starts[gear].fuse(ends[gear],true)
+// Each failed gear gives the starter another turn. In the last bar
+// even the salesman is stuck on the word “stuck”.
+fn automatic(gear: u64, repeats: u64 = 0) -> Utterance {
+    assert gear<=2 && repeats<=2
+    let starts = ["Slick","Slip","Stuck"]
+    let sounds = ["s l + ih k","s l + ih p","s t + ah k"]
+    let echoes = ["slick","slip","stuck"]
+    let word = part(starts[gear],sounds[gear])
+    for j in 0..repeats {
+        word = word.fuse(part("a","ax"),true).fuse(part(echoes[gear],sounds[gear]),true)
+    }
+    let end = if gear==2 { part("static","s t + ae dx ih k") } else { part("matic","m + ae dx ih k") }
+    word.fuse(part("o","ax"),true).fuse(end,true)
 }
 fn coupe(what: bool = false) -> Utterance {
     let body = part("Coupe","k ~ uw p").then(part("de","d ax"))

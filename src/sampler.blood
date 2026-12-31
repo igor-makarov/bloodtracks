@@ -389,6 +389,9 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
     let hiss = Noise { state: e.seed+571*who }
     let low = Svf.new(if crowd { 132.0 } else { 150.0 },0.73)
     let high = Svf.new(8500.0,0.71)
+    let throat = Svf.new(1940.0,0.75)
+    let wind = Svf.new(4760.0,0.87)
+    let grit = Noise { state: e.seed+991 }
     let weight = if crowd { 0.41 } else { 1.0 }
     let level: f64 = 0.0
     let rng = Noise { state: e.seed+1033*who }
@@ -435,6 +438,9 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
             let pcm = stitch(previous.pcm.items.slice(previous.pivot,previous.pcm.len()),
                              upcoming.pcm.items.slice(0,upcoming.pivot),m)
             if a.vowel && !crowd { pcm=shape_vowel(pcm.items.slice(0,m+1),source,factor) }
+            let g = gesture(e.delivery,samples,strong,question,i+2>=seq.len(),e.seed+i*257,target)
+            let marked = a.vowel && g.force>0.0
+            let drive = if marked && !g.soft { 1.78+g.force*0.33 } else { 1.78 }
             let emphasis = if !a.vowel {
                 if !crowd && stop_sound(a.id) { 1.40 } else { 1.21 }
             } else if a.stress==2 { 1.24 } else if a.stress==1 { 1.0 } else if crowd { 0.77 } else { 0.86 }
@@ -443,6 +449,7 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
             for j in 0..count {
                 let t = j.to_f64()/samples
                 let read = if a.vowel { inflection(t,samples,lift,release,tilt) } else { t }
+                if marked { read+=gesture_bend(g,t,samples) }
                 let pulse: f64 = 1.0
                 if flick {
                     let elapsed = t-offset
@@ -458,9 +465,27 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
                 // Reinforce a clipped initial /k/ with a short aspirated release.
                 let breath = if hard && t>=0.36 { 0.06*air.run(hiss.next()).band*ramp((1.0-t)*1.75) }
                     else if buzz { 0.064*air.run(hiss.next()).band } else { 0.0 }
+                if marked {
+                    let seconds = t*samples/RATE
+                    let window = g.force*ramp(seconds/0.023)*ramp((1.0-t)*samples/(RATE*0.041))
+                    let upper = throat.run(x).band
+                    let noise = wind.run(grit.next()).band
+                    if g.soft {
+                        x+=window*(0.06*noise*(0.34+1.7*x.abs())-0.17*upper)
+                        pulse*=1.0-0.45*window*(0.19+0.88*t)
+                    } else {
+                        // Modulate the upper partials near half the sung frequency.
+                        // Keep the fundamental steady underneath the rasp.
+                        let flap = sine(read*samples*g.rough/RATE+g.phase+0.09*sine(seconds*17.07))
+                        let edge = upper*0.84+noise*0.013*(0.35+upper.abs())
+                        let rasp = 0.41*flap*(upper+0.43*x)
+                        x+=window*(edge+rasp)
+                        pulse*=1.0+window*(0.32*ramp(1.0-seconds*8.6)-0.28*t)
+                    }
+                }
                 let dry = low.run(x+breath).high
                 let bright = dry+(if crowd { 0.84 } else { 0.58 })*mic.run(dry).band
-                let signal = high.run(limit(1.78*bright)).low
+                let signal = high.run(limit(drive*bright)).low
                 let at = start+j
                 let rise = if i==0 || seq[i-1].rest { ramp(j.to_f64()/180.0) } else { 1.0 }
                 let fall = if last || seq[i+1].rest { ramp((count-j).to_f64()/520.0) } else { 1.0 }

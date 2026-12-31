@@ -4,9 +4,9 @@
 
 Bloodtracks is a code-first music workstation written in [Blood](https://blood-lang.org/). Write a song in `compose()`, then build a native renderer or a browser player from that same function. All persistent musical decisions live in Blood source.
 
-**Brackaday! · Take 11** is an original hot-rod parody in 72 bars at 125 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All thirteen tracks, including the sputtering starter, are played by Blood in the browser. The voices use a 1.47 MB bank of individual sound transitions.
+**Brackaday! · Take 12** is an original hot-rod parody in 72 bars at 125 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All thirteen tracks, including the sputtering starter, are played by Blood in the browser. The voices use a 1.47 MB bank of individual sound transitions.
 
-Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/#chase). The [breakdown](https://bloodtracks.thedarkchef.workers.dev/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. Compare [Take 10](https://github.com/igor-makarov/bloodtracks/tree/da43410305828b5fbfdbcdd5845e6765275e0f30) for the earlier guitar part.
+Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/#chase). [Shift through three gears](https://bloodtracks.thedarkchef.workers.dev/#gears) to hear the salesman get stuck on his own pitch. The [breakdown](https://bloodtracks.thedarkchef.workers.dev/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. Compare [Take 11](https://github.com/igor-makarov/bloodtracks/tree/6a382bac18149d5e7026dcc3e243e3c437be12b0) for the earlier chorus.
 
 ## Play and inspect
 
@@ -84,7 +84,7 @@ The `.DoubleBass` patch models a plucked string, two body resonances and the kno
 
 ## Write a vocal part
 
-Use `.Speech` for the caller or `.Gang` for four parts with small timing, tuning and octave differences. The caller uses Quoll. The four crowd parts alternate Civet and Phascogale. These are three timbres from the same recorded singer. In [diction.blood](src/diction.blood), `part` pairs a caption with its pronunciation. `fuse` joins syllables and `then` joins words with an optional breath. `automatic` shifts a pair of nonsense syllables through three gears. `crank` runs the first two syllables of the title as many times as the score asks before releasing the final vowel. The [score](src/brackaday.blood) gives each verse its own rhythm. In `count_off`, the crowd gets to three before the caller. In `under_the_hood`, the mechanic answers three questions. `odometer(3)` and `standstill(3)` generate the repeated syllables in the salesman's two speed claims.
+Use `.Speech` for the caller or `.Gang` for four parts with small timing, tuning and octave differences. The caller uses Quoll. The four crowd parts alternate Civet and Phascogale. These are three timbres from the same recorded singer. In [diction.blood](src/diction.blood), `part` pairs a caption with its pronunciation. `fuse` joins syllables and `then` joins words with an optional breath. `automatic(gear, gear)` fits four, six, then eight syllables into the same three beats, leaving the fourth beat to the crowd. `crank` runs the first two syllables of the title as many times as the score asks before releasing the final vowel. The [score](src/brackaday.blood) gives each verse its own rhythm. In `count_off`, the crowd gets to three before the caller. In `under_the_hood`, the mechanic answers three questions. `odometer(3)` and `standstill(3)` generate the repeated syllables in the salesman's two speed claims.
 
 ```blood
 let lane = s.track("Answer", .Gang, 0.56, -0.14, 0.34)
@@ -96,6 +96,8 @@ s.chant(lane, 16.0, reply, 53, "952", "314", 1.08)
 `chant(lane, beat, word, key, shape, rhythm, gain)` puts the first vowel on the requested sixteenth. The opening consonants start a little earlier. Each rhythm digit counts sixteenths to the next vowel or to the end of the phrase, including the intervening consonants. The example lands its three vowels at steps 16, 19 and 20, with MIDI pitches 57, 53 and 50. It finishes at step 24.
 
 `say(lane, step, word, length, level, key, shape, spans)` starts the entire utterance at the given step. The step and total length are in sixteenths. Use lowercase ARPAbet phones separated by spaces. A plus marks primary stress, a tilde adds a lighter accent, and `SP` marks a breath. A caret before a vowel adds a brief rockabilly hiccup near its release. Try `part("Voom","v + ^ uw m").ask()` or listen for the second question in [Static](https://bloodtracks.thedarkchef.workers.dev/#static). Each pitch digit gives a semitone offset from the MIDI key, with 5 as zero. In `say`, each duration digit is a relative weight for one vowel after consonants get their share. Omit the last two arguments for automatic phrasing. Run `./build/bloodtracks dictionary` to inspect all generated readings.
+
+The optional last argument to `chant` and `say` is the [delivery](src/delivery.blood). Use `.Plain` for the default voice, `.Belt` for a rougher attack and `.Soft` for a breathy finish. These shape the vowels inside the existing cue. Timing and captions stay the same. Compare the opening boast with the two questions in Static.
 
 ### Voicebank
 

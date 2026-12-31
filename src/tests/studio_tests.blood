@@ -416,3 +416,53 @@ test "palm muting shortens a sustain while keeping the same note on the grid" {
     }
     assert open>25.0*damped && damped>0.0
 }
+
+test "the salesman sticks on a syllable and leaves the fourth beat free" {
+    assert automatic(0,0).label=="Slick-o-matic"
+    assert automatic(1,1).label=="Slip-a-slip-o-matic"
+    assert automatic(2,2).label=="Stuck-a-stuck-a-stuck-o-static"
+    let song = compose()
+    let count: u64 = 0
+    let step = song.step()*RATE
+    let first = 56.0*16.0
+    for e in song.tracks[0].notes {
+        let attack = (e.start.to_f64()+e.pickup*RATE)/step
+        if attack<first-0.01 || attack>=first+48.0 { continue }
+        assert (attack-first-16.0*count.to_f64()).abs()<0.01
+        assert e.shape.len()==4+count*2
+        let end = e.start.to_f64()+e.gate*RATE
+        assert end<=(attack+12.0)*step+1.0
+        count+=1
+    }
+    assert count==3
+}
+
+test "vocal gestures leave the endpoints fixed and read forward" {
+    for delivery in [Delivery.Plain,Delivery.Soft,Delivery.Belt] {
+        for n in [48.0f64,3744.0,8740.0,31872.0,65000.0] {
+            for question in [false,true] {
+                let g = gesture(delivery,n,true,question,true,41,53.0)
+                assert gesture_bend(g,0.0,n)==0.0 && gesture_bend(g,1.0,n)==0.0
+                let prior = -1.0
+                for j in 0..1001 {
+                    let t = j.to_f64()/1000.0
+                    let pos = inflection(t,n,0.185,g.fall,-0.10)+gesture_bend(g,t,n)
+                    assert pos>prior
+                    prior=pos
+                }
+            }
+        }
+    }
+}
+
+test "delivery changes neither a caption nor its pickup" {
+    let s = Score { title: "Doubt", bpm: 125, bars: 2 }
+    let lane = s.track("Caller",.Speech,0.5,0.0,0.1)
+    for d in [Delivery.Soft,Delivery.Belt] {
+        s.chant(lane,2.0,doubtful(),50,"5","4",1.0,d)
+    }
+    let a = s.tracks[lane].notes[0]
+    let b = s.tracks[lane].notes[1]
+    assert a.start==b.start && a.gate==b.gate && a.pickup==b.pickup
+    assert a.unit==b.unit && a.syllable==b.syllable && a.delivery!=b.delivery
+}

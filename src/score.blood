@@ -8,6 +8,9 @@ pub enum Patch {
     Tine, Bell, Pluck, Lead, Choir, Stomp, Slack, Jingle, Speech, Gang, Piano, Guitar, Motor, DoubleBass, CarHorn, Tenor
 }
 
+@derive(Copy, Eq, Show)
+pub enum Delivery { Plain, Belt, Soft }
+
 pub struct Event {
     start: u64
     gate: f64
@@ -20,6 +23,7 @@ pub struct Event {
     shape: str = ""
     spans: str = ""
     pickup: f64 = -1.0
+    delivery: Delivery = .Plain
     bend: f64 = 0.0
     palm: bool = false
 }
@@ -166,7 +170,8 @@ pub fn Score.line(mut s: Score, lane: u64, at: f64, words: str, spans: str,
 /// Schedule the utterance directly. Captions follow the current spelling.
 /// Key is the center of the spoken or sung pitch curve in MIDI notes.
 pub fn Score.say(mut s: Score, lane: u64, at: f64, word: Utterance, length: f64,
-                 level: f64 = 1.0, key: u64 = 48, shape: str = "", spans: str = "") {
+                 level: f64 = 1.0, key: u64 = 48, shape: str = "", spans: str = "",
+                 delivery: Delivery = .Plain) {
     let patch = s.tracks[lane].patch
     assert patch==.Speech || patch==.Gang
     assert word.sounds.len()>0 && word.label.len()>0
@@ -183,6 +188,7 @@ pub fn Score.say(mut s: Score, lane: u64, at: f64, word: Utterance, length: f64,
     }
     s.put(lane,at,key,length,level,word.label)
     let id = s.tracks[lane].notes.len()-1
+    s.tracks[lane].notes[id].delivery = delivery
     s.tracks[lane].notes[id].unit = unit
     s.tracks[lane].notes[id].shape = shape.clone()
     s.tracks[lane].notes[id].spans = spans.clone()
@@ -193,7 +199,7 @@ pub fn Score.say(mut s: Score, lane: u64, at: f64, word: Utterance, length: f64,
 /// vocal pickup. Each digit in rhythm counts sixteenths until the NEXT
 /// vowel or the end of the phrase. 5 in shape means the written key.
 pub fn Score.chant(mut s: Score, lane: u64, beat: f64, word: Utterance, key: u64,
-                   shape: str, rhythm: str, gain: f64 = 1.0) {
+                   shape: str, rhythm: str, gain: f64 = 1.0, delivery: Delivery = .Plain) {
     assert !shape.is_empty() && !rhythm.is_empty()
     let seq = articulate(word.sounds,shape,rhythm)
     let pickup: f64 = 0.0
@@ -203,7 +209,7 @@ pub fn Score.chant(mut s: Score, lane: u64, beat: f64, word: Utterance, key: u64
         else if span==0.0 { pickup+=a.weight }
     }
     let lead = std.f64.min(pickup/s.step(),beat)
-    s.say(lane,beat-lead,word,span+lead,gain,key,shape,rhythm)
+    s.say(lane,beat-lead,word,span+lead,gain,key,shape,rhythm,delivery)
     let index = s.tracks[lane].notes.len()-1
     s.tracks[lane].notes[index].pickup = lead*s.step()
 }
