@@ -359,7 +359,9 @@ fn inflection(t: f64, n: f64, lift: f64, release: f64, tilt: f64 = 0.0) -> f64 {
 }
 
 fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd: bool) {
-    let delays: [u64;4] = [0,357,923,1301]
+    // Bring the replies in together. A wider spread smears the short
+    // consonants in a shouted answer, especially at the highest pitches.
+    let delays: [u64;4] = [0,214,553,780]
     let detune: [f64;4] = [0.0,0.081,-0.114,-0.067]
     let shift = delays[who]
     let size = length(dst,e,e.gate)
@@ -437,7 +439,7 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
             let m = std.num.max(2u64,(samples*0.5*factor*scale/centre+0.5).to_u64())
             let pcm = stitch(previous.pcm.items.slice(previous.pivot,previous.pcm.len()),
                              upcoming.pcm.items.slice(0,upcoming.pivot),m)
-            if a.vowel && !crowd { pcm=shape_vowel(pcm.items.slice(0,m+1),source,factor) }
+            if a.vowel { pcm=shape_vowel(pcm.items.slice(0,m+1),source,factor) }
             let g = gesture(e.delivery,samples,strong,question,i+2>=seq.len(),e.seed+i*257,target)
             let marked = a.vowel && g.force>0.0
             let drive = if marked && !g.soft { 1.78+g.force*0.33 } else { 1.78 }
@@ -446,6 +448,9 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
             } else if a.stress==2 { 1.24 } else if a.stress==1 { 1.0 } else if crowd { 0.77 } else { 0.86 }
             let hard = crowd && a.id==phone_id("k") && !last && seq[i+1].vowel
             let buzz = a.id==phone_id("v")
+            let pop = crowd && a.id==phone_id("p") && !last && seq[i+1].vowel
+            let lips = Svf.new(1460.0,0.75)
+            let force = if who==0 { 0.405 } else { 0.1944 }
             for j in 0..count {
                 let t = j.to_f64()/samples
                 let read = if a.vowel { inflection(t,samples,lift,release,tilt) } else { t }
@@ -465,6 +470,16 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
                 // Reinforce a clipped initial /k/ with a short aspirated release.
                 let breath = if hard && t>=0.36 { 0.06*air.run(hiss.next()).band*ramp((1.0-t)*1.75) }
                     else if buzz { 0.064*air.run(hiss.next()).band } else { 0.0 }
+                // Let the first mouth set the /p/ attack. Use a brief puff
+                // after lip closure, dying away before the pitched vowel.
+                if pop && t>0.27 {
+                    let v = (t-0.27)/0.73
+                    let b = lips.run(hiss.next())
+                    let burst = ramp(v*16.0)*(1.0-v)
+                    let puff = b.band+0.41*b.low
+                    let aspiration = air.run(hiss.next()).band
+                    breath+=force*burst*(puff*(1.0-v)+aspiration*0.48)
+                }
                 if marked {
                     let seconds = t*samples/RATE
                     let window = g.force*ramp(seconds/0.023)*ramp((1.0-t)*samples/(RATE*0.041))

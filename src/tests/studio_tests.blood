@@ -486,3 +486,26 @@ test "the last cymbal is caught before the cab answers at three tempos" {
         assert song.tracks[crash].level_at(71)>0.0
     }
 }
+
+test "each lost gear gets a higher crowd reply on beat four" {
+    let s = compose()
+    let step = s.step()*RATE
+    let first = 56.0*16.0
+    let engine = articulate(putt().sounds,"2","2")
+    let count: u64 = 0
+    let last: f64 = 0.0
+    for e in s.tracks[1].notes {
+        let attack = (e.start.to_f64()+e.pickup*RATE)/step
+        if attack<first-0.01 || attack>=first+48.0 { continue }
+        assert (attack-first-12.0-16.0*count.to_f64()).abs()<0.01
+        assert e.syllable=="Push!"
+        let seq = articulate(s.readings[e.unit].sounds,e.shape,e.spans)
+        assert seq[0].id==engine[0].id
+        assert seq[1].vowel && seq[1].id!=engine[1].id
+        let pitch = e.midi.to_f64()+seq[1].semitones
+        assert pitch>last
+        last=pitch
+        count+=1
+    }
+    assert count==3
+}

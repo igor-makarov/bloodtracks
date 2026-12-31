@@ -4,23 +4,25 @@ namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Brackaday!", credit: "Coupe de Voom · Take 13",
-        bpm: 125, bars: 72, seed: 6027, master: 1.05, warmth: 0.82
+        title: "Brackaday!", credit: "Coupe de Voom · Take 14",
+        bpm: 125, bars: 72, seed: 6027, master: 0.955, warmth: 0.78
     }
-    let lead = s.track("Caller", .Speech,     0.624, 0.00, 0.26)
-    let mob = s.track("Crowd", .Gang,         0.51, -0.13, 0.33)
-    let horns = s.track("Brass", .Brass,      0.21,  0.27, 0.31)
-    let piano = s.track("Piano", .Piano,      0.236,-0.29, 0.18)
-    let guitar = s.track("Guitar", .Guitar,   0.324, 0.36, 0.19)
-    let bass = s.track("Bass", .DoubleBass,   0.453, 0.00, 0.088)
-    let feet = s.track("Stomp", .Stomp,       0.48,  0.00, 0.14)
-    let drum = s.track("Snare", .Slack,       0.343, 0.03, 0.19)
-    let hands = s.track("Hands", .Clap,       0.185,-0.23, 0.33)
-    let metal = s.track("Tambourine", .Jingle,0.135, 0.31, 0.15)
-    let car = s.track("Starter", .Motor,     0.39,  0.13, 0.08)
-    let cab = s.track("Car horn", .CarHorn, 0.174,-0.46, 0.54)
-    let sax = s.track("Tenor sax", .Tenor,  0.51,  0.32, 0.28)
-    let cymbal = s.track("Crash", .Crash,    0.352,-0.27,0.34)
+    // The caller stands between the piano and the guitar. The crowd
+    // answers from the left and the failing engine coughs on the right.
+    let lead = s.track("Caller", .Speech,      0.650,  0.000, 0.212)
+    let mob = s.track("Crowd", .Gang,          0.565, -0.245, 0.268)
+    let horns = s.track("Brass", .Brass,       0.228,  0.560, 0.240)
+    let piano = s.track("Piano", .Piano,       0.260, -0.560, 0.135)
+    let guitar = s.track("Guitar", .Guitar,    0.409,  0.680, 0.149)
+    let bass = s.track("Bass", .DoubleBass,    0.454,  0.000, 0.064)
+    let feet = s.track("Stomp", .Stomp,        0.500,  0.000, 0.110)
+    let drum = s.track("Snare", .Slack,        0.363,  0.024, 0.128)
+    let hands = s.track("Hands", .Clap,        0.231, -0.730, 0.240)
+    let metal = s.track("Tambourine", .Jingle, 0.125,  0.630, 0.130)
+    let car = s.track("Starter", .Motor,       0.380,  0.196, 0.052)
+    let cab = s.track("Car horn", .CarHorn,    0.180, -0.540, 0.426)
+    let sax = s.track("Tenor sax", .Tenor,     0.590,  0.540, 0.185)
+    let cymbal = s.track("Crash", .Crash,      0.338, -0.570, 0.278)
 
     s.section(0, "Key")
     s.section(4, "Chrome")
