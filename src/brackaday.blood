@@ -4,7 +4,7 @@ namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Brackaday!", credit: "Coupe de Voom · Take 12",
+        title: "Brackaday!", credit: "Coupe de Voom · Take 13",
         bpm: 125, bars: 72, seed: 6027, master: 1.05, warmth: 0.82
     }
     let lead = s.track("Caller", .Speech,     0.624, 0.00, 0.26)
@@ -20,6 +20,7 @@ pub fn compose() -> Score {
     let car = s.track("Starter", .Motor,     0.39,  0.13, 0.08)
     let cab = s.track("Car horn", .CarHorn, 0.174,-0.46, 0.54)
     let sax = s.track("Tenor sax", .Tenor,  0.51,  0.32, 0.28)
+    let cymbal = s.track("Crash", .Crash,    0.352,-0.27,0.34)
 
     s.section(0, "Key")
     s.section(4, "Chrome")
@@ -41,6 +42,7 @@ pub fn compose() -> Score {
     ignition(mut s,car)
     street_answer(mut s,cab)
     chase(mut s,sax)
+    punctuation(mut s,cymbal)
 
     // For one bar only, the car and the sales pitch are the rhythm section.
     for lane in [horns,bass,piano,drum,metal,feet,hands] { s.level(lane,0,1,0.0) }
@@ -690,4 +692,18 @@ fn chase(mut s: Score, sax: u64) {
             s.put(sax,at+24.01,50,1.55,0.94)
         }
     }
+}
+
+/// One plate in four lengths. The drummer catches it with a hand on
+/// the last chord so the car horn gets the street to itself.
+fn punctuation(mut s: Score, id: u64) {
+    s.tape(id,4)
+    s.put(id,0.047,60,11.83,1.13)
+    s.put(id,16.11,60,5.96,0.76)
+    s.put(id,32.01,60,7.87,0.89)
+    s.put(id,48.03,60,2.61,1.07)
+    s.level(id,0,s.bars,0.0)
+    for bar in [16u64,32,48,60] { s.level(id,bar,bar+1,1.0) }
+    for bar in [1u64,22,34,38,54,66] { s.level(id,bar,bar+1,0.74) }
+    s.level(id,71,72,1.18)
 }

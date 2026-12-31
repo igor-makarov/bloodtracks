@@ -1,0 +1,82 @@
+namespace bloodtracks
+
+/// The hammered plate has a fixed set of irregularly spaced modes.
+/// Hit position changes their amplitudes. Low modes sound at once,
+/// the dense, bright part grows as the cymbal starts to flex.
+fn crash(mut dst: [f32], e: Event) {
+    let choke = std.f64.min(e.gate,2.4)
+    let n = length(dst,e,choke+0.14)
+    let rng = Noise { state: e.seed }
+    let disk = Noise { state: 68431 }
+    let hollow = Vec.filled<f32>(n,0.0)
+    let glass = Vec.filled<f32>(n,0.0)
+    let force = ramp((e.gain-0.40)/0.76)
+    let size = std.f64.clamp(pitch(e.midi)/313.0,0.55,1.18)
+    for mode in 0..138 {
+        let k = mode.to_f64()
+        let low = mode<26
+        let freq = if low { 391.0+k*63.0 } else { 2031.0+(k-26.0)*95.0 }
+        let hz = (freq+27.0*disk.next())*size
+        let volume = if low { 0.0195 } else { 0.0183 }
+        let gain = volume*(1.0+0.43*rng.next())
+        let life = (if low { 0.266 } else { 0.32 })*(1.0+0.29*disk.next())
+        let damp = decay(life/(0.93+hz/13000.0))
+        let loss = damp*damp
+        let phase = hz/RATE
+        // One damped sinusoid per mode. Use the two previous samples
+        // so the inner loop needs no trigonometric functions.
+        let twice = 2.0*damp*sine(phase+0.25)
+        let start = rng.next()*0.5
+        let a = gain*sine(start-phase)
+        let b = gain*sine(start)
+        for i in 0..n {
+            let c = twice*b-loss*a
+            if low { hollow[i]+=b.to_f32() } else { glass[i]+=b.to_f32() }
+            a=b
+            b=c
+        }
+    }
+    let flex = Svf.new(931.0,2.0)
+    let roll = Svf.new(7430.0,0.85)
+    let shank = Svf.new(2464.0*size,2.8)
+    let rim = Svf.new(6663.0*size,1.7)
+    let hiss = Svf.new(8420.0,1.16)
+    let crown = Svf.new(4498.0*size,4.41)
+    let band = Svf.new(13900.0,0.78)
+    let swell = decay(0.078*(1.45-0.72*force))
+    let strike = decay(0.0058)
+    let release = decay(0.011)
+    let shimmer = decay(0.313)
+    let whisper = decay(0.32)
+    let bloom: f64 = 1.0
+    let impact: f64 = 0.83
+    let tail: f64 = 1.0
+    let fine: f64 = 1.0
+    let hand: f64 = 1.0
+    let wobble = 6.39+0.71*rng.next()
+    for i in 0..n {
+        let t = i.to_f64()/RATE
+        let grain = rng.next()
+        let bell = hollow[i].to_f64()
+        let edge = glass[i].to_f64()
+        let colour = shank.run(grain).band
+        let upper = rim.run(grain).band
+        let dust = hiss.run(grain).high
+        let tap = 1.19*impact*(colour+0.53*upper+0.25*dust)
+        let ripple = 0.29*flex.run(grain).band+bell
+        let burn = 0.94*(1.0+1.21*ripple)*crown.run(grain).band
+        let spray = 0.46*tail*(upper+burn+0.55*roll.run(grain).band)+0.092*fine*dust
+        let swell_gain = (1.0-0.93*bloom)*(0.53+0.63*force)
+        let movement = 1.0+0.19*tail*sine(wobble*t)
+        let voice = 1.14*edge*(0.92+0.79*ripple)+spray
+        let plate = bell+swell_gain*voice*movement
+        let close = if t>choke { 0.23*tail*colour*(1.0-hand) } else { 0.0 }
+        let sound = band.run(limit((tap+plate+close)*0.98)).low
+        add(mut dst,e,i,n,sound*hand*ramp(t*4300.0))
+        impact*=strike
+        tail*=shimmer
+        fine*=whisper
+        bloom*=swell
+        if t>choke { hand*=release }
+    }
+}

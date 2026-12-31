@@ -4,9 +4,9 @@
 
 Bloodtracks is a code-first music workstation written in [Blood](https://blood-lang.org/). Write a song in `compose()`, then build a native renderer or a browser player from that same function. All persistent musical decisions live in Blood source.
 
-**Brackaday! · Take 12** is an original hot-rod parody in 72 bars at 125 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All thirteen tracks, including the sputtering starter, are played by Blood in the browser. The voices use a 1.47 MB bank of individual sound transitions.
+**Brackaday! · Take 13** is an original hot-rod parody in 72 bars at 125 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All fourteen tracks, including the sputtering starter, are played by Blood in the browser. The voices use a 1.47 MB bank of individual sound transitions.
 
-Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/#chase). [Shift through three gears](https://bloodtracks.thedarkchef.workers.dev/#gears) to hear the salesman get stuck on his own pitch. The [breakdown](https://bloodtracks.thedarkchef.workers.dev/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. Compare [Take 11](https://github.com/igor-makarov/bloodtracks/tree/6a382bac18149d5e7026dcc3e243e3c437be12b0) for the earlier chorus.
+Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/#chase). [Shift through three gears](https://bloodtracks.thedarkchef.workers.dev/#gears) to hear the salesman get stuck on his own pitch. The [breakdown](https://bloodtracks.thedarkchef.workers.dev/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. Compare [Take 12](https://github.com/igor-makarov/bloodtracks/tree/e01b6980ee2f34841cfbc8cbbfb058a5160e2b15) for a version without the cymbal accents.
 
 ## Play and inspect
 
@@ -76,7 +76,9 @@ In [Chase](https://bloodtracks.thedarkchef.workers.dev/#chase), the piano and te
 
 Listen to the [guitar under the hood](https://bloodtracks.thedarkchef.workers.dev/#hood). In `rake`, the lower string bends while the upper one holds its pitch. Muted thumb strokes answer the motor. The [guitar](src/guitar.blood) models where the pick and two pickups meet the string. All the notes on one track share a small amplifier and a 101 ms tape echo.
 
-The 27 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Piano, Organ, Tine, Bell, Pluck, Motor, DoubleBass and CarHorn](src/keys.blood), [Guitar](src/guitar.blood), [Tenor](src/tenor.blood), [Lead and Choir](src/voice.blood), and [Speech and Gang](src/sampler.blood).
+For a crash cymbal, use `put` with MIDI 60 as the reference size. Lower notes give the impression of a larger plate. The gate controls when the drummer catches it by hand. Listen for the short choke just before the cab answers in [Tag](https://bloodtracks.thedarkchef.workers.dev/#tag).
+
+The 28 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Crash](src/crash.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Piano, Organ, Tine, Bell, Pluck, Motor, DoubleBass and CarHorn](src/keys.blood), [Guitar](src/guitar.blood), [Tenor](src/tenor.blood), [Lead and Choir](src/voice.blood), and [Speech and Gang](src/sampler.blood).
 
 The `.Motor` patch uses the note frequency as the peak firing rate of eight cylinders. Each pulse excites a pair of resonant filters. Notes shorter than 450 ms cough and die. Longer notes open the throttle and coast back down. The separate `.CarHorn` patch pairs two diaphragms with a small delay between attacks.
 
@@ -119,7 +121,7 @@ With this variable set, a build repacks when a required transition is absent. To
 
 [The studio](src/studio.blood) renders each lane to a dry mono stem, mixes selected stems into stereo and encodes WAV. The native CLI and [WebAssembly exports](src/browser.blood) call those same functions. [Display math](src/viewer.blood) also runs in Blood. The browser host handles DOM, canvas, worker messages, the Web Audio clock, audio output and file downloads. It receives a read-only JSON snapshot in memory to label the timeline. The displayed source files are build outputs for reading.
 
-The worker renders each take once before playback. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 145 MB for thirteen dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
+The worker renders each take once before playback. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 146 MB for fourteen dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
 
 ## Verify and publish
 

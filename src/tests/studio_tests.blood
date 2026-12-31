@@ -11,11 +11,11 @@ test "swing delays offbeats but the downbeat and bar length stay fixed" {
 }
 
 test "every self-contained patch generates a finite nonempty stem and fades out" {
-    let patches: [Patch;24] = [.Kick,.Snare,.Clap,.Hat,.Shaker,.Tom,.Bass,.Sub,
-        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar,.Motor,.DoubleBass,.CarHorn]
-    let song = Score { title: "Patches", bpm: 240, bars: 1, beats: 1 }
-    let row = Vec.filled<f32>(song.frames(),0.0)
+    let patches: [Patch;26] = [.Kick,.Snare,.Clap,.Hat,.Shaker,.Tom,.Bass,.Sub,
+        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar,.Motor,.DoubleBass,.CarHorn,.Tenor,.Crash]
     for patch in patches {
+        let song = Score { title: "Patch", bpm: 240, bars: 1, beats: 1 }
+        let row = Vec.filled<f32>(song.frames(),0.0)
         let lane = song.track("Test",patch,0.25,0.0,0.1)
         song.put(lane,0.0,55,3.5,0.8,"ven")
         render_track(song,lane,mut row)
@@ -465,4 +465,24 @@ test "delivery changes neither a caption nor its pickup" {
     let b = s.tracks[lane].notes[1]
     assert a.start==b.start && a.gate==b.gate && a.pickup==b.pickup
     assert a.unit==b.unit && a.syllable==b.syllable && a.delivery!=b.delivery
+}
+
+test "the last cymbal is caught before the cab answers at three tempos" {
+    for bpm in [100u64,125,160] {
+        let song = Score { title: "Tag", bpm: bpm, bars: 72 }
+        let crash = song.track("Crash",.Crash,0.31,0.0,0.2)
+        let cab = song.track("Car horn",.CarHorn,0.25,0.0,0.3)
+        punctuation(mut song,crash)
+        street_answer(mut song,cab)
+        let sound = Vec.filled<f32>(song.frames_on(crash),0.0)
+        render_track(song,crash,mut sound)
+        let start = song.tracks[crash].notes[3].start
+        let horn = song.frames_on(cab)*3+song.tracks[cab].notes[0].start
+        let power: f32 = 0.0
+        for i in start..start+4800 { power+=sound[i]*sound[i] }
+        assert power>1.0
+        for i in horn..sound.len() { assert sound[i]==0.0 }
+        assert song.tracks[crash].level_at(70)==0.0
+        assert song.tracks[crash].level_at(71)>0.0
+    }
 }

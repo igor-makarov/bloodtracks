@@ -5,7 +5,7 @@ namespace bloodtracks
 @derive(Copy, Eq, Show)
 pub enum Patch {
     Kick, Snare, Clap, Hat, Shaker, Tom, Bass, Sub, Clav, Brass, Organ,
-    Tine, Bell, Pluck, Lead, Choir, Stomp, Slack, Jingle, Speech, Gang, Piano, Guitar, Motor, DoubleBass, CarHorn, Tenor
+    Tine, Bell, Pluck, Lead, Choir, Stomp, Slack, Jingle, Speech, Gang, Piano, Guitar, Motor, DoubleBass, CarHorn, Tenor, Crash
 }
 
 @derive(Copy, Eq, Show)
