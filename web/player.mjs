@@ -1,12 +1,13 @@
 import {display} from './display.mjs';
 import {viewCode,setSources} from './source.mjs';
 import {follow} from './live.mjs';
+import {watchOutput} from './output.mjs';
 
 const $=id=>document.getElementById(id);
 let worker;
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const timeline=$('timeline');
-let score,screen,buffer,ctx,output,playing;
+let score,screen,buffer,ctx,output,playing,stopWatching;
 let duration=0,offset=0,origin=0,loop=false,muted=0,solo=0,all=0,mask=0;
 let mixing=false,saving=false,volume=0.8,quiet=false,frame=0;
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t)%60).padStart(2,'0');
@@ -16,7 +17,8 @@ function state(text){
 }
 function status(){
   $('wav').disabled=saving||mixing||!buffer;
-  state(saving?'Encoding WAV…':mixing?'Mixing…':playing?'Playing':offset>0?'Paused':'Rendered locally');
+  const listening=quiet||!volume?'Output muted':!mask?'All tracks muted':'Playing';
+  state(saving?'Encoding WAV…':mixing?'Mixing…':playing?listening:offset>0?'Paused':'Rendered locally');
 }
 function position(){
   if(!playing) return offset;
@@ -33,10 +35,7 @@ function update(){
   if($('count').textContent!==label) $('count').textContent=label;
   timeline.setAttribute('aria-valuenow',Math.round(fraction*100));
   timeline.setAttribute('aria-valuetext',clock(t));
-  if(!reduced.matches){
-    const bin=Math.min(score.frames-1,Math.floor(t*score.rate));
-    screen.ribbon(t,buffer?Math.abs(buffer.getChannelData(0)[bin]):0);
-  }
+  if(!reduced.matches) screen.ribbon(t,buffer?buffer.peaks[Math.floor(t*100)]||0:0);
   captions(t);
   if(playing) frame=requestAnimationFrame(update);
 }
@@ -64,7 +63,7 @@ function release(when=ctx.currentTime){
 }
 function start(t,when=ctx.currentTime){
   const node=ctx.createBufferSource(),fader=ctx.createGain();
-  node.buffer=buffer;
+  node.buffer=buffer.audio;
   node.loop=loop;
   node.connect(fader).connect(output);
   // Couple the two ramps to one audio clock, even if the UI is busy.
@@ -73,13 +72,14 @@ function start(t,when=ctx.currentTime){
   fader.gain.linearRampToValueAtTime(1,when+.015);
   offset=t>=duration?0:t;
   origin=when-offset;
-  playing={node,fader};
   node.onended=()=>{
     if(playing?.node!==node) return;
     playing=null; offset=0;
+    closeOutput();
     paint();
   };
   node.start(when,offset);
+  playing={node,fader,when};
   paint();
 }
 function seek(t){
@@ -88,23 +88,61 @@ function seek(t){
   if(playing) start(offset);
   else paint();
 }
+function closeOutput(){
+  const old=ctx;
+  stopWatching?.();
+  stopWatching=ctx=output=null;
+  // Allow the outgoing fader to finish before releasing the playback device.
+  if(old&&old.state!=='closed') setTimeout(()=>old.close().catch(()=>{}),30);
+}
+function pause(){
+  offset=position();
+  release();
+  closeOutput();
+  paint();
+}
+function expectSound(){
+  if(!playing||!mask||mixing||quiet||!volume) return false;
+  const end=Math.floor(position()*100);
+  // Require a sustained signal across the meter window. Ignore rests,
+  // the first attack after a seek and passages silent in the current mix.
+  if(end<4||ctx.currentTime-playing.when<.1) return false;
+  for(let i=end-4;i<end;i++) if(!(buffer.peaks[i]>.001)) return false;
+  return true;
+}
 function toggle(){
   if(!buffer) return;
-  if(playing){
-    offset=position();
-    release();
-    paint();
-    return;
-  }
-  // Unlock the hardware in the click handler, including on iOS Safari.
-  if(!ctx){
-    ctx=new AudioContext();
+  if(playing){pause();return}
+  // Always bind a fresh device on Play, including after a silent OS route
+  // change that an in-page analyser cannot observe.
+  try{if(navigator.audioSession) navigator.audioSession.type='playback'}catch{}
+  try{
+    const context=ctx=new AudioContext();
     output=ctx.createGain();
-    output.connect(ctx.destination);
     level();
+    const blocked=()=>{
+      if(ctx!==context) return;
+      if(playing) pause();
+      else closeOutput();
+      state('Audio interrupted · press Play');
+    };
+    stopWatching=watchOutput(context,output,{
+      expected:expectSound,blocked,
+      restart(){
+        if(ctx!==context||!playing) return;
+        const when=context.currentTime+.025;
+        const elapsed=when-origin;
+        if(loop||elapsed<duration) start(elapsed%duration,when);
+      }
+    });
+    context.resume().catch(blocked);
+    start(offset);
+  }catch(e){
+    if(playing) pause();
+    else closeOutput();
+    state('Audio unavailable · press Play');
+    console.warn(e);
   }
-  ctx.resume().catch(fail);
-  start(offset);
 }
 function level(){
   const v=quiet?0:volume;
@@ -115,6 +153,7 @@ function level(){
   $('sound').title=(v?'Mute':'Unmute')+' output (M)';
   $('volume').value=v;
   $('volume').style.setProperty('--vol',v*100+'%');
+  if(playing) status();
 }
 function monitor(action,bit){
   if(!buffer) return;
@@ -217,7 +256,16 @@ function audioBuffer(s,pcm){
   const audio=new AudioBuffer({length:s.frames,sampleRate:s.rate,numberOfChannels:2});
   audio.copyToChannel(pcm.subarray(0,s.frames),0);
   audio.copyToChannel(pcm.subarray(s.frames),1);
-  return audio;
+  // Ten-millisecond mono peaks for the meter and ribbon. Avoid reading
+  // back the large AudioBuffer after it has been handed to the audio thread.
+  const width=Math.round(s.rate/100),peaks=new Float32Array(Math.ceil(s.frames/width));
+  for(let i=0,j=0;i<s.frames;i+=width,j++){
+    const end=Math.min(i+width,s.frames);
+    let peak=0;
+    for(let k=i;k<end;k++) peak=Math.max(peak,Math.abs(pcm[k]+pcm[k+s.frames])*.5);
+    peaks[j]=peak;
+  }
+  return {audio,peaks};
 }
 function accept(data){
   if(data.type==='error') return fail(Error(data.message));

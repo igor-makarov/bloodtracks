@@ -14,6 +14,8 @@ Press **Play** or Space. Click or drag the playhead to seek. Left and right move
 
 **M** mutes a track and **S** solos it. Multiple solos can sound together. Muting takes precedence. **Reset** restores the full mix. **WAV** downloads the current selection as stereo 48 kHz PCM16. The speaker and volume controls affect listening only. No player action edits the score or writes a project file.
 
+If the browser loses audio during playback, the player checks the master signal against the active mix and reconnects on beat. Written rests, muted output and silent selections are left alone. If the browser needs another gesture, press **Play** to resume. If the speaker or headphones go silent while the clock keeps moving, **Pause** then **Play** opens a fresh audio connection at the same position.
+
 ## Build
 
 Tested on Linux with [Blood 0.0.23](https://github.com/anomalyco/blood/tree/f3fc22cb0beab5bef698feaf274a7d472deb61af), Clang 19, `wasm-ld` 19 and Python 3.12. Ordinary builds use the Python standard library. Have `blood` and the LLVM tools on your path. If the linker is versioned, set `BLOOD_WASM_LD` to its absolute path.
@@ -128,6 +130,8 @@ The worker renders each take once before playback. A full-length mono track cost
 ## Verify and publish
 
 With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the native file. This checks the import-free Wasm module, signal bounds, repeatability, mute and solo masks, and PCM agreement. The optional `node tools/player.cjs http://127.0.0.1:8776/ build/mix.wav` test uses Playwright and Chromium with the local server running. Set `CHROMIUM` to use a system browser executable. Run `./tools/test-live.sh` with the same server to build an alternate score in a temporary directory, simulate a broken release, then verify two swaps in one tab. It checks the audio clock, track remapping, bank reuse and paused playback.
+
+Run `node tools/recovery.cjs` with the local server running to test lost audio connections, foreground recovery, blocked resumes, intentional mute and a silent solo passage. Use `WEBKIT=1 node tools/recovery.cjs` for Playwright WebKit.
 
 The [Cloudflare configuration](wrangler.toml) publishes `dist/` as Workers Static Assets. After a successful build, deploy with `wrangler deploy` under your own Cloudflare account. Keep rendered mixes, the original corpus, build outputs and credentials out of Git. Commit the small voice layers alongside any score that needs new transitions.
 
