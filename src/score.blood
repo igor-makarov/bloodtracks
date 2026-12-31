@@ -20,6 +20,8 @@ pub struct Event {
     shape: str = ""
     spans: str = ""
     pickup: f64 = -1.0
+    bend: f64 = 0.0
+    palm: bool = false
 }
 
 pub struct Track {
@@ -211,4 +213,15 @@ pub fn Score.chant(mut s: Score, lane: u64, beat: f64, word: Utterance, key: u64
 pub fn Score.cut(mut s: Score, lane: u64, step: f64) {
     assert step>0.0 && step<=(s.bars*s.beats*4).to_f64()
     s.tracks[lane].cutoff=(s.step()*step*RATE+0.5).to_u64()
+}
+
+/// Play a guitar string. The note names the destination. A positive
+/// bend starts that many semitones below it. Palm mutes damp the string.
+pub fn Score.pick(mut s: Score, lane: u64, at: f64, midi: u64, length: f64,
+                  gain: f64, bend: f64 = 0.0, palm: bool = false) {
+    assert s.tracks[lane].patch==.Guitar && bend>= -3.0 && bend<=3.0
+    s.put(lane,at,midi,length,gain)
+    let last = s.tracks[lane].notes.len()-1
+    s.tracks[lane].notes[last].bend=bend
+    s.tracks[lane].notes[last].palm=palm
 }

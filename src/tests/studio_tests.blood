@@ -383,3 +383,36 @@ test "vowel shaping keeps pitch, duration and both diphone boundaries" {
     let short = shape_vowel(wave.items.slice(0,99),55.35,1.5)
     for i in 0..short.len() { assert short[i]==wave[i] }
 }
+
+test "a double stop bends only the lower string and shares a tape echo" {
+    let s = Score { title: "Pick", bpm: 125, bars: 1 }
+    let id = s.track("Electric",.Guitar,0.5,0.0,0.0)
+    rake(mut s,id,0.0,60,65,2.0,1.0,1.75)
+    let first = s.tracks[id].notes[0]
+    let second = s.tracks[id].notes[1]
+    assert first.bend==1.75 && second.bend==0.0 && first.start<second.start
+    let x = Vec.filled<f32>(9700,0.0)
+    x[0]=1.0
+    combo(mut x)
+    let echoed: f32 = 0.0
+    for j in 4831..4891 { echoed+=x[j]*x[j] }
+    assert x[4830].abs()<0.00001 && echoed>0.0001
+}
+
+test "palm muting shortens a sustain while keeping the same note on the grid" {
+    let s = Score { title: "Knock", bpm: 125, bars: 1 }
+    let id = s.track("Guitar",.Guitar,0.4,0.2,0.15)
+    s.pick(id,0.0,55,4.0,1.0)
+    s.pick(id,0.0,55,4.0,1.0,0.0,true)
+    let a = Vec.filled<f32>(20000,0.0)
+    let b = Vec.filled<f32>(20000,0.0)
+    six_string(mut a,s.tracks[id].notes[0])
+    six_string(mut b,s.tracks[id].notes[1])
+    let open: f32 = 0.0
+    let damped: f32 = 0.0
+    for i in 7600..18000 {
+        open+=a[i]*a[i]
+        damped+=b[i]*b[i]
+    }
+    assert open>25.0*damped && damped>0.0
+}

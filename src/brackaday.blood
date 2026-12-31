@@ -4,14 +4,14 @@ namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Brackaday!", credit: "Coupe de Voom · Take 10",
+        title: "Brackaday!", credit: "Coupe de Voom · Take 11",
         bpm: 125, bars: 72, seed: 6027, master: 1.05, warmth: 0.82
     }
     let lead = s.track("Caller", .Speech,     0.624, 0.00, 0.26)
     let mob = s.track("Crowd", .Gang,         0.51, -0.13, 0.33)
     let horns = s.track("Brass", .Brass,      0.21,  0.27, 0.31)
     let piano = s.track("Piano", .Piano,      0.236,-0.29, 0.18)
-    let guitar = s.track("Guitar", .Guitar,   0.187, 0.36, 0.29)
+    let guitar = s.track("Guitar", .Guitar,   0.324, 0.36, 0.19)
     let bass = s.track("Bass", .DoubleBass,   0.453, 0.00, 0.088)
     let feet = s.track("Stomp", .Stomp,       0.48,  0.00, 0.14)
     let drum = s.track("Snare", .Slack,       0.343, 0.03, 0.19)
@@ -44,9 +44,11 @@ pub fn compose() -> Score {
 
     // For one bar only, the car and the sales pitch are the rhythm section.
     for lane in [horns,bass,piano,drum,metal,feet,hands] { s.level(lane,0,1,0.0) }
-    s.level(guitar,0,10,0.0)
-    s.level(guitar,10,16,0.36)
-    s.level(guitar,16,24,0.73)
+    s.level(guitar,0,6,0.0)
+    s.level(guitar,6,8,0.72)
+    s.level(guitar,8,10,0.0)
+    s.level(guitar,10,16,0.53)
+    s.level(guitar,16,24,0.78)
     s.level(guitar,24,32,1.18)
     s.level(guitar,32,38,0.0)
     s.level(guitar,40,48,0.0)
@@ -493,32 +495,58 @@ fn conversation(mut s: Score, lead: u64, mob: u64) {
     s.chant(lead,1130.0,taxi(),53,"95","32",1.12)
 }
 
-/// Short offbeat strokes answer the piano. On the second verse a pair
-/// of strings bends up to meet the voice before the horns take over.
-fn chop(mut s: Score, id: u64, t: f64, root: u64, v: f64) {
-    s.put(id,t,root+19,0.54,v)
-    s.put(id,t+0.057,root+24,0.57,v*0.78)
+/// Two adjacent strings. Hold the top note still while the lower
+/// string bends into tune. Leave a short gap between pick strokes.
+fn rake(mut s: Score, id: u64, at: f64, lower: u64, upper: u64, length: f64, gain: f64, bend: f64 = 0.0) {
+    s.pick(id,at,lower,length,gain,bend)
+    s.pick(id,at+0.061,upper,length*0.94,gain*0.78)
 }
 
+/// The driver hears a smooth gear change. The guitarist hears the
+/// two cylinders missing, so two low knocks interrupt each rising pair.
 fn guitar_take(mut s: Score, id: u64) {
     s.tape(id,24)
     for bar in 0..24 {
         let r = root(bar)
         let t = bar.to_f64()*16.0
-        if bar==23 { chop(mut s,id,t,r,1.08) }
-        if bar%4==1 || bar%4==3 {
-            s.put(id,t+6.17,r+22,2.28,0.97)
-            s.put(id,t+6.25,r+19,2.08,0.77)
-            s.put(id,t+9.16,r+19,1.44,0.84)
-            if bar%4==1 { s.put(id,t+11.98,r+12,2.61,0.89) }
+        let off = skip(bar)
+        let third = if r==38 { 3 } else { 4 }
+        if bar%8==7 {
+            rake(mut s,id,t,r+19,r+24,0.58,1.05)
+            s.pick(id,t+4.05,r+12,0.76,0.68,0.0,true)
+            s.pick(id,t+4.0+off,r+12,0.61,0.74,0.0,true)
+            s.pick(id,t+7.90,r+22,1.75,1.02,1.15)
+            s.pick(id,t+8.0+off,r+19,1.12,0.83)
+            s.pick(id,t+11.85,r+12+third,1.41,0.87,0.53)
+            s.pick(id,t+12.0+off,r+12,1.28,1.05)
+        } else if bar%4==0 {
+            // Thumb and fingers alternate under the first two questions.
+            s.pick(id,t+0.045,r+12,0.97,0.77,0.0,true)
+            rake(mut s,id,t+off+0.02,r+19,r+24,0.58,0.87)
+            s.pick(id,t+4.11,r+19,0.70,0.71,0.0,true)
+            rake(mut s,id,t+4.0+off,r+22,r+24+third,1.42,1.00,1.7)
+            s.pick(id,t+8.06,r+12,0.83,0.76,0.0,true)
+            s.pick(id,t+8.0+off,r+12,0.57,0.69,0.0,true)
+            rake(mut s,id,t+12.07,r+19,r+24,0.62,0.77)
+        } else if bar%4==1 {
+            s.pick(id,t+off,r+12,0.74,0.82,0.0,true)
+            rake(mut s,id,t+4.0+off+0.02,r+22,r+24+third,2.64,0.99,1.93)
+            rake(mut s,id,t+9.74,r+19,r+24,0.69,0.84)
+            s.pick(id,t+11.99,r+12+third,1.33,0.93,0.43)
+            s.pick(id,t+12.0+off,r+12,0.94,0.76)
+        } else if bar%4==2 {
+            rake(mut s,id,t+off,r+19,r+24,0.79,0.84)
+            s.pick(id,t+4.0+off,r+12,0.78,0.78,0.0,true)
+            s.pick(id,t+8.02,r+12,0.63,0.83,0.0,true)
+            rake(mut s,id,t+8.0+off,r+19,r+24,0.64,0.94)
+            rake(mut s,id,t+11.82,r+22,r+24+third,2.82,1.02,1.55)
         } else {
-            chop(mut s,id,t+2.17,r,0.72)
-            chop(mut s,id,t+6.15,r,0.87)
-            chop(mut s,id,t+10.22,r,0.63)
-            if bar%4==2 {
-                s.put(id,t+12.08,r+19,0.90,0.80)
-                s.put(id,t+14.21,r+22,1.37,1.0)
-            }
+            s.pick(id,t+off,r+19,1.62,0.88)
+            rake(mut s,id,t+4.12,r+22,r+24+third,0.74,0.86)
+            rake(mut s,id,t+4.0+off,r+22,r+24+third,0.74,0.87)
+            rake(mut s,id,t+7.88,r+24,r+31,2.96,1.07,1.39)
+            s.pick(id,t+11.92,r+22,1.46,0.91)
+            s.pick(id,t+12.0+off,r+19,1.14,0.87)
         }
     }
 }

@@ -1,0 +1,116 @@
+namespace bloodtracks
+
+/// Model the velocity at two magnetic pickups. Pick position controls
+/// which string modes ring, pickup position controls how much of each
+/// one we hear. Blend in a little of the neck pickup.
+fn twang(mut body: [f64], mut edge: [f64], hz: f64, pick: f64, bridge: f64) {
+    let power: f64 = 0.0
+    for j in 1..39 {
+        let k = j.to_f64()
+        let f = k*hz
+        if f>=12500.0 { break }
+        let magnets = between(sine(0.5*k*bridge),sine(0.5*k*bridge*2.53),0.075)
+        let amplitude = sine(0.5*k*pick)*magnets/k
+        let rounded = 1.0/(1.0+f*f/60900000.0)
+        let a = amplitude*rounded*ramp((12500.0-f)/2700.0)
+        let dark = 1.0/(1.0+f*f/655000.0)
+        power+=a*a
+        for i in 0..256 {
+            let v = sine(i.to_f64()*k/256.0)
+            body[i]+=v*a*dark
+            edge[i]+=v*a*(1.0-dark)
+        }
+    }
+    let gain = 0.67/std.f64.max(0.12,power.sqrt())
+    for i in 0..256 {
+        body[i]*=gain
+        edge[i]*=gain
+    }
+    body[256]=body[0]
+    edge[256]=edge[0]
+}
+
+@inline fn guitar_wave(table: [f64], phase: f64) -> f64 {
+    let u = phase*256.0
+    let i = u.to_u64()
+    between(table[i],table[i+1],u-i.to_f64())
+}
+
+/// The string sustains after the plectrum leaves it. High harmonics
+/// go first, much faster when the picking hand rests on the bridge.
+fn six_string(mut out: [f32], e: Event) {
+    let rng = Noise { state: e.seed }
+    let hz = std.f64.clamp(pitch(e.midi),41.0,3951.0)
+    let n = length(out,e,e.gate+0.24)
+    let body: [f64;257] = [0.0;257]
+    let edge: [f64;257] = [0.0;257]
+    // At higher frets the same pickup is farther along the sounding length.
+    let scale = 1.0+0.33*ramp((hz-182.0)/217.0)
+    let pluck = scale*(0.24+0.036*rng.next())
+    twang(mut body,mut edge,hz,pluck,scale*0.066)
+    let muted = e.palm
+    let pick = Svf.new(3790.0+680.0*rng.next(),1.16)
+    let box = Svf.new(440.0,0.92)
+    let bright = Svf.new(3825.0,1.24)
+    let post = Svf.new(4160.0,0.78)
+    let low = Svf.new(108.0,0.75)
+    let plain = Osc {}
+    let steel = Osc {}
+    let power = ramp((e.gain-0.56)/0.62)
+    let damp = decay(if muted { 0.060 } else { 0.67 })
+    let lose = decay(if muted { 0.0136 } else { 0.058 })
+    let cut = decay(if muted { 0.015 } else { 0.042 })
+    let air = decay(0.0041)
+    let width = std.f64.clamp(e.gate*0.44,0.041,0.122)
+    let start = (-e.bend*0.057762265).exp()-1.0
+    let spring = 0.009+0.004*rng.next()+0.005*power
+    let ring: f64 = 1.0
+    let wire = 1.26*(0.74+0.47*power)
+    let contact: f64 = 1.0
+    let level = if muted { 1.16 } else { 1.0 }
+    let bias = limit(0.056)
+    let touch = 0.03+0.024*rng.next()
+    let finger = if muted { 0.012 } else { touch+0.032*e.bend.abs() }
+    let release = Svf.new(1720.0+610.0*rng.next(),1.73)
+    let rate = 5.7+0.28*rng.next()
+    for i in 0..n {
+        let t = i.to_f64()/RATE
+        let bend = ramp(1.0-t/width)
+        let motion = if muted { 0.0 } else { 0.007*sine(t*rate)*ramp((t-0.066)*6.0) }
+        // The fretting hand relaxes after the note. A stopped string
+        // makes a brief, pitched scrape as the finger lifts.
+        let lift = ramp((t-e.gate)/0.074)
+        let freq = hz*(1.0+start*bend*bend*(3.0-2.0*bend)+spring*ramp(1.0-t*22.0)+motion-lift*finger)
+        let a = guitar_wave(body,plain.step(freq))
+        let b = guitar_wave(edge,steel.step(freq*1.00114))
+        let noise = pick.run(rng.next()).band*0.29*contact
+        let scrape = 0.35*finger*release.run(rng.next()).band*lift*(1.0-lift)*4.0
+        let input = (a*ring+b*wire)*ramp(t*1200.0)+noise+scrape
+        let y = input+1.61*bright.run(input).band+0.165*box.run(input).band
+        let driven = limit(y*1.55*(0.73+0.42*power)+0.056)-bias
+        let cabinet = post.run(driven).low
+        let band = low.run(cabinet)
+        let output = band.high+0.67*band.band
+        add(mut out,e,i,n,level*0.70*output)
+        wire*=lose
+        ring*=damp
+        contact*=air
+        if t>e.gate { ring*=cut; wire*=cut }
+    }
+}
+
+/// Double stops share a small combo. The first tape reflection has
+/// less top end than the dry notes, especially on a muted string.
+fn combo(mut take: [f32]) {
+    let delay: [f32;4831] = [0.0;4831]
+    let tape = Svf.new(3290.0,0.71)
+    let cabinet = Svf.new(4670.0,0.74)
+    for i in 0..take.len() {
+        let at = i%4831
+        let slap = delay[at].to_f64()
+        let dry = take[i].to_f64()
+        let amp = limit(1.14*dry+0.26*slap)
+        delay[at]=tape.run(dry+0.12*slap).low.to_f32()
+        take[i]=cabinet.run(amp).low.to_f32()
+    }
+}

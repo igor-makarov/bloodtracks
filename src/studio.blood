@@ -26,6 +26,7 @@ fn render_take(t: Track, mut dst: [f32], bank: [u8], words: [Reading]) {
     if t.patch==.Speech || t.patch==.Gang { speak(t,mut dst,bank,words); return }
     if t.patch==.Lead || t.patch==.Choir { perform(t,mut dst); return }
     for event in t.notes { play_note(mut dst,event,t.patch) }
+    if t.patch==.Guitar { combo(mut dst) }
     if t.patch==.Slack || t.patch==.Stomp || t.patch==.Clap { live_room(mut dst) }
 }
 

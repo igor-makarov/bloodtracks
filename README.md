@@ -4,9 +4,9 @@
 
 Bloodtracks is a code-first music workstation written in [Blood](https://blood-lang.org/). Write a song in `compose()`, then build a native renderer or a browser player from that same function. All persistent musical decisions live in Blood source.
 
-**Brackaday! · Take 10** is an original hot-rod parody in 72 bars at 125 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All thirteen tracks, including the sputtering starter, are played by Blood in the browser. The voices use a 1.47 MB bank of individual sound transitions.
+**Brackaday! · Take 11** is an original hot-rod parody in 72 bars at 125 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All thirteen tracks, including the sputtering starter, are played by Blood in the browser. The voices use a 1.47 MB bank of individual sound transitions.
 
-Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/#chase). The [breakdown](https://bloodtracks.thedarkchef.workers.dev/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. Compare [Take 09](https://github.com/igor-makarov/bloodtracks/tree/e1904669678f8891a843e70d37a247178b5fe2f8) for the earlier vocal phrasing.
+Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/#chase). The [breakdown](https://bloodtracks.thedarkchef.workers.dev/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. Compare [Take 10](https://github.com/igor-makarov/bloodtracks/tree/da43410305828b5fbfdbcdd5845e6765275e0f30) for the earlier guitar part.
 
 ## Play and inspect
 
@@ -62,6 +62,7 @@ pub fn compose() -> Score {
 
 - `track(name, patch, gain, pan, send)` returns a lane index. Pan ranges from −1 to 1. Send feeds the room and slapback.
 - `put(lane, step, midi, length, gain, syllable)` adds a note. Positions and lengths are in sixteenth notes. Fractional positions are allowed. The syllable is optional.
+- `pick(lane, step, midi, length, gain, bend, palm)` plays one guitar string. Bend is optional and measured in semitones below the target pitch at the start. Set palm to true for a damped note.
 - `grid(lane, step, pattern)` reads `X` as an accent, `x` as a hit, `+` as a ghost note, `o` as a longer hit and `.` as a rest.
 - `section(bar, label)` marks a zero-based bar. Add markers in order. The player numbers bars from one.
 - `tape(lane, bars)` sets the length of a repeating take before its first note. Choose a whole number of frames, such as six bars at 108 BPM. A note starts inside the take and its release can spill across the seam. The tape wraps up to two seconds of tail.
@@ -73,7 +74,9 @@ For example, replace the voice note in the example with `s.line(vox, t+4.0, "ski
 
 In [Chase](https://bloodtracks.thedarkchef.workers.dev/#chase), the piano and tenor sax trade two-bar phrases. The sax synthesizes a pair of harmonic tables for each note and blends them as breath pressure rises. Push the note gain above 0.89 to introduce a growl. The relative strength of low harmonics was informed by [UNSW's tenor saxophone measurements](https://www.phys.unsw.edu.au/music/saxophone/tenor/index.html). The patch uses no recordings.
 
-The 27 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Piano, Guitar, Organ, Tine, Bell, Pluck, Motor, DoubleBass and CarHorn](src/keys.blood), [Tenor](src/tenor.blood), [Lead and Choir](src/voice.blood), and [Speech and Gang](src/sampler.blood).
+Listen to the [guitar under the hood](https://bloodtracks.thedarkchef.workers.dev/#hood). In `rake`, the lower string bends while the upper one holds its pitch. Muted thumb strokes answer the motor. The [guitar](src/guitar.blood) models where the pick and two pickups meet the string. All the notes on one track share a small amplifier and a 101 ms tape echo.
+
+The 27 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Piano, Organ, Tine, Bell, Pluck, Motor, DoubleBass and CarHorn](src/keys.blood), [Guitar](src/guitar.blood), [Tenor](src/tenor.blood), [Lead and Choir](src/voice.blood), and [Speech and Gang](src/sampler.blood).
 
 The `.Motor` patch uses the note frequency as the peak firing rate of eight cylinders. Each pulse excites a pair of resonant filters. Notes shorter than 450 ms cough and die. Longer notes open the throttle and coast back down. The separate `.CarHorn` patch pairs two diaphragms with a small delay between attacks.
 

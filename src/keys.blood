@@ -149,49 +149,6 @@ fn upright(mut out: [f32], e: Event) {
     }
 }
 
-/// Slapped flatwound strings through a small, overdriven combo.
-/// Six partials, with pick position, palm muting and a bent attack.
-fn six_string(mut out: [f32], e: Event) {
-    let rng = Noise { state: e.seed }
-    let bright = e.gate>0.15
-    let open = if bright { 1.0 } else { 0.46 }
-    let body = Svf.new(660.0,0.75)
-    let cab = Svf.new(3680.0,0.71)
-    let bite = Svf.new(2130.0,1.32)
-    let p = Osc {}
-    let q = Osc {}
-    let hz = pitch(e.midi)
-    let n = length(out,e,e.gate+0.12)
-    let pull = if e.gain>0.91 { -0.088 } else { 0.016+0.011*rng.next() }
-    let timing = 16.0+2.0*rng.next()
-    let fade = decay(0.54*open)
-    let edge = decay(0.108*open)
-    let cut = decay(0.024)
-    let ring: f64 = 1.0
-    let wire: f64 = 1.0
-    let pick: f64 = 1.0
-    let pluck = decay(0.006)
-    for i in 0..n {
-        let t = i.to_f64()/RATE
-        let freq = hz*(1.0+pull*ramp(1.0-t*timing)+0.009*sine(t*5.46)*ramp(t*5.0))
-        let a = p.step(freq)
-        let b = q.step(freq*2.002)
-        let string = 0.65*sine(a)+0.38*sine(b)+0.29*sine(3.0*a)
-        let steel = 0.24*sine(2.0*b)-0.21*sine(5.0*a)+0.11*sine(3.0*b)
-        let noise = rng.next()*pick
-        let input = (string*ring+steel*wire)*ramp(t*870.0)+0.38*noise
-        let overtone = bite.run(input).band
-        let cone = cab.run(limit((input+0.46*overtone)*2.19)).low
-        let y = cone+0.46*body.run(cone).high
-        add(mut out,e,i,n,0.65*y)
-        pick*=pluck
-        wire*=edge
-        ring*=fade
-        if t>e.gate { ring*=cut; wire*=cut }
-    }
-}
-
-
 /// The cylinders share a crankshaft. Alternating banks send a slightly
 /// different pulse down the exhaust. Short notes cough, long ones rev.
 fn motor(mut out: [f32], e: Event) {
