@@ -1,12 +1,21 @@
-Voice recordings by wik_wav
-Source: https://huggingface.co/datasets/wik-wav/lem-singing-corpus/tree/b0abb62885d662d718af017afff75cea94f4fff8/utau
-License: Creative Commons Attribution 4.0 International (CC BY 4.0)
-https://creativecommons.org/licenses/by/4.0/
+Brackaday! · Take 15
 
-The three .btv files in Bloodtracks use the original English phoneme
-recordings in Quoll (A2 and E3), Civet (A2, E3 and A3) and Phascogale
-(E3 and A3). The sounds were selected,
-trimmed, resampled, filtered, levelled, pitch analysed, spliced where needed and encoded
-as IMA ADPCM. Blood resynthesizes the timing and pitch at playback.
-Only the recorded sounds and their timing labels were used. The character,
-artwork and synthetic extension are excluded. No endorsement is implied.
+Synthetic vocals performed from the original Blood score.
+
+Caller and lower crowd response
+Alex Floarea -ETERNAL- for DiffSinger, v108 by AlexFloareaVT
+https://github.com/AlexFloareaVT/Alex_Floarea_DS
+Vocoder tgm_hifigan_v107 by tigermeat
+Credits for the training corpora and vocoder are in the instrument release.
+
+Upper crowd response
+CHiAKi (DiffSinger), v1.8.3 by Suzukaze Chiaki
+Vocoder chiaki_vocoder_2026.12.2 by Chiaki.C
+https://chiaki.ch/en/character/chiaki
+https://huggingface.co/chiakic/chiaki-diffsinger/tree/f4d69e5f1640d11328973c00a609455350479ed4
+The terms for this version are in Chiaki.zip, Chiaki/terms.txt, dated 2026-12-07.
+
+The three BTV4 files contain generated, levelled, compressed audio and
+note markers for Brackaday! They do not contain the singers' models,
+training data, artwork or a mixed recording. The instruments are separate
+projects with their own terms. No endorsement by their creators is implied.

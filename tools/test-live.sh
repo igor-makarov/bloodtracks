@@ -14,6 +14,9 @@ from pathlib import Path
 import re
 p = Path('src/brackaday.blood')
 text = p.read_text().replace('Brackaday!', 'Second take')
+# Revoice the rally during playback. Only the Blood module and its source
+# should need to travel when an existing word gets new pitches and spans.
+text = text.replace('"4422049","2121216"', '"4422744","2122125"')
 bpm = int(re.search(r'bpm: (\d+)',text)[1])
 lines = text.replace(f'bpm: {bpm}', 'bpm: 120' if bpm!=120 else 'bpm: 128').splitlines()
 a = next(i for i,s in enumerate(lines) if 'let lead = s.track' in s)

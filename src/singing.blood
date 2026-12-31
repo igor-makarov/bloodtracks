@@ -1,0 +1,102 @@
+namespace bloodtracks
+
+/// The mouth opens before the beat. A tap can fit between two short
+/// syllables, but the air in "sheeza" needs almost a whole sixteenth.
+fn lead_in(a: Articulation) -> f64 {
+    let c = a.id
+    if c==phone_id("sh") || c==phone_id("s") { 0.134 }
+    else if c==phone_id("f") || c==phone_id("th") { 0.114 }
+    else if c==phone_id("r") || c==phone_id("l") { 0.054 }
+    else if c==phone_id("hh") || c==phone_id("w") { 0.090 }
+    else if c==phone_id("n") || c==phone_id("m") { 0.069 }
+    else { 0.081 }
+}
+
+/// Half-open intervals. Each note runs to the following vowel.
+@derive(Copy)
+struct SungNote {
+    at: f64, end: f64, pitch: f64, stress: u64, crack: bool
+}
+
+fn singing_notes(e: Event, phones: [Articulation]) -> Vec<SungNote> {
+    let lengths = durations(phones,e.gate,e.pickup)
+    let notes: Vec<SungNote> = []
+    let t = 0.0
+    for i in 0..phones.len() {
+        let p = phones[i]
+        if p.vowel {
+            if !notes.is_empty() {
+                let last = notes.len()-1
+                notes[last].end=t
+            }
+            notes.push(SungNote {
+                at:t, end:e.gate, pitch:e.midi.to_f64()+p.semitones,
+                stress:p.stress, crack:p.hiccup
+            })
+        }
+        t+=lengths[i]
+    }
+    notes
+}
+
+fn ease(x: f64) -> f64 {
+    let t = ramp(x)
+    t*t*(3.0-2.0*t)
+}
+
+fn bump(x: f64) -> f64 { (-x*x).exp() }
+
+/// MIDI pitch at the microphone. Prepare a leap in the previous syllable,
+/// go slightly past the target and let the voice settle before adding vibrato.
+/// A hiccup momentarily flips register. A question turns up at the end.
+fn singing_pitch(notes: [SungNote], t: f64, delivery: Delivery, question: bool,
+                 variation: f64) -> f64 {
+    let belt = delivery==.Belt
+    let soft = delivery==.Soft
+    let first = notes[0]
+    let attack = if belt { 3.9 } else if soft { 1.85 } else { 2.9 }
+    let y = first.pitch-attack*(1.0-ease((t-first.at+0.046)/0.129))
+    for i in 0..notes.len() {
+        let note = notes[i]
+        let a = t-note.at
+        let b = note.end-t
+        let span = note.end-note.at
+        let phase = variation+0.377*i.to_f64()
+        let accent = if note.stress==2 { 1.0 } else if note.stress==1 { 0.74 } else { 0.42 }
+        if i>0 {
+            let prior = notes[i-1]
+            let jump = note.pitch-prior.pitch
+            let before = std.f64.min((prior.end-prior.at)*0.58,0.057+0.006*jump.abs())
+            let after = std.f64.min(span*0.43,0.044+0.005*jump.abs())
+            let u = a+0.008*sine(phase)
+            y += jump*ease((u+before)/(before+after))
+            let sign = if jump<0.0 { -1.0 } else { 1.0 }
+            let edge = sign*std.f64.min(0.84,0.27+0.115*jump.abs())*(0.59+accent*0.45)
+            y += edge*(bump((u-after)/0.039)-0.66*bump((u+before)/0.037))
+        }
+        if a<0.0 || b<0.0 { continue }
+        let sustain = ease((a-0.114)/0.196)*ease(b/0.078)
+        let rate = 5.37+0.29*sine(phase)+0.66*a
+        let depth = if belt { 0.51 } else if soft { 0.26 } else { 0.37 }
+        y += sustain*depth*sine(rate*a+phase)
+        y += accent*ease(a/0.082)*ease(b/0.094)*(0.21*sine(1.76*a+phase)-0.065)
+        if note.crack {
+            y += 6.7*bump((b-std.f64.min(0.160,span*0.42))/0.039)
+        }
+    }
+    let last = notes[notes.len()-1]
+    let width = std.f64.min(last.end-last.at,if question { 0.198 } else { 0.139 })
+    let fall = if question { 2.94 } else if belt { -3.05 } else { -2.07 }
+    y += fall*ease((t-last.end+0.84*width)/width)
+    y+0.083*sine(8.13*t+variation)+0.036*sine(13.61*t+variation)
+}
+
+/// One key per pronunciation. Timing, melody, level, captions and track
+/// order may all change without invalidating the underlying recording.
+fn pronunciation(sounds: str) -> u64 {
+    let key: u64 = 0
+    for i in 0..sounds.len() {
+        key=(key*131+sounds.byte(i).to_u64()+1)%4294967291
+    }
+    key
+}

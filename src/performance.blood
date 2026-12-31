@@ -1,0 +1,146 @@
+namespace bloodtracks
+
+/// BTV4 keeps continuous articulation across consonants, with a timing
+/// and pitch marker for every vowel. Each layer is one singer in one role.
+/// The three downloads concatenate into a sequence of independent layers.
+fn singer_take(bank: [u8], role: u64, key: u64, notes: [SungNote], style: Delivery, inhale: bool) -> u64 {
+    let base: u64 = 0
+    let chosen = bank.len()
+    let best = 1.0e12
+    let delivery: u64 = if style==.Plain { 0 } else if style==.Belt { 1 } else { 2 }
+    if inhale { delivery+=3 }
+    while base<bank.len() {
+        assert base+16<=bank.len() && read32(bank,base)==878072898
+        let bytes=read32(bank,base+4)
+        let count=read32(bank,base+12)
+        assert bytes>=16+32*count && base+bytes<=bank.len()
+        if read32(bank,base+8)==role {
+            for j in 0..count {
+                let at=base+16+32*j
+                if read32(bank,at)!=key || read32(bank,at+8)!=notes.len() { continue }
+                let pos=at+read32(bank,at+4)
+                assert pos+8*notes.len()<=base+bytes
+                let cost = if read32(bank,at+28)==delivery { 0.0 } else { 1000.0 }
+                let span=read32(bank,at+24).to_f64()
+                for i in 0..notes.len() {
+                    let pitch=read32(bank,pos+8*i+4).to_f64()/100.0
+                    let fraction=read32(bank,pos+8*i).to_f64()/span
+                    cost+=(notes[i].pitch-pitch).abs()
+                    cost+=24.0*(notes[i].at/notes[notes.len()-1].end-fraction).abs()
+                }
+                if cost<best { best=cost; chosen=at }
+            }
+        }
+        base+=bytes
+    }
+    assert chosen<bank.len()
+    chosen
+}
+
+struct Point { source: u64, target: u64, rate: f64 }
+
+/// Only used if a note or tempo changed after recording. Advance at the
+/// new pitch, tracking where the old syllable boundaries end up.
+fn retune(samples: [f32], mut points: [Point]) -> Vec<f32> {
+    let result: Vec<f32> = []
+    let pos = 0.0
+    let index: u64 = 0
+    while pos<samples.len().to_f64()-1.0 {
+        while index+1<points.len() && pos>=points[index+1].source.to_f64() {
+            index+=1
+            points[index].source=result.len()
+        }
+        let before=points[index].rate
+        let speed=before
+        if index+1<points.len() {
+            let next=points[index+1]
+            let t=ease(1.0-(next.source.to_f64()-pos)/1560.0)
+            speed+=t*(next.rate-before)
+        }
+        let i=pos.to_u64()
+        result.push(samples[i]+(pos-i.to_f64()).to_f32()*(samples[i+1]-samples[i]))
+        pos+=speed
+    }
+    for i in index+1..points.len() { points[i].source=result.len() }
+    result
+}
+
+/// A 20 ms hop with one hop of overlap. Match waves near each target
+/// grain and realign on the next vowel so timing errors never accumulate.
+fn align_song(src: [f32], points: [Point]) -> Vec<f32> {
+    let total=points[points.len()-1].target
+    let output=Vec.filled<f32>(total+960,0.0)
+    let p: u64 = 0
+    let i: u64 = 0
+    while i<total {
+        while p+2<points.len() && points[p+1].target<=i { p+=1 }
+        let a=points[p]
+        let b=points[p+1]
+        let ideal=a.source+(i-a.target)*(b.source-a.source)/std.num.max(1u64,b.target-a.target)
+        let goal=std.num.min(ideal,src.len()-960)
+        let k=if i==0 { 0u64 } else { seam(src,goal,output.items.slice(i,i+480)) }
+        for j in 0..480 {
+            let w=if i==0 { 1.0f32 } else { j.to_f32()/480.0 }
+            output[i+j]+=w*(src[k+j]-output[i+j])
+            output[i+480+j]=src[k+480+j]
+        }
+        i+=480
+    }
+    output
+}
+
+fn sing_sample(mut dst: [f32], e: Event, bank: [u8], word: Reading, role: u64) {
+    let notes=singing_notes(e,articulate(word.sounds,e.shape,e.spans))
+    let at=singer_take(bank,role,pronunciation(word.sounds),notes,e.delivery,e.inhale)
+    // Stored offsets are relative to the entry, so layers can move freely.
+    let grid=at+read32(bank,at+4)
+    let start=at+read32(bank,at+12)
+    let count=read32(bank,at+16)
+    let pad=read32(bank,at+20)
+    let gate=read32(bank,at+24)
+    assert count>=960 && start+(count+1)/2<=bank.len() && pad+gate<=count
+    let pcm=unpack(bank,start,count)
+    let frames=(e.gate*24000.0).round().to_u64()
+    let size=count-gate+frames
+    let altered=frames!=gate
+    let shifted=false
+    let points: Vec<Point> = []
+    for j in 0..notes.len() {
+        let pos=grid+j*8
+        let delta=notes[j].pitch-read32(bank,pos+4).to_f64()/100.0
+        let ratio=(std.f64.clamp(delta,-24.0,24.0)*0.057762265).exp()
+        let source=pad+read32(bank,pos)
+        let target=pad+(notes[j].at*24000.0).round().to_u64()
+        if j==0 { points.push(Point { source:0, target:0, rate:ratio }) }
+        points.push(Point { source, target, rate:ratio })
+        if delta.abs()>0.005 { shifted=true }
+        if source!=target { altered=true }
+    }
+    let last=points[points.len()-1].rate
+    points.push(Point { source:pad+gate, target:pad+frames, rate:last })
+    points.push(Point { source:count, target:size, rate:last })
+    if shifted { pcm=retune(pcm,mut points) }
+    if (altered || shifted) && pcm.len()>=960 { pcm=align_song(pcm,points) }
+
+    // The response has two independent mouths. Let the higher voice
+    // arrive just behind the lower one. The caller keeps the centre mic.
+    let lag=if role==2 { 538u64 } else { 0u64 }
+    let gain=e.gain*(if role==0 { 1.0 } else if role==1 { 0.89 } else { 0.63 })
+    let hp=Svf.new(if role==0 { 106.0 } else { 128.0 },0.72)
+    let edge=Svf.new(2670.0,0.82)
+    let body=Svf.new(2060.0,0.71)
+    let n=2*(std.num.min(size,pcm.len())-1)
+    for j in 0..n {
+        let clock=e.start+lag+j
+        if clock<2*pad { continue }
+        let k=clock-2*pad
+        if k>=dst.len() { break }
+        let a=pcm[j/2]
+        let x=if j%2==0 { a } else { 0.5f32*(a+pcm[j/2+1]) }
+        let dry=hp.run(x.to_f64()).high
+        let tape=limit(1.88*(dry+0.31*edge.run(dry).band))
+        let presence=tape+0.39*body.run(tape).high
+        let window=ramp(j.to_f64()/440.0)*ramp((n-j).to_f64()/1540.0)
+        dst[k]+=(gain*window*presence).to_f32()
+    }
+}

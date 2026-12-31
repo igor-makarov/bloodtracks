@@ -3,6 +3,44 @@ namespace bloodtracks
 /// The native entry point uses the same functions as the browser worker.
 fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let name = if args.is_empty() { "inspect" } else { args[0].clone() }
+    if name=="casting" {
+        let s=compose()
+        for lane in 0..s.tracks.len() {
+            let role=s.tracks[lane].patch
+            if role!=.Speech && role!=.Gang { continue }
+            for e in s.tracks[lane].notes {
+                let r=s.readings[e.unit]
+                let how=std.text.show(e.delivery)
+                let key = pronunciation(r.sounds)
+                let phones = articulate(r.sounds,e.shape,e.spans)
+                let notes = singing_notes(e,phones)
+                let frames = ""
+                let boundary = 0.0
+                for length in durations(phones,e.gate,e.pickup) {
+                    boundary+=length
+                    let stop=(boundary*24000.0).round().to_u64()
+                    frames="${frames}${stop},"
+                }
+                let question = r.sounds.byte(r.sounds.len()-1)=='?'
+                let variation = (key%307).to_f64()/307.0
+                let grid = ""
+                for n in notes {
+                    let start=(n.at*24000.0).round().to_u64()
+                    let pitch=(n.pitch*100.0).round().to_u64()
+                    grid="${grid}${start}:${pitch},"
+                }
+                let curve = ""
+                let steps = (e.gate*200.0).to_u64()+2
+                for j in 0..steps {
+                    let pitch = singing_pitch(notes,j.to_f64()/200.0,e.delivery,question,variation)
+                    let cents = (pitch*100.0).round().to_i64()
+                    curve="${curve}${cents},"
+                }
+                std.sys.Stdio.write_out("${r.cast}\t${e.unit}\t${e.start}\t${e.gate}\t${e.pickup}\t${e.midi}\t${e.shape}\t${e.spans}\t${how}\t${e.gain}\t${e.syllable}\t${r.sounds}\t${key}\t${grid}\t${curve}\t${e.inhale}\t${frames}\n")?
+            }
+        }
+        return 0u8
+    }
     if name == "dictionary" {
         let score = compose()
         for word in score.readings {
@@ -11,7 +49,7 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
         return 0u8
     }
     if name != "render" && name != "inspect" && name != "check" {
-        std.sys.Stdio.eprintln("Usage: bloodtracks inspect | dictionary | check | render [mix.wav]")
+        std.sys.Stdio.eprintln("Usage: bloodtracks inspect | casting | dictionary | check | render [mix.wav]")
         return 2u8
     }
     let s = compose()

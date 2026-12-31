@@ -12,7 +12,7 @@ fn phone_id(name: str) -> u64 {
     else { name.byte(0).to_u64()+256*name.byte(1).to_u64() }
 }
 
-/// The low voice is Quoll. The response alternates Civet and Phascogale.
+/// Legacy BTV3 banks only. The low voice is Quoll. The response alternates Civet and Phascogale.
 fn colour(crowd: bool, member: u64) -> u64 {
     if !crowd { 0 } else { 1+member%2 }
 }
@@ -206,6 +206,7 @@ fn articulation(p: str, stress: u64) -> Articulation {
     let weight = if vowel {
         if stress==2 { 1.46 } else if stress==1 { 1.06 } else if p=="ax" { 0.52 } else { 0.79 }
     } else if p=="dx" { 0.033 } else if p=="SP" { 0.059 }
+      else if p=="t" { 0.107 } else if p=="d" { 0.075 }
       else if p=="k" { 0.073 } else if p=="v" { 0.072 } else if wide { 0.077 } else if p=="r" || p=="l" || p=="w" { 0.043 } else { 0.050 }
     Articulation { id: phone_id(p), vowel, stress, weight, rest: p=="SP" }
 }
@@ -517,6 +518,17 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
 
 fn speak(t: Track, mut dst: [f32], bank: [u8], words: [Reading]) {
     let crowd = t.patch==.Gang
+    if bank.len()>=16 && read32(bank,0)==878072898 {
+        for cue in t.notes {
+            let word=words[cue.unit]
+            if crowd {
+                sing_sample(mut dst,cue,bank,word,1)
+                sing_sample(mut dst,cue,bank,word,2)
+            } else { sing_sample(mut dst,cue,bank,word,0) }
+        }
+        if crowd { live_room(mut dst) }
+        return
+    }
     let voices: u64 = if crowd { 4 } else { 1 }
     for cue in t.notes {
         for who in 0..voices { actor(mut dst,cue,bank,words[cue.unit],who,crowd) }

@@ -4,9 +4,9 @@
 
 Bloodtracks is a code-first music workstation written in [Blood](https://blood-lang.org/). Write a song in `compose()`, then build a native renderer or a browser player from that same function. All persistent musical decisions live in Blood source.
 
-**Brackaday! · Take 14** is an original hot-rod parody in 72 bars at 125 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All fourteen tracks, including the sputtering starter, are played by Blood in the browser. The voices use a 1.48 MB bank of individual sound transitions.
+**Brackaday! · Take 15** is an original hot-rod parody in 72 bars at 125 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All fourteen tracks, including the sputtering starter, are played by Blood in the browser. The caller sings over the band and two voices answer him an octave apart.
 
-Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/#chase). [Shift through three gears](https://bloodtracks.thedarkchef.workers.dev/#gears) to hear the salesman get stuck on his own pitch. The [breakdown](https://bloodtracks.thedarkchef.workers.dev/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. Compare [Take 13](https://github.com/igor-makarov/bloodtracks/tree/c7ff85da054cd96710b9f6303a1491a37f329d9a) for the previous stereo mix and crowd.
+Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/#chase). [Shift through three gears](https://bloodtracks.thedarkchef.workers.dev/#gears) to hear the salesman get stuck on his own pitch. The [breakdown](https://bloodtracks.thedarkchef.workers.dev/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. Compare the [previous vocal sampler](https://github.com/igor-makarov/bloodtracks/tree/d8d095544591387e4182bc26d3783c5780bd1eee).
 
 ## Play and inspect
 
@@ -88,7 +88,7 @@ The `.DoubleBass` patch models a plucked string, two body resonances and the kno
 
 ## Write a vocal part
 
-Use `.Speech` for the caller or `.Gang` for four parts with small timing, tuning and octave differences. The caller uses Quoll. The four crowd parts alternate Civet and Phascogale. These are three timbres from the same recorded singer. In [diction.blood](src/diction.blood), `part` pairs a caption with its pronunciation. `fuse` joins syllables and `then` joins words with an optional breath. `automatic(gear, gear)` fits four, six, then eight syllables into the same three beats, leaving the fourth beat to the crowd. `crank` runs the first two syllables of the title as many times as the score asks before releasing the final vowel. The [score](src/brackaday.blood) gives each verse its own rhythm. In `count_off`, the crowd gets to three before the caller. In `under_the_hood`, the mechanic answers three questions. `odometer(3)` and `standstill(3)` generate the repeated syllables in the salesman's two speed claims.
+Use `.Speech` for Caller and `.Gang` for Crowd. Alex Floarea sings the lead and the lower answer in different vocal modes. CHiAKi sings the upper answer. In [diction.blood](src/diction.blood), `part` pairs a caption with its pronunciation. `fuse` joins syllables and `then` joins words with an optional breath. `automatic(gear, gear)` fits four, six, then eight syllables into the same three beats, leaving the fourth beat to the crowd. `crank` runs the first two syllables of the title as many times as the score asks before releasing the final vowel. The [score](src/brackaday.blood) gives each verse its own rhythm. In `count_off`, the crowd gets to three before the caller. In `under_the_hood`, the mechanic answers three questions. `odometer(3)` and `standstill(3)` generate the repeated syllables in the salesman's two speed claims.
 
 ```blood
 let lane = s.track("Answer", .Gang, 0.56, -0.14, 0.34)
@@ -101,25 +101,30 @@ s.chant(lane, 16.0, reply, 53, "952", "314", 1.08)
 
 `say(lane, step, word, length, level, key, shape, spans)` starts the entire utterance at the given step. The step and total length are in sixteenths. Use lowercase ARPAbet phones separated by spaces. A plus marks primary stress, a tilde adds a lighter accent, and `SP` marks a breath. A caret before a vowel adds a brief rockabilly hiccup near its release. Try `part("Voom","v + ^ uw m").ask()` or listen for the second question in [Static](https://bloodtracks.thedarkchef.workers.dev/#static). Each pitch digit gives a semitone offset from the MIDI key, with 5 as zero. In `say`, each duration digit is a relative weight for one vowel after consonants get their share. Omit the last two arguments for automatic phrasing. Run `./build/bloodtracks dictionary` to inspect all generated readings.
 
-Listen to the four singers on Crowd in [Gears](https://bloodtracks.thedarkchef.workers.dev/#gears). The first singer supplies a short burst of air on the P. The other three join within 17 ms. The vowel in “Push!” stretches towards “oo” as the crowd shouts over the motor.
-
-The optional last argument to `chant` and `say` is the [delivery](src/delivery.blood). Use `.Plain` for the default voice, `.Belt` for a rougher attack and `.Soft` for a breathy finish. These shape the vowels inside the existing cue. Timing and captions stay the same. Compare the opening boast with the two questions in Static.
+The optional delivery argument to `chant` and `say` selects `.Plain`, `.Belt` or `.Soft`. A final `true` after the delivery in `chant` requests an audible intake of breath before the pickup. Leave a little space after the previous line. The [melodic contour](src/singing.blood) sets the approach to the first note, prepares each leap and shapes the release. The two questions in [Static](https://bloodtracks.thedarkchef.workers.dev/#static) use the soft delivery. Listen for the register flip on the second one.
 
 ### Voicebank
 
-A diphone contains the end of one sound and the beginning of its neighbour. [The Blood sampler](src/sampler.blood) picks a pitch layer, decodes IMA ADPCM at 24 kHz and joins recordings inside each phoneme. The packer ranks alternative takes by how steadily the singer holds a vowel through each transition. On a sustained note the sampler slides one recording against the other until the waves line up, then stretches the vowel to its written length. Pitch bends follow the neighbouring notes and reset after a breath. The sampler compensates for the recorded pitch on each side of a join so the vowel settles on the written note after a scoop. Voiced consonants carry some of the pitch between adjacent vowels. The [vowel shaper](src/formants.blood) tracks individual pulses in both the caller and the crowd. Reshaping each pulse before changing playback speed keeps more of the original vowel sound on high and low notes. This uses the existing recordings in the browser.
+The [Blood sampler](src/performance.blood) uses 110 contextual samples, including 50 for Caller. The three BTV4 files in `assets/` contain mono 24 kHz IMA ADPCM audio with a marker and reference pitch for each vowel. A word can have multiple performances. When the score changes, Blood finds the closest performance of the pronunciation for that role, then retunes and stretches the individual syllables. Unchanged takes skip this processing. Blood places each event on the timeline, shapes the mic signal and mixes the voices with the band. There is no inference engine or complete song recording in the browser.
 
-An exhale can supply the tail of a final vowel when the corpus has no direct transition into silence. The three files in `assets/` cover 192 distinct transitions across seven pitch layers. Quoll has A2 and E3, Civet has A2, E3 and A3, and Phascogale has E3 and A3. Each timbre carries only the vocabulary it uses. The full set of phrase recordings is never needed. Some missing transitions use a neighbouring vowel or two halves of other recordings.
+#### Changing the song
 
-Changing timing, pitch or word order within a part usually needs only a normal rebuild. Adding transitions or moving words to a different timbre may require the source recordings. To repack, obtain the [pinned CC BY 4.0 corpus](https://huggingface.co/datasets/wik-wav/lem-singing-corpus/tree/b0abb62885d662d718af017afff75cea94f4fff8/utau). Keep the two original Parquet files and `metadata/{train,validation}.jsonl` under the same `utau` directory. The full data is needed only on the build machine.
+Change a pitch digit, timing, gain, track order or tempo and rebuild normally. Large pitch and time changes can stretch a voice unnaturally. Re-record for best quality after large changes, or when editing the detailed bends in `singing.blood`. A new pronunciation, another role or a new delivery needs a matching recording. The build checks coverage and stops before publishing if one is missing. The previous BTV3 diphone reader remains available for older scores.
+
+#### Recording new samples
+
+Obtain [Alex Floarea DS v108](https://github.com/AlexFloareaVT/Alex_Floarea_DS/releases/tag/v108) and [CHiAKi v1.8.3](https://huggingface.co/chiakic/chiaki-diffsinger/tree/f4d69e5f1640d11328973c00a609455350479ed4). Read the bundled terms and credits. Unpack the instruments outside the repo, in `Alex_Floarea_DS_v108/` and `Chiaki/` under one directory. The following optional offline step uses a local CPU. It reads both instruments from disk and replaces the three generated banks.
 
 ```sh
-python3 -m pip install numpy scipy pyarrow
-export BLOODTRACKS_CORPUS=/path/to/utau
+python3 -m pip install numpy==2.3.5 scipy==1.17.0 onnxruntime==1.32.0
+export BLOODTRACKS_SINGERS=/path/to/instruments
+mkdir -p build
+blood build --release -o build/bloodtracks
+python3 tools/singers.py --source "$BLOODTRACKS_SINGERS"
 ./tools/build.sh
 ```
 
-With this variable set, a build repacks when a required transition is absent. To shrink the bank to the exact current vocabulary, run `python3 tools/voices.py --source "$BLOODTRACKS_CORPUS"` after compiling the native renderer, then rebuild. An ordinary checkout ships with all seven layers ready to use.
+With this variable set, the build script also makes a new set automatically when coverage fails. Run `./build/bloodtracks casting` to inspect the score's phoneme boundaries, note markers and 5 ms pitch curve. The [recording tool](tools/instrument.py) applies the timing and pitch to the two DiffSinger instruments. Diffusion can vary between renders, so commit the chosen bank files with the score. Read the [listening notes](VOCALS.md) for the tradeoffs behind this take.
 
 ## Rendering
 
@@ -129,14 +134,14 @@ The worker renders each take once before playback. A full-length mono track cost
 
 ## Verify and publish
 
-With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the native file. This checks the import-free Wasm module, signal bounds, repeatability, mute and solo masks, and PCM agreement. The optional `node tools/player.cjs http://127.0.0.1:8776/ build/mix.wav` test uses Playwright and Chromium with the local server running. Set `CHROMIUM` to use a system browser executable. Run `./tools/test-live.sh` with the same server to build an alternate score in a temporary directory, simulate a broken release, then verify two swaps in one tab. It checks the audio clock, track remapping, bank reuse and paused playback.
+With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the native file. This checks the import-free Wasm module, signal bounds, repeatability, mute and solo masks, and PCM agreement. The optional `node tools/player.cjs http://127.0.0.1:8776/ build/mix.wav` test uses Playwright and Chromium with the local server running. Set `CHROMIUM` to use a system browser executable. Run `./tools/test-live.sh` with the same server to build an temporary score with a new tempo, melody, syllable lengths and track order, simulate a broken release, then verify two swaps in one tab. It checks the audio clock, track remapping, bank reuse and paused playback.
 
 Run `node tools/recovery.cjs` with the local server running to test lost audio connections, foreground recovery, blocked resumes, intentional mute and a silent solo passage. Use `WEBKIT=1 node tools/recovery.cjs` for Playwright WebKit.
 
-The [Cloudflare configuration](wrangler.toml) publishes `dist/` as Workers Static Assets. After a successful build, deploy with `wrangler deploy` under your own Cloudflare account. Keep rendered mixes, the original corpus, build outputs and credentials out of Git. Commit the small voice layers alongside any score that needs new transitions.
+The [Cloudflare configuration](wrangler.toml) publishes `dist/` as Workers Static Assets. After a successful build, deploy with `wrangler deploy` under your own Cloudflare account. Keep rendered mixes, the original voice models, build outputs and credentials out of Git. Commit the small voice layers alongside any score that needs new performances.
 
 ## Credits
 
-Voice recordings by [wik_wav](https://huggingface.co/datasets/wik-wav/lem-singing-corpus) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The original English phonemes were selected, trimmed, filtered, resampled, levelled, spliced where needed and compressed. See [voicebank attribution](licenses/Voicebank.txt).
+Synthetic vocals by [Alex Floarea](https://github.com/AlexFloareaVT/Alex_Floarea_DS) and [CHiAKi](https://chiaki.ch/en/character/chiaki) (DiffSinger). See the [voice credits](licenses/Voicebank.txt).
 
 The code-first workflow follows Bloodshot. The browser build follows the client-rendered Jaffa 1944 project. Oscillators, filters, envelopes and parts of the drum and sub voices adapt [Retake's DSP](https://github.com/nodetool-ai/retake/blob/b1cf7ec2b1d2bcc5b1b25b030e49674bb1c59c5d/engine/dsp.blood) and [modern instruments](https://github.com/nodetool-ai/retake/blob/b1cf7ec2b1d2bcc5b1b25b030e49674bb1c59c5d/instruments/modern.blood), © 2026 nodetool-ai, under the [MIT license](licenses/Retake.txt). The typography follows the Blood site. [Anton](licenses/Anton.txt) and [OpenMono](licenses/OpenMono.txt) ship under the SIL Open Font License.

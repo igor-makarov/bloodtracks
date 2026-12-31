@@ -24,6 +24,7 @@ pub struct Event {
     spans: str = ""
     pickup: f64 = -1.0
     delivery: Delivery = .Plain
+    inhale: bool = false
     bend: f64 = 0.0
     palm: bool = false
 }
@@ -199,19 +200,21 @@ pub fn Score.say(mut s: Score, lane: u64, at: f64, word: Utterance, length: f64,
 /// vocal pickup. Each digit in rhythm counts sixteenths until the NEXT
 /// vowel or the end of the phrase. 5 in shape means the written key.
 pub fn Score.chant(mut s: Score, lane: u64, beat: f64, word: Utterance, key: u64,
-                   shape: str, rhythm: str, gain: f64 = 1.0, delivery: Delivery = .Plain) {
+                   shape: str, rhythm: str, gain: f64 = 1.0, delivery: Delivery = .Plain,
+                   inhale: bool = false) {
     assert !shape.is_empty() && !rhythm.is_empty()
     let seq = articulate(word.sounds,shape,rhythm)
     let pickup: f64 = 0.0
     let span: f64 = 0.0
     for a in seq {
         if a.vowel { span+=a.weight }
-        else if span==0.0 { pickup+=a.weight }
+        else if span==0.0 { pickup+=lead_in(a) }
     }
     let lead = std.f64.min(pickup/s.step(),beat)
     s.say(lane,beat-lead,word,span+lead,gain,key,shape,rhythm,delivery)
     let index = s.tracks[lane].notes.len()-1
     s.tracks[lane].notes[index].pickup = lead*s.step()
+    s.tracks[lane].notes[index].inhale = inhale
 }
 
 /// Close a microphone at an absolute sixteenth, including on repeated tapes.

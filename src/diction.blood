@@ -74,13 +74,13 @@ fn doubtful(crack: bool = false) -> Utterance {
     part("Voom",if crack { "v + ^ uw m" } else { "v + uw m" }).ask()
 }
 fn rev() -> Utterance { part("Vuh-ROOM","v ax r + uw m").shout() }
-fn putt() -> Utterance { part("Putt","p + uh t") }
-fn sputter() -> Utterance { putt().fuse(part("putt","p ~ uh t"),true).shout() }
+fn putt() -> Utterance { part("Putt","p + ah t") }
+fn sputter() -> Utterance { putt().fuse(part("putt","p ~ ah t"),true).shout() }
 fn taxi() -> Utterance { part("Taxi","t + ae k s ~ iy").shout() }
 fn clunk() -> Utterance { part("Ka-CHUNK","k ax ch + ah ng k").shout() }
-// Stretch the shout towards “poosh” so it stays distinct from the
+// Keep the rounded vowel of “push” so it stays distinct from the
 // two short putts, even when the crowd climbs to the top of its range.
-fn push() -> Utterance { part("Push","p + uw sh").shout() }
+fn push() -> Utterance { part("Push","p + uh sh").shout() }
 
 // The salesman invents a transmission with two incompatible settings.
 fn gearbox(slip: bool) -> Utterance {
