@@ -569,3 +569,100 @@ test "every sung note has a continuous bounded pitch trace" {
         }
     }
 }
+
+/// Count audible attacks on a half-open slice of a bar, including tape repeats.
+fn attacks(s: Score, patch: Patch, bar: u64, start: f64, end: f64) -> u64 {
+    let count: u64 = 0
+    for t in s.tracks {
+        if t.patch!=patch || t.level_at(bar)==0.0 { continue }
+        let frame = bar_frame(s,bar)
+        let origin = if t.period>0 { frame%t.period } else { frame }
+        for e in t.notes {
+            if e.start<origin { continue }
+            let offset = e.start-origin
+            if t.cutoff>0 && frame+offset>=t.cutoff { continue }
+            let step = offset.to_f64()/(s.step()*RATE)
+            if step>=start && step<end { count+=1 }
+        }
+    }
+    count
+}
+
+test "the verse holds two and four over the same long eighth at three tempos" {
+    for bpm in [120u64,144,160] {
+        let s = Score { title:"Pocket", bpm, bars:72 }
+        let kick = s.track("Kick",.Stomp,1.0,0.0,0.0)
+        let drum = s.track("Snare",.Slack,1.0,0.0,0.0)
+        let clap = s.track("Clap",.Clap,1.0,0.0,0.0)
+        let hat = s.track("Hat",.Hat,1.0,0.0,0.0)
+        let bass = s.track("Bass",.DoubleBass,1.0,0.0,0.0)
+        floor_take(mut s,kick,drum,clap,hat)
+        walk(mut s,bass)
+        assert afterbeat()>2.0 && afterbeat()<2.66
+        for bar in 4..15 {
+            assert attacks(s,.Slack,bar,0.0,16.0)==2
+            assert attacks(s,.Stomp,bar,0.0,16.0)==2
+            for beat in 0..4 {
+                let at = beat.to_f64()*4.0
+                let off = at+afterbeat()
+                assert attacks(s,.Hat,bar,off-0.01,off+0.01)==1
+                assert attacks(s,.DoubleBass,bar,at,at+0.04)==1
+                if beat%2==1 {
+                    assert attacks(s,.Slack,bar,at,at+0.05)==1
+                    assert attacks(s,.Clap,bar,at+0.08,at+0.16)==1
+                } else {
+                    assert attacks(s,.Stomp,bar,at,at+0.04)==1
+                    assert attacks(s,.DoubleBass,bar,off-0.01,off+0.01)==1
+                }
+            }
+        }
+    }
+}
+
+test "the first two revs answer on the two sputter vowels and leave beat four open" {
+    let s = compose()
+    for bar in [16u64,17,48,49] {
+        let count: u64 = 0
+        for e in s.tracks[1].notes {
+            let first = (e.start.to_f64()+e.pickup*RATE-bar_frame(s,bar).to_f64())/(s.step()*RATE)
+            if first<0.0 || first>=16.0 { continue }
+            for note in singing_notes(e,articulate(s.readings[e.unit].sounds,e.shape,e.spans)) {
+                let at = first+(note.at-e.pickup)/s.step()
+                assert attacks(s,.Stomp,bar,at-0.01,at+0.01)==1
+                assert attacks(s,.DoubleBass,bar,at-0.01,at+0.01)==1
+                count+=1
+            }
+        }
+        assert count==2
+        for patch in [Patch.Stomp,Patch.Slack,Patch.Clap,Patch.Hat,Patch.DoubleBass,Patch.Guitar,Patch.Piano] {
+            assert attacks(s,patch,bar,12.0,16.0)==0
+        }
+    }
+}
+
+test "each higher gear adds a stab before the snare answers, then the motor takes over" {
+    let s = compose()
+    for gear in 0..3 {
+        let bar = 56+gear
+        assert attacks(s,.Stomp,bar,0.0,16.0)==gear+1
+        assert attacks(s,.DoubleBass,bar,0.0,16.0)==gear+1
+        assert attacks(s,.Guitar,bar,0.0,16.0)==2*(gear+1)
+        assert attacks(s,.Slack,bar,0.0,12.0)==0
+        assert attacks(s,.Slack,bar,12.0,12.05)==1
+        assert attacks(s,.Clap,bar,12.0,12.16)==1
+    }
+    for patch in [Patch.Stomp,Patch.Slack,Patch.Clap,Patch.Hat,Patch.DoubleBass,Patch.Guitar,Patch.Piano,Patch.Brass] {
+        assert attacks(s,patch,59,0.0,16.0)==0
+    }
+    assert attacks(s,.Motor,59,0.0,16.0)>0
+    assert attacks(s,.Stomp,60,0.0,0.05)==1
+}
+
+test "the sax break keeps its snare and the other band mics stay closed" {
+    let s = compose()
+    assert attacks(s,.Slack,35,0.0,16.0)==2
+    assert attacks(s,.Tenor,35,0.0,16.0)>0
+    for patch in [Patch.Stomp,Patch.Clap,Patch.Hat,Patch.DoubleBass,Patch.Guitar,Patch.Piano,Patch.Brass] {
+        assert attacks(s,patch,35,0.0,16.0)==0
+    }
+}

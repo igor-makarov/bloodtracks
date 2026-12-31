@@ -4,25 +4,25 @@ namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Brackaday!", credit: "Coupe de Voom · Take 15",
-        bpm: 125, bars: 72, seed: 6027, master: 0.955, warmth: 0.78
+        title: "Brackaday!", credit: "Coupe de Voom · Take 16",
+        bpm: 144, bars: 72, seed: 6027, master: 0.955, warmth: 0.78
     }
     // The caller stands between the piano and the guitar. The crowd
     // answers from the left and the failing engine coughs on the right.
-    let lead = s.track("Caller", .Speech,      0.860,  0.000, 0.246)
-    let mob = s.track("Crowd", .Gang,          0.698, -0.205, 0.239)
-    let horns = s.track("Brass", .Brass,       0.228,  0.560, 0.240)
-    let piano = s.track("Piano", .Piano,       0.260, -0.560, 0.135)
-    let guitar = s.track("Guitar", .Guitar,    0.409,  0.680, 0.149)
-    let bass = s.track("Bass", .DoubleBass,    0.454,  0.000, 0.064)
-    let feet = s.track("Stomp", .Stomp,        0.500,  0.000, 0.110)
-    let drum = s.track("Snare", .Slack,        0.363,  0.024, 0.128)
-    let hands = s.track("Hands", .Clap,        0.231, -0.730, 0.240)
-    let metal = s.track("Tambourine", .Jingle, 0.125,  0.630, 0.130)
+    let lead = s.track("Caller", .Speech,      0.860,  0.000, 0.189)
+    let mob = s.track("Crowd", .Gang,          0.698, -0.205, 0.184)
+    let horns = s.track("Brass", .Brass,       0.192,  0.560, 0.185)
+    let piano = s.track("Piano", .Piano,       0.252, -0.390, 0.104)
+    let guitar = s.track("Guitar", .Guitar,    0.618,  0.380, 0.115)
+    let bass = s.track("Bass", .DoubleBass,    0.487,  0.000, 0.049)
+    let feet = s.track("Stomp", .Stomp,        0.423,  0.000, 0.085)
+    let drum = s.track("Snare", .Slack,        0.399,  0.024, 0.099)
+    let hands = s.track("Hands", .Clap,        0.139, -0.360, 0.185)
+    let metal = s.track("Hi-hat", .Hat,        0.258,  0.321, 0.100)
     let car = s.track("Starter", .Motor,       0.380,  0.196, 0.052)
     let cab = s.track("Car horn", .CarHorn,    0.180, -0.540, 0.426)
-    let sax = s.track("Tenor sax", .Tenor,     0.590,  0.540, 0.185)
-    let cymbal = s.track("Crash", .Crash,      0.338, -0.570, 0.278)
+    let sax = s.track("Tenor sax", .Tenor,     0.590,  0.540, 0.142)
+    let cymbal = s.track("Crash", .Crash,      0.338, -0.570, 0.214)
 
     s.section(0, "Key")
     s.section(4, "Chrome")
@@ -46,19 +46,10 @@ pub fn compose() -> Score {
     chase(mut s,sax)
     punctuation(mut s,cymbal)
 
-    // For one bar only, the car and the sales pitch are the rhythm section.
-    for lane in [horns,bass,piano,drum,metal,feet,hands] { s.level(lane,0,1,0.0) }
-    s.level(guitar,0,6,0.0)
-    s.level(guitar,6,8,0.72)
-    s.level(guitar,8,10,0.0)
-    s.level(guitar,10,16,0.53)
-    s.level(guitar,16,24,0.78)
-    s.level(guitar,24,32,1.18)
-    s.level(guitar,32,38,0.0)
-    s.level(guitar,40,48,0.0)
-    s.level(guitar,48,56,0.53)
-    s.level(guitar,56,68,1.04)
-    s.level(guitar,68,71,0.0)
+    s.level(guitar,4,16,0.89)
+    s.level(guitar,24,32,0.83)
+    s.level(guitar,32,40,0.53)
+    s.level(guitar,40,44,0.0)
     s.level(horns,1,3,0.0)
     s.level(piano,1,2,0.0)
     for bar in [4u64,8,12,24,28,48] {
@@ -66,24 +57,20 @@ pub fn compose() -> Score {
         s.level(hands,bar,bar+3,0.20)
         s.level(piano,bar,bar+3,0.66)
     }
-    // A half-time tease. Only the bass, guitar and caller play the first question.
+    // The mechanic answers the first bare bass and guitar stab.
     s.level(feet,24,25,0.0)
     s.level(drum,24,25,0.0)
-    s.level(piano,24,26,0.0)
     s.level(piano,28,30,0.20)
     s.level(metal,24,25,0.0)
     s.level(hands,24,25,0.0)
-    s.level(horns,56,59,0.32)
+    s.level(horns,60,62,0.0)
     s.level(piano,60,68,1.13)
     s.level(piano,63,64,0.0)
     s.level(horns,63,64,0.0)
     s.level(horns,67,68,0.0)
     s.level(guitar,63,64,0.0)
-    // Let the next downbeat hang in the air before the last big response.
-    for lane in [piano,bass,horns,feet,hands,drum,guitar,metal] { s.level(lane,59,60,0.0) }
     s.level(lead,60,68,1.08)
     // Exchange two bars at a time. The piano keeps playing under the last reply.
-    s.level(horns,48,50,0.0)
     s.level(horns,32,34,0.0)
     s.level(piano,32,34,1.14)
     s.level(horns,34,36,0.1)
@@ -91,8 +78,6 @@ pub fn compose() -> Score {
     s.level(horns,36,38,0.0)
     s.level(piano,36,38,1.21)
     s.level(piano,38,40,0.61)
-    // Leave just the drum, motor and sax for the two dry honks.
-    for lane in [guitar,piano,horns,feet,hands,metal,bass] { s.level(lane,35,36,0.0) }
     s.level(drum,35,36,0.78)
     s.level(guitar,38,40,0.52)
     s.level(hands,34,40,0.50)
@@ -114,185 +99,201 @@ pub fn compose() -> Score {
     s.level(hands,41,42,0.52)
     s.level(hands,56,68,1.17)
     s.level(metal,56,68,1.19)
-    // A first sudden stall teaches the audience what to listen for.
-    for lane in [bass,horns,piano,drum,metal,feet,hands,guitar] {
+    // Print breaks last so a later fader ride never reopens a silent lane.
+    // Only snare, sax and motor get to play the two dry honks at 35.
+    for lane in [bass,drum,hands,metal,feet,piano,horns,guitar] {
+        s.level(lane,0,1,0.0)
         s.level(lane,3,4,0.0)
         s.level(lane,15,16,0.0)
-    }
-    // The salesman gives up during the four-bar coda.
-    for lane in [bass,drum,hands,metal,feet,piano,horns] {
+        if lane!=drum { s.level(lane,35,36,0.0) }
+        s.level(lane,59,60,0.0)
         s.level(lane,68,71,0.0)
-    }
-    for lane in [bass,drum,hands,metal,feet,piano,horns,guitar] {
         s.cut(lane,71.0*16.0+3.35)
     }
     s
 }
 
-/// The foot plays with the bassist. The snare keeps the dancers together.
-/// A lazy skip behind the beat settles into straight eighths on the open road.
-fn skip(bar: u64) -> f64 {
-    if bar<8 || (bar>=12 && bar<16) { 2.48 } else { 2.06 }
+/// A slightly long first eighth, shared by the whole band. One beat is four steps.
+fn afterbeat() -> f64 { 2.32 }
+
+/// In D. The twelve bars of sales patter start at 4. The next eight bars
+/// sell the car again, then the mechanic gets four bars on his own.
+fn root(bar: u64) -> u64 {
+    let roots: [u64;32] = [
+        38,38,38,38,
+        38,38,38,38, 43,43,38,38, 33,43,38,38,
+        38,38,38,38, 43,43,38,38,
+        43,43,38,38, 38,38,38,38
+    ]
+    roots[bar%32]
 }
 
+/// Two 32-bar passes plus the tag. The same stop first punctuates a
+/// question under the hood (24–26), then counts the gears (56–58).
+/// Each time, play one more beat. Save beat four for the crowd and snare.
+fn rev_bar(bar: u64) -> bool { bar%32==16 || bar%32==17 }
+fn gear_bar(bar: u64) -> bool { bar%32>=24 && bar%32<=26 }
+fn stall(bar: u64) -> bool { bar%32==23 }
+fn rest_on(bar: u64, beat: u64) -> bool {
+    if gear_bar(bar) { return beat>bar%32-24 && beat!=3 }
+    stall(bar) && beat>0
+}
+
+/// The drummer and bassist land together. Hold the snare a hair behind
+/// them and the hands a little farther back. Two kicks mimic the bad motor.
 fn floor_take(mut s: Score, feet: u64, snare: u64, hands: u64, metal: u64) {
-    for lane in [feet,snare,hands,metal] { s.tape(lane,24) }
-    for bar in 0..24 {
+    for lane in [feet,snare,hands,metal] { s.tape(lane,32) }
+    for bar in 0..32 {
         let t = bar.to_f64()*16.0
-        let fill = bar%4==3
-        let off = skip(bar)
-        let rolling = off>2.20
-        if bar==23 {
-            s.put(snare,t+0.045,48,1.0,1.02)
-            s.put(hands,t+0.11,48,0.5,0.67)
+        if rev_bar(bar) {
+            s.put(feet,t+0.016,38,1.6,1.06)
+            s.put(metal,t,70,1.00,0.82)
+            s.put(snare,t+4.03,48,1.0,0.98)
+            s.put(hands,t+4.12,48,0.5,0.91)
+            s.put(feet,t+7.0,38,0.82,0.87)
+            s.put(feet,t+10.0,38,0.82,0.82)
+            continue
         }
-        s.put(feet,t+0.026,38,1.0,1.04)
-        if bar%4==1 || bar%4==2 { s.put(feet,t+4.0+off-0.055,38,1.0,0.73) }
-        if bar%4!=2 { s.put(feet,t+8.025,38,1.0,0.98) }
-        if bar%4==0 || bar%4==3 { s.put(feet,t+8.0+off+0.012,38,1.0,0.57) }
-        if bar%4==2 { s.put(feet,t+9.01,38,1.0,0.87) }
-        if !rolling && !fill { s.put(feet,t+12.0+off,38,0.85,0.64) }
         for beat in 0..4 {
-            let tick = t+4.0*beat.to_f64()
+            let p = t+beat.to_f64()*4.0
             let back = beat%2==1
-            if back {
-                s.put(snare,tick+0.035,48,1.0,if beat==3 { 1.13 } else { 0.95 })
-                s.put(hands,tick+0.012+0.022*(bar%3).to_f64(),48,0.5,0.68)
-                s.put(hands,tick+0.13,48,0.5,0.85)
-                s.put(hands,tick+0.248,48,0.5,0.49)
+            if rest_on(bar,beat) { continue }
+            if gear_bar(bar) {
+                if beat==3 {
+                    s.put(snare,p+0.029,48,1.0,1.08)
+                    s.put(hands,p+0.122,48,0.5,0.99)
+                }
+                if beat!=3 { s.put(feet,p+0.016,38,1.6,1.03) }
+                continue
             }
-            s.put(metal,tick,48,if back { 0.61 } else { 0.42 },if back { 0.70 } else { 0.44 })
-            if !fill || beat!=3 { s.put(metal,tick+off+0.04,48,if beat==3 { 1.71 } else { 0.61 },if rolling { 0.58 } else { 0.73 }) }
+            if back || stall(bar) {
+                s.put(snare,p+0.029,48,1.0,if beat==3 { 1.08 } else { 1.02 })
+                s.put(hands,p+0.122,48,0.5,0.87)
+            }
+            if !back {
+                s.put(feet,p+0.016,38,1.6,if beat==0 { 1.05 } else { 0.96 })
+            }
+            s.put(metal,p,70,0.69,if back { 0.88 } else { 0.73 })
+            if !stall(bar) {
+                let lift = beat==3 && bar%4==2
+                s.put(metal,p+afterbeat(),70,if lift { 1.58 } else { 0.72 },if lift { 0.88 } else { 0.51 })
+            }
         }
-        if bar%4==0 || bar%4==1 { s.put(snare,t+off+0.027,48,0.4,0.27) }
-        if bar%4==2 { s.put(snare,t+8.0+off,48,0.6,0.35) }
-        if fill {
-            if bar%8==3 {
-                s.put(snare,t+11.0,48,0.40,0.24)
-                s.put(snare,t+13.38,48,0.44,0.48)
-                s.put(snare,t+14.72,48,0.58,0.86)
-            } else {
-                s.put(snare,t+9.02,48,0.45,0.27)
-                s.put(snare,t+10.09,48,0.47,0.54)
-                s.put(snare,t+10.99,48,0.50,0.28)
-                s.put(snare,t+13.09,48,0.5,0.35)
-                s.put(snare,t+14.03,48,0.6,0.79)
-            }
-            if bar!=23 { s.put(feet,t+15.05,38,0.64,0.54) }
+        if bar==15 || bar==31 {
+            s.put(snare,t+13.36,48,0.69,0.77)
+            s.put(snare,t+14.71,48,0.81,0.96)
         }
     }
 }
 
-/// The D pedal keeps coming back. Four short trips away from it move the
-/// dancers into the next response. Each eighth-note pickup aims at a new root.
-fn root(bar: u64) -> u64 {
-    let notes: [u64;12] = [38,38,43,38,38,38,36,38,43,43,38,38]
-    notes[bar%12]
-}
-
+/// The bassist walks out and back, approaching the next
+/// chord by a semitone. The short unpitched events are the fingerboard.
 fn walk(mut s: Score, id: u64) {
-    s.tape(id,24)
-    for bar in 0..24 {
+    s.tape(id,32)
+    for bar in 0..32 {
         let t = bar.to_f64()*16.0
         let r = root(bar)
         let next = root(bar+1)
-        let third = if r==38 { 3 } else { 4 }
-        let off = skip(bar)
-        // Knock the neck between notes, leaving the downbeat clear.
-        if bar%4==0 || bar%4==3 { s.put(id,t+off,36,0.44,0.49) }
-        if bar%4==1 { s.put(id,t+8.0+off,36,0.42,0.54) }
-        if bar%4==2 { s.put(id,t+3.08,36,0.41,0.51) }
-        s.put(id,t+0.02,r,2.61,1.0)
-        if bar%4==0 {
-            s.put(id,t+4.01,r+7,1.84,0.89)
-            s.put(id,t+4.0+off,r+9,1.09,0.67)
-            s.put(id,t+8.03,r+10,1.92,0.92)
-            s.put(id,t+8.0+off,r+12,0.93,0.64)
-            s.put(id,t+12.02,r+7,2.32,0.83)
-        } else if bar%4==1 {
-            s.put(id,t+off,r+12,0.72,0.48)
-            s.put(id,t+4.04,r+10,1.86,0.92)
-            s.put(id,t+4.0+off,r+7,1.20,0.73)
-            s.put(id,t+8.05,r+third,2.41,0.94)
-            s.put(id,t+12.04,r,1.98,0.88)
-            s.put(id,t+12.0+off,next-1,1.17,0.76)
-        } else if bar%4==2 {
-            s.put(id,t+4.0,r+third,1.96,0.83)
-            s.put(id,t+4.0+off,r+7,1.77,0.98)
-            s.put(id,t+9.03,r+12,1.40,1.00)
-            s.put(id,t+12.03,r+10,1.48,0.85)
-            s.put(id,t+12.0+off,r+7,1.17,0.66)
-        } else {
-            s.put(id,t+4.01,r+7,1.96,0.87)
-            s.put(id,t+8.07,r+12,1.71,0.9)
-            s.put(id,t+8.0+off,r+10,1.08,0.68)
-            s.put(id,t+12.03,r+7,if bar==23 { 2.83 } else { 1.58 },0.86)
-            if bar!=23 { s.put(id,t+12.0+off,next+1,1.06,0.77) }
+        if rev_bar(bar) {
+            s.put(id,t+0.016,r,3.46,1.10)
+            s.put(id,t+7.0,r+7,1.08,0.89)
+            s.put(id,t+10.0,r,1.18,0.93)
+            continue
+        }
+        let third = if r==38 { 3u64 } else { 4u64 }
+        let notes: [u64;4] = if bar%2==0 { [r,r+third,r+7,r+9] } else { [r+10,r+9,r+7,r+third] }
+        for beat in 0..4 {
+            let p = t+beat.to_f64()*4.0
+            if rest_on(bar,beat) { continue }
+            if gear_bar(bar) {
+                if beat!=3 { s.put(id,p+0.016,r,1.31,0.99) }
+                continue
+            }
+            let back = beat%2==1
+            let note = if stall(bar) || (bar==7 && beat==0) {
+                // Bar 7 also plays under the final hit at 71.
+                r
+            } else if beat==3 && next!=r {
+                if next>r { next-1 } else { next+1 }
+            } else { notes[beat] }
+            s.put(id,p+0.016,note,if stall(bar) { 1.08 } else if back { 2.38 } else { 2.96 },if back { 0.89 } else { 1.04 })
+            if !back && !stall(bar) { s.put(id,p+afterbeat(),38,0.36,0.75) }
         }
     }
 }
 
-fn chord(mut s: Score, id: u64, t: f64, low: u64, span: f64, v: f64) {
-    let third: u64 = if low==38 { 3 } else { 4 }
-    // Leave out the root. The bassist already has it.
-    s.put(id,t,low+19,span,v*0.71)
-    s.put(id,t+0.031,low+22,span,v*0.79)
-    s.put(id,t+0.062,low+24+third,span,v)
-}
-
-/// A dry shuffle under the sales pitch. Save the high runs for the chase.
-/// The piano tape lasts twice as long as the drum tape, so the solo only
-/// happens once. On the last lap the opening figure backs the chant.
-fn barrelhouse(mut s: Score, id: u64) {
-    s.tape(id,48)
-    for bar in 0..48 {
+/// Low palm mutes followed by three strings across the backbeat.
+/// Open up into pairs of eighths once the audience knows the sales pitch.
+fn guitar_take(mut s: Score, id: u64) {
+    s.tape(id,32)
+    for bar in 0..32 {
         let t = bar.to_f64()*16.0
         let r = root(bar)
-        if bar==32 || bar==33 || bar==36 || bar==37 {
-            piano_run(mut s,id,bar)
-            chord(mut s,id,t+4.02,r,0.88,0.73)
-            continue
-        }
-        let lap = bar%24
-        if lap==23 {
-            chord(mut s,id,t+0.021,r,1.75,1.07)
-            s.put(id,t+0.11,r+36,1.73,0.70)
-            continue
-        }
-        let off = skip(lap)
-        if bar>=4 && bar<15 {
-            // Stay out of the way of the fast patter and the consonants.
-            chord(mut s,id,t+off,r,0.91,0.72)
-            if bar%2==0 {
-                chord(mut s,id,t+4.0+off,r,0.95,0.86)
-                chord(mut s,id,t+12.02,r,1.18,0.95)
-            } else {
-                chord(mut s,id,t+8.02,r,1.46,0.78)
-                if bar%4!=3 { chord(mut s,id,t+12.0+off,r,0.70,0.79) }
-            }
+        let low = if r==43 { 43u64 } else { r+12 }
+        if rev_bar(bar) {
+            rake(mut s,id,t,low+7,low+12,3.81,1.07,0.92)
             continue
         }
         for beat in 0..4 {
-            let stamp = beat%2==1
-            let at = t+beat.to_f64()*4.0
-            if bar%4==3 && beat>=2 { continue }
-            let push = if stamp { 1.0 } else { 0.72 }
-            let top = r+if beat==2 { 33 } else if beat==3 { 31 } else { 34 }
-            if off>2.20 {
-                if beat==0 || (stamp && bar%2==1) {
-                    s.put(id,at,r+19,2.11,0.61*push)
-                    s.put(id,at+0.04,r+24,1.64,0.64*push)
-                    s.put(id,at+0.078,top,1.30,0.81*push)
-                }
-                if stamp {
-                    s.put(id,at+1.39,r+24,0.67,0.49)
-                    s.put(id,at+1.45,top,0.65,0.53)
-                }
-                chord(mut s,id,at+off,r,0.77,0.70*push)
+            if rest_on(bar,beat) { continue }
+            let p = t+beat.to_f64()*4.0
+            let back = beat%2==1
+            if gear_bar(bar) || stall(bar) {
+                if beat!=3 { rake(mut s,id,p,low,low+7,1.05,1.09) }
+            } else if (bar>=18 && bar<23) || bar>=28 || bar<3 {
+                let f = if back { 9u64 } else if beat==2 && bar%2==1 { 10u64 } else { 7u64 }
+                s.pick(id,p,low,1.86,1.00,0.0,!back)
+                s.pick(id,p+0.066,low+f,1.87,1.06,0.0,!back)
+                s.pick(id,p+afterbeat(),low,1.18,0.87,0.0,true)
+                s.pick(id,p+afterbeat()+0.045,low+f,1.09,0.83,0.0,true)
+            } else if back {
+                rake(mut s,id,p,low+7,low+12,1.38,1.07)
+                s.pick(id,p+0.112,low+19,1.22,0.74)
             } else {
-                if stamp || beat==0 { chord(mut s,id,at+0.025,r,0.99,0.84*push) }
-                s.put(id,at+1.985,r+24,0.80,0.58)
-                s.put(id,at+2.049,top,0.81,0.82*push)
+                s.pick(id,p,low,1.82,1.03,0.0,true)
+                s.pick(id,p+afterbeat(),low+7,1.01,0.84,0.0,true)
+            }
+        }
+    }
+}
+
+/// Leave the low register to the upright bass. The right hand answers
+/// the guitar, occasionally sliding from the blue third to the major third.
+fn barrelhouse(mut s: Score, id: u64) {
+    s.tape(id,64)
+    for bar in 0..64 {
+        let t = bar.to_f64()*16.0
+        let r = root(bar)
+        if bar==32 || bar==33 || bar==36 || bar==37 { piano_run(mut s,id,bar); continue }
+        let key = if r==33 { r+36 } else { r+24 }
+        if rev_bar(bar) || stall(bar) {
+            s.put(id,t,key,1.48,0.98)
+            s.put(id,t+0.039,key+7,1.62,0.89)
+            s.put(id,t+0.097,key+12,1.61,0.99)
+            continue
+        }
+        if gear_bar(bar) { continue }
+        for beat in 0..4 {
+            let p = t+beat.to_f64()*4.0
+            let back = beat%2==1
+            if !back && (bar==18 || bar==50 || bar==62) {
+                s.put(id,p,key,1.35,0.88)
+                s.put(id,p+0.06,key+12,1.33,0.85)
+                s.put(id,p+afterbeat(),key+7,1.04,0.76)
+                s.put(id,p+afterbeat()+0.061,key+12,1.02,0.73)
+            }
+            if !back { continue }
+            s.put(id,p,key-2,1.04,0.84)
+            s.put(id,p+0.045,key+7,1.02,0.93)
+            s.put(id,p+0.087,key+12,1.11,0.96)
+            if beat==3 && bar%4==3 {
+                let up = p+afterbeat()
+                s.put(id,up,key+3,0.24,0.73)
+                s.put(id,up+0.205,key+4,1.08,0.95)
+                s.put(id,up+0.225,key+10,1.07,0.76)
+            } else if beat==3 && bar%2==0 {
+                s.put(id,p+afterbeat(),key+9,1.01,0.89)
+                s.put(id,p+afterbeat()+0.056,key+12,0.98,0.88)
             }
         }
     }
@@ -305,15 +306,12 @@ fn blow(mut s: Score, id: u64, t: f64, note: u64, span: f64, v: f64) {
 }
 
 fn brass_take(mut s: Score, id: u64) {
-    s.tape(id,24)
-    for bar in 0..24 {
+    s.tape(id,32)
+    for bar in 0..32 {
         let t = bar.to_f64()*16.0
         let r = root(bar)+24
-        if bar==23 {
-            blow(mut s,id,t+0.045,r+12,2.42,1.13)
-            s.put(id,t+0.06,r+7,2.34,0.77)
-            blow(mut s,id,t+10.18,r,1.61,0.88)
-        } else if bar==10 || bar==14 {
+        if stall(bar) || gear_bar(bar) || rev_bar(bar) { continue }
+        if bar==10 || bar==14 {
             blow(mut s,id,t,r+7,3.70,1.04)
             blow(mut s,id,t+4.10,r+3,1.27,0.91)
             blow(mut s,id,t+6.17,r,1.26,0.88)
@@ -392,7 +390,7 @@ fn speed_test(mut s: Score, lead: u64) {
 
 fn boast(mut s: Score, lead: u64, mob: u64, t: f64, round: u64, high: bool = false) {
     // He lands on the long vowel later on the second lap and winds right up to D
-    // on the last. The car always answers on the same two beats.
+    // on the last. The first two answers come seven and ten steps into the bar.
     let low = ["04","24","04"]
     let top = ["49","47","79"]
     let shape = if high { top[round] } else { low[round] }
@@ -520,55 +518,6 @@ fn rake(mut s: Score, id: u64, at: f64, lower: u64, upper: u64, length: f64, gai
     s.pick(id,at+0.061,upper,length*0.94,gain*0.78)
 }
 
-/// The driver hears a smooth gear change. The guitarist hears the
-/// two cylinders missing, so two low knocks interrupt each rising pair.
-fn guitar_take(mut s: Score, id: u64) {
-    s.tape(id,24)
-    for bar in 0..24 {
-        let r = root(bar)
-        let t = bar.to_f64()*16.0
-        let off = skip(bar)
-        let third = if r==38 { 3 } else { 4 }
-        if bar%8==7 {
-            rake(mut s,id,t,r+19,r+24,0.58,1.05)
-            s.pick(id,t+4.05,r+12,0.76,0.68,0.0,true)
-            s.pick(id,t+4.0+off,r+12,0.61,0.74,0.0,true)
-            s.pick(id,t+7.90,r+22,1.75,1.02,1.15)
-            s.pick(id,t+8.0+off,r+19,1.12,0.83)
-            s.pick(id,t+11.85,r+12+third,1.41,0.87,0.53)
-            s.pick(id,t+12.0+off,r+12,1.28,1.05)
-        } else if bar%4==0 {
-            // Thumb and fingers alternate under the first two questions.
-            s.pick(id,t+0.045,r+12,0.97,0.77,0.0,true)
-            rake(mut s,id,t+off+0.02,r+19,r+24,0.58,0.87)
-            s.pick(id,t+4.11,r+19,0.70,0.71,0.0,true)
-            rake(mut s,id,t+4.0+off,r+22,r+24+third,1.42,1.00,1.7)
-            s.pick(id,t+8.06,r+12,0.83,0.76,0.0,true)
-            s.pick(id,t+8.0+off,r+12,0.57,0.69,0.0,true)
-            rake(mut s,id,t+12.07,r+19,r+24,0.62,0.77)
-        } else if bar%4==1 {
-            s.pick(id,t+off,r+12,0.74,0.82,0.0,true)
-            rake(mut s,id,t+4.0+off+0.02,r+22,r+24+third,2.64,0.99,1.93)
-            rake(mut s,id,t+9.74,r+19,r+24,0.69,0.84)
-            s.pick(id,t+11.99,r+12+third,1.33,0.93,0.43)
-            s.pick(id,t+12.0+off,r+12,0.94,0.76)
-        } else if bar%4==2 {
-            rake(mut s,id,t+off,r+19,r+24,0.79,0.84)
-            s.pick(id,t+4.0+off,r+12,0.78,0.78,0.0,true)
-            s.pick(id,t+8.02,r+12,0.63,0.83,0.0,true)
-            rake(mut s,id,t+8.0+off,r+19,r+24,0.64,0.94)
-            rake(mut s,id,t+11.82,r+22,r+24+third,2.82,1.02,1.55)
-        } else {
-            s.pick(id,t+off,r+19,1.62,0.88)
-            rake(mut s,id,t+4.12,r+22,r+24+third,0.74,0.86)
-            rake(mut s,id,t+4.0+off,r+22,r+24+third,0.74,0.87)
-            rake(mut s,id,t+7.88,r+24,r+31,2.96,1.07,1.39)
-            s.pick(id,t+11.92,r+22,1.46,0.91)
-            s.pick(id,t+12.0+off,r+19,1.14,0.87)
-        }
-    }
-}
-
 fn piano_run(mut s: Score, id: u64, bar: u64) {
     let t = bar.to_f64()*16.0
     let r = root(bar)+24
@@ -618,7 +567,7 @@ fn piano_run(mut s: Score, id: u64, bar: u64) {
 /// reel holds the different attempts. Mute the unwanted starts on each lap.
 fn ignition(mut s: Score, id: u64) {
     s.tape(id,24)
-    for at in [10.08f64,119.05,263.10,279.14,369.12] {
+    for at in [10.08f64,119.05,263.02,279.02,369.12] {
         s.put(id,at,39,1.64,1.21)
         s.put(id,at+3.10,33,2.23,1.12)
     }
@@ -642,7 +591,7 @@ fn ignition(mut s: Score, id: u64) {
     s.level(id,39,40,0.0)
     s.level(id,40,47,0.0)
     s.level(id,47,48,0.72)
-    s.level(id,48,49,0.45)
+    s.level(id,48,50,0.0)
     s.level(id,50,56,0.0)
     s.level(id,63,68,0.0)
     s.level(id,71,72,0.0)

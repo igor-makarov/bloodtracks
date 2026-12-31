@@ -83,8 +83,8 @@ fn keys(mut out: [f32], e: Event, patch: Patch) {
 
 fn play_note(mut out: [f32], e: Event, patch: Patch) {
     match patch {
-        Patch.Stomp => drum(mut out,e,false),
-        Patch.Slack => drum(mut out,e,true),
+        Patch.Stomp => bass_drum(mut out,e),
+        Patch.Slack => snare_drum(mut out,e),
         Patch.CarHorn => car_horn(mut out,e),
         Patch.Motor => motor(mut out,e),
         Patch.Jingle => jingle(mut out,e),
@@ -114,42 +114,65 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
     }
 }
 
-/// Upright piano. The hammer excites two slightly mismatched string courses.
-/// Upper partials are stretched and die well before the fundamental.
-fn upright(mut out: [f32], e: Event) {
-    let hz = pitch(e.midi)
-    let n = length(out,e,e.gate+0.114)
-    let rng = Noise { state: e.seed }
-    let wood = Svf.new(1600.0+400.0*rng.next(),1.45)
-    let finger = 1.0006+0.0012*rng.next()
-    let v = e.gain
-    let life = 0.75+180.0/hz
-    let attack: f64 = 1.0
-    let hard: f64 = 1.0
-    let body: f64 = 1.0
-    let overtone: f64 = 1.0
-    let a = decay(0.007)
-    let h = decay(0.082)
-    let b = decay(life*0.57)
-    let o = decay(life*0.27)
-    let damper = decay(0.026)
-    for i in 0..n {
-        let t = i.to_f64()/RATE
-        let p = hz*t
-        let knock = (0.28*wood.run(rng.next()).band+0.31*sine(5.017*p))*attack
-        let strings = (0.36*sine(p)+0.23*sine(p*finger)+0.12*sine(p*0.9975))*body
-        let harmonics = (0.29*sine(p*2.0008)+0.19*sine(p*3.003)+0.08*sine(p*4.007))*overtone
-        let clang = hard*(0.145*sine(p*6.031)+0.096*sine(p*7.05)+0.05*sine(p*9.106))
-        let x = (strings+harmonics+clang*v)*ramp(t*520.0)+knock
-        add(mut out,e,i,n,limit(1.58*x))
-        attack*=a
-        hard*=h
-        body*=b
-        overtone*=o
-        if t>e.gate { body*=damper; overtone*=damper; hard*=damper }
+/// The unison strings start together and drift apart. The quick, bright
+/// attack and the fainter sustained sound have different decay rates.
+/// Use a damped sinusoid recurrence so no trig is needed per sample.
+fn piano_partial(mut sound: [f32], hz: f64, level: f64, seconds: f64, phase: f64) {
+    let d = decay(seconds)
+    let step = hz/RATE
+    let twice = 2.0*d*sine(step+0.25)
+    let loss = d*d
+    let last = level*sine(phase-step)
+    let now = level*sine(phase)
+    for i in 0..sound.len() {
+        sound[i]+=now.to_f32()
+        let next = twice*now-loss*last
+        last=now
+        now=next
     }
 }
 
+/// A worn upright. Each key keeps its tuning across strikes, but hard
+/// hits excite more high partials. Strike position suppresses some modes.
+fn upright(mut out: [f32], e: Event) {
+    let hz = pitch(e.midi)
+    let n = length(out,e,e.gate+0.186)
+    let sound = Vec.filled<f32>(n,0.0)
+    let key = Noise { state: 63532+e.midi*5537 }
+    let rng = Noise { state: e.seed }
+    let spread = 0.0037*(1.0+0.21*key.next())
+    let stiffness = 0.00019+hz*hz*0.00000000045
+    let position = 0.127+key.next()*0.009+0.0015*rng.next()
+    let hardness = 1.25*(0.49+0.68*ramp(e.gain-0.20))
+    let life = 0.64+115.0/hz
+    for k in 1..18 {
+        let j = k.to_f64()
+        let f = hz*j*(1.0+stiffness*(j*j-1.0)).sqrt()
+        if f>11900.0 { break }
+        let shape = sine(0.5*j*position)/(j*(1.0+j*j/(24.0*hardness)))
+        let power = shape*(1.0+0.17*key.next())*(if k==1 { 1.0 } else { hardness })
+        let phase = 0.133*key.next()
+        let ring = life/(1.0+0.10*j*j)
+        piano_partial(mut sound,f,power*1.22,0.219*ring,phase)
+        piano_partial(mut sound,f*(1.0+spread),power*0.63,0.91*ring,phase+0.021)
+        if k<5 { piano_partial(mut sound,f*(1.0-0.78*spread),power*0.53,0.77*ring,phase-0.044) }
+    }
+    let wood = Svf.new(611.0+32.0*rng.next(),1.98)
+    let felt = Svf.new(2710.0+172.0*rng.next(),1.45)
+    let knock = decay(0.011)
+    let damper = decay(0.047)
+    let attack: f64 = 1.0
+    let tail: f64 = 1.0
+    for i in 0..n {
+        let t = i.to_f64()/RATE
+        let grain = rng.next()
+        let hammer = (0.74*wood.run(grain).band+0.37*felt.run(grain).band)*attack
+        let y = sound[i].to_f64()*ramp(t*342.0)+hammer
+        add(mut out,e,i,n,1.36*limit(0.87*y)*tail)
+        attack*=knock
+        if t>e.gate { tail*=damper }
+    }
+}
 /// The cylinders share a crankshaft. Alternating banks send a slightly
 /// different pulse down the exhaust. Short notes cough, long ones rev.
 fn motor(mut out: [f32], e: Event) {
@@ -204,8 +227,10 @@ fn double_bass(mut out: [f32], e: Event) {
     let f = pitch(e.midi)
     let ghost = e.gate<0.084
     let rng = Noise { state: e.seed }
-    let phase = Osc {}
-    let pull = 0.20+0.038*rng.next()
+    // The upper partials are slightly sharp. Wrapping the fundamental
+    // every cycle would also reset them and make a click.
+    let phase: f64 = 0.0
+    let pull = 0.185+0.038*rng.next()
     let touch = 1.0+0.09*rng.next()
     let delay = ((0.012+0.002*rng.next())*RATE).to_u64()
     let n = length(out,e,e.gate+0.145)
@@ -215,32 +240,33 @@ fn double_bass(mut out: [f32], e: Event) {
     let board = Svf.new(1280.0+141.0*rng.next(),1.16)
     let snap = Svf.new(3650.0,1.74)
     let damp = decay(0.028)
-    let fundamental = decay(0.37*touch)
-    let string = decay(0.192*touch)
-    let wire = decay(0.051*touch)
+    let fundamental = decay(0.34*touch)
+    let string = decay(0.174*touch)
+    let wire = decay(0.083*touch)
     let pressure = decay(0.031)
     let tick = decay(0.0056)
-    let knock = decay(0.014)
+    let knock = decay(0.011)
     let base: f64 = 1.0; let middle: f64 = 1.0; let treble: f64 = 1.0
     let bend: f64 = 1.0; let click: f64 = 1.0; let slap: f64 = 0.0
-    let second = sine(pull)*0.37
-    let third = sine(pull*1.5)*0.27
+    let second = sine(pull)*0.472
+    let third = sine(pull*1.5)*0.32
     for i in 0..n {
         let t = i.to_f64()/RATE
-        let p = phase.step(f*(1.0+0.064*bend))
+        let p = phase
+        phase+=f*(1.0+0.039*bend)/RATE
         let noise = rng.next()
         if i==delay { slap=1.0 }
         let motion = if ghost { 0.0 } else {
-            let soft = 0.63*sine(p)*base
+            let soft = 0.52*sine(p)*base
             let bright = (second*sine(2.0*p)+third*sine(3.0*p))*middle
-            let edge = (0.15*sine(4.0*p)-0.12*sine(6.0*p)-0.05*sine(9.0*p))*treble
+            let edge = (0.19*sine(4.001*p)-0.15*sine(6.005*p)-0.105*sine(9.02*p))*treble
             (soft+bright+edge)*ramp(t*410.0)
         }
         let air = belly.run(motion+0.17*noise*slap).band
         let wood = back.run(motion+0.47*noise*slap).band
         let clack = board.run(noise*(click*0.56+slap)).band+0.54*snap.run(noise*slap).band
         let neck = bridge.run(noise*(click+slap)).band
-        let slap_gain = if ghost { 1.81 } else { 0.69+0.44*e.gain }
+        let slap_gain = if ghost { 2.69 } else { 1.62+0.26*e.gain }
         let y = motion*0.85+air*0.28+wood*0.29+(0.72*neck+clack)*slap_gain
         add(mut out,e,i,n,limit(1.47*y))
         bend*=pressure

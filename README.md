@@ -4,7 +4,9 @@
 
 Bloodtracks is a code-first music workstation written in [Blood](https://blood-lang.org/). Write a song in `compose()`, then build a native renderer or a browser player from that same function. All persistent musical decisions live in Blood source.
 
-**Brackaday! · Take 15** is an original hot-rod parody in 72 bars at 125 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All fourteen tracks, including the sputtering starter, are played by Blood in the browser. The caller sings over the band and two voices answer him an octave apart.
+**Brackaday! · Take 16** is an original two-minute hot-rod parody in 72 bars at 144 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All fourteen tracks, including the sputtering starter, are played by Blood in the browser. The caller sings over the band and two voices answer him an octave apart.
+
+A walking bass and a snare on two and four drive the sales pitch. The band adds one hit every time the salesman changes gear. Read the [arrangement notes and listening tests](RHYTHM.md).
 
 Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/#chase). [Shift through three gears](https://bloodtracks.thedarkchef.workers.dev/#gears) to hear the salesman get stuck on his own pitch. The [breakdown](https://bloodtracks.thedarkchef.workers.dev/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. Compare the [previous vocal sampler](https://github.com/igor-makarov/bloodtracks/tree/d8d095544591387e4182bc26d3783c5780bd1eee).
 
@@ -76,7 +78,7 @@ For example, replace the voice note in the example with `s.line(vox, t+4.0, "ski
 
 In [Chase](https://bloodtracks.thedarkchef.workers.dev/#chase), the piano and tenor sax trade two-bar phrases. The sax synthesizes a pair of harmonic tables for each note and blends them as breath pressure rises. Push the note gain above 0.89 to introduce a growl. The relative strength of low harmonics was informed by [UNSW's tenor saxophone measurements](https://www.phys.unsw.edu.au/music/saxophone/tenor/index.html). The patch uses no recordings.
 
-Listen to the [guitar under the hood](https://bloodtracks.thedarkchef.workers.dev/#hood). In `rake`, the lower string bends while the upper one holds its pitch. Muted thumb strokes answer the motor. The [guitar](src/guitar.blood) models where the pick and two pickups meet the string. All the notes on one track share a small amplifier and a 101 ms tape echo.
+Listen to the [guitar in Rally](https://bloodtracks.thedarkchef.workers.dev/#rally). In `rake`, the lower string bends while the upper one holds its pitch. Palm-muted notes alternate with open pairs. The [guitar](src/guitar.blood) models where the pick and two pickups meet the string. All the notes on one track share a small amplifier and a 101 ms tape echo.
 
 For a crash cymbal, use `put` with MIDI 60 as the reference size. Lower notes give the impression of a larger plate. The gate controls when the drummer catches it by hand. Listen for the short choke just before the cab answers in [Tag](https://bloodtracks.thedarkchef.workers.dev/#tag).
 
