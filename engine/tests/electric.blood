@@ -1,0 +1,147 @@
+namespace bloodtracks
+
+test "equal notes on different strings change speaking length and partial spacing" {
+    let note=Event { start:0,gate:0.4,midi:64,gain:1.0,seed:431 }
+    let plain=steel_string(Tele {},note,0)
+    let fretted=steel_string(Tele {},note,2)
+    assert (plain.span-0.6477).abs()<0.000001
+    assert (plain.tension-72.324).abs()<0.01
+    assert fretted.span<plain.span && fretted.bridge>plain.bridge
+    assert partial_hz(plain,1.0)==partial_hz(fretted,1.0)
+    assert partial_hz(fretted,10.0)>partial_hz(plain,10.0)
+    assert partial_hz(plain,10.0)>10.0*plain.hz
+}
+
+test "a rake takes separate strings and a later pick stops only its own string" {
+    let s=Score { title:"Test",bars:2,bpm:120 }
+    let id=s.track("Tele",.Guitar,0.5,0.0,0.0)
+    // Write the later note first. Both notes of the rake fit on the B
+    // string, but as a pair they require two strings.
+    s.pick(id,4.0,62,1.0,1.0,0.0,false,2)
+    s.pick(id,0.0,62,6.0,1.0)
+    s.pick(id,0.04,63,5.0,1.0)
+    s.pick(id,0.9,62,1.0,0.0)
+    let hits=fingering(s.tracks[id],96000)
+    assert hits.len()==3
+    assert hits[0].wire==1 && hits[1].wire==2 && hits[2].wire==1
+    assert hits[0].end==24000 && hits[1].end==96000
+    assert s.tracks[id].notes[0].start==24000
+}
+
+test "the bridge coil and tone network match independent complex circuit solves" {
+    // The magnitudes are reference nodal solutions using the bilinear
+    // frequency substitution. Exercise both ends of the loaded resonance.
+    let freqs: [f64;4]=[100.0,800.0,2400.0,4000.0]
+    let coils: [f64;4]=[0.9444439,0.9784474,1.2448649,0.9087579]
+    let tone: [f64;4]=[0.11260535,0.29063776,0.32634872,0.32982938]
+    for j in 0..4 {
+        let h=harness(Tele {})
+        let t=tone_stack(0.42,0.65)
+        let x: f64=0.0; let y: f64=0.0
+        let u: f64=0.0; let v: f64=0.0
+        for i in 0..48000 {
+            let impulse=if i==0 { 1.0 } else { 0.0 }
+            let a=h.read(impulse,0.0)
+            let b=t.pass(impulse)
+            let angle=std.f64.TAU*freqs[j]*i.to_f64()/RATE
+            x+=a*angle.cos(); y+=a*angle.sin()
+            u+=b*(angle*0.5).cos(); v+=b*(angle*0.5).sin()
+        }
+        assert ((x*x+y*y).sqrt()-coils[j]).abs()<0.00001
+        assert ((u*u+v*v).sqrt()-tone[j]).abs()<0.00001
+    }
+}
+
+test "a longer cable moves the pickup resonance and the tone pot rolls off treble" {
+    let normal=harness(Tele {})
+    let longer=harness(Tele { cable_pf:850.0 })
+    let dark=harness(Tele { tone:0.02 })
+    let a: f64=0.0; let b: f64=0.0; let c: f64=0.0
+    for i in 0..4800 {
+        let x=sine(i.to_f64()*4000.0/RATE)
+        let y=normal.read(x,0.0)
+        let z=longer.read(x,0.0)
+        let w=dark.read(x,0.0)
+        if i>=2400 { a+=y*y; b+=z*z; c+=w*w }
+    }
+    assert a>2.0*b && b>50.0*c && c>0.0
+}
+
+test "switching coils disconnects the unused winding and both share one load" {
+    let a=harness(Tele {})
+    let b=harness(Tele { pickup:.Neck })
+    let c=harness(Tele { pickup:.Both })
+    let d=harness(Tele { pickup:.Both })
+    assert a.read(0.0,1.0)==0.0 && b.read(1.0,0.0)==0.0
+    let neck=c.read(0.0,1.0)
+    let bridge=d.read(1.0,0.0)
+    assert neck>bridge && bridge>0.0
+    assert neck<b.read(0.0,1.0)
+}
+
+test "load-line curves preserve bias at rest and compress a loud double stop" {
+    let pre=transfer(0)
+    let output=transfer(2)
+    assert pre.volts(0.0)==0.0 && output.volts(0.0)==0.0
+    assert pre.volts(0.1)<0.0 && pre.volts(-0.1)>0.0
+    assert (pre.volts(1.7)+pre.volts(-1.7)).abs()>1.0
+    for x in [1.0f64,5.0,20.0,42.0] {
+        assert (output.volts(x)-push_pull(x)).abs()<0.01
+        assert output.volts(x)>0.0 && output.volts(-x)<0.0
+    }
+    assert output.volts(48.0)<1.7*output.volts(24.0)
+}
+
+test "the spring has a causal first trip and a dispersed round trip" {
+    let t=tank()
+    let first: f64=0.0
+    let later: f64=0.0
+    let tail: f64=0.0
+    for i in 0..42000 {
+        let y=t.ring(if i==0 { 0.25 } else { 0.0 })
+        if i<1153 { assert y==0.0 }
+        if i<2306 { first+=y*y }
+        if i>=3459 && i<4612 { later+=y*y }
+        if i>=35000 { tail+=y*y }
+    }
+    assert first>0.00001 && later>0.001*first && later<first && tail<later
+}
+
+test "the speaker compliance predicts the free resonance and the cones settle" {
+    let driver_a=driver(1.0)
+    let hz=(driver_a.spring/driver_a.mass).sqrt()/std.f64.TAU
+    assert (hz-87.5).abs()<0.5
+    let cab=cabinet()
+    let peak: f64=0.0
+    for i in 0..24000 {
+        let y=cab.pressure(if i<2400 { 8.0*sine(i.to_f64()*110.0/RATE) } else { 0.0 })
+        assert y.is_finite()
+        peak=std.f64.max(peak,y.abs())
+        if i>=22000 { assert y.abs()<0.00001 }
+    }
+    assert peak>1.0 && cab.front.x.abs()<0.000001
+}
+
+test "the pick changes attack with thickness and stops at the next pluck" {
+    let e=Event { start:8,gate:0.2,midi:50,gain:0.95,seed:603 }
+    let a=Vec.filled<f32>(8192,0.0)
+    let b=Vec.filled<f32>(8192,0.0)
+    let far=Vec.filled<f32>(0,0.0)
+    guitar_note(mut a,mut far,e,Tele { pick_thickness:0.0005 },3,5900)
+    guitar_note(mut b,mut far,e,Tele { pick_thickness:0.0015 },3,5900)
+    let difference: f64=0.0
+    for i in 0..8192 {
+        if i<8 || i>=5900 { assert a[i]==0.0 && b[i]==0.0 }
+        if i<480 { difference+=(a[i]-b[i]).to_f64().abs() }
+    }
+    assert difference>1.0
+}
+
+test "silence at the input and the volume stop stay silent through the whole rig" {
+    let buf=Vec.filled<f32>(8192,0.0)
+    amplify(mut buf,TwinTwelve {})
+    for y in buf { assert y==0.0 }
+    buf[0]=1.0
+    amplify(mut buf,TwinTwelve { volume:0.0,tremolo:1.0,slap:1.0,spring:1.0 })
+    for y in buf { assert y==0.0 }
+}

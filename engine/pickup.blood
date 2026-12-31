@@ -1,0 +1,43 @@
+namespace bloodtracks
+
+// Trapezoidal companion circuits for the two winding inductances,
+// their copper resistance, the shunt cable, and the series tone branch.
+// The middle switch position actually parallels the two sources.
+@derive(Copy)
+struct Harness {
+    gb: f64, gn: f64, gt: f64, gc: f64, z: f64, resistance: f64
+    hb: f64 = 0.0, hn: f64 = 0.0, hc: f64 = 0.0, ht: f64 = 0.0
+}
+
+fn harness(g: Tele) -> Harness {
+    assert g.cable_pf>=0.0 && g.tone>=0.0 && g.tone<=1.0
+    let w=2.0*RATE
+    let gb=if g.pickup==.Neck { 0.0 } else { 1.0/(6600.0+w*3.8) }
+    let gn=if g.pickup==.Bridge { 0.0 } else { 1.0/(7200.0+w*2.4) }
+    let z=1.0/(w*47.0e-9)
+    let gt=1.0/(250000.0*g.tone+z)
+    // Effective capacitances of each winding and the input stage.
+    let pf=g.cable_pf+75.0+(if gb>0.0 { 105.0 } else { 0.0 })+(if gn>0.0 { 120.0 } else { 0.0 })
+    let gc=w*pf*1.0e-12
+    let resistance=1.0/(gb+gn+gc+gt+1.0/250000.0+1.0/1000000.0)
+    Harness { gb,gn,gt,gc,z,resistance }
+}
+
+@inline fn Harness.read(mut h: Harness, bridge: f64, neck: f64) -> f64 {
+    let v=h.resistance*(h.gb*(bridge+h.hb)+h.gn*(neck+h.hn)+h.gc*h.hc+h.gt*h.ht)
+    let ib=h.gb*(bridge+h.hb-v)
+    let inear=h.gn*(neck+h.hn-v)
+    h.hb=2.0*RATE*7.6*ib-h.hb
+    h.hn=2.0*RATE*4.8*inear-h.hn
+    h.hc=2.0*v-h.hc
+    h.ht+=2.0*h.z*h.gt*(v-h.ht)
+    v
+}
+
+fn load_coils(mut bridge: [f32], neck: [f32], g: Tele) {
+    let circuit=harness(g)
+    for i in 0..bridge.len() {
+        let n=if g.pickup==.Bridge { 0.0 } else { neck[i].to_f64() }
+        bridge[i]=circuit.read(bridge[i].to_f64(),n).to_f32()
+    }
+}

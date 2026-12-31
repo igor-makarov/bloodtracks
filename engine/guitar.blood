@@ -1,116 +1,279 @@
 namespace bloodtracks
 
-/// Model the velocity at two magnetic pickups. Pick position controls
-/// which string modes ring, pickup position controls how much of each
-/// one we hear. Blend in a little of the neck pickup.
-fn twang(mut body: [f64], mut edge: [f64], hz: f64, pick: f64, bridge: f64) {
-    let power: f64 = 0.0
-    for j in 1..39 {
-        let k = j.to_f64()
-        let f = k*hz
-        if f>=12500.0 { break }
-        let magnets = between(sine(0.5*k*bridge),sine(0.5*k*bridge*2.53),0.075)
-        let amplitude = sine(0.5*k*pick)*magnets/k
-        let rounded = 1.0/(1.0+f*f/60900000.0)
-        let a = amplitude*rounded*ramp((12500.0-f)/2700.0)
-        let dark = 1.0/(1.0+f*f/655000.0)
-        power+=a*a
-        for i in 0..256 {
-            let v = sine(i.to_f64()*k/256.0)
-            body[i]+=v*a*dark
-            edge[i]+=v*a*(1.0-dark)
+@derive(Copy, Eq, Show)
+pub enum Selector { Bridge, Both, Neck }
+
+/// Distances in metres, force in newtons, cable capacitance in pF.
+/// tone is the electrical position of the 250k tone pot.
+@derive(Copy)
+pub struct Tele {
+    pickup: Selector = .Bridge
+    scale: f64 = 0.6477
+    pick_distance: f64 = 0.124
+    force: f64 = 0.84
+    pick_thickness: f64 = 0.00088
+    clearance: f64 = 0.000138
+    cable_pf: f64 = 415.0
+    tone: f64 = 0.93
+    palm_pressure: f64 = 1.0
+}
+
+// High E through low E. Infer linear density from the EXL110 reference
+// tensions. Only the effective steel core contributes to bending rigidity.
+const OPEN_E: [u64;6] = [64,59,55,50,45,40]
+const KG_FORCE: [f64;6] = [7.375,6.995,7.535,8.356,8.655,7.688]
+const CORE_MILS: [f64;6] = [10.0,13.0,17.0,14.5,16.5,18.0]
+
+fn auto_string(e: Event, busy: u64) -> u64 {
+    if e.string_number!=0 { return e.string_number-1 }
+    // A bend needs a fret below its destination. Leave room on the
+    // other strings for the remaining notes of a swept chord.
+    let start=e.midi.to_f64()-std.f64.max(0.0,e.bend)
+    for j in 0..6 {
+        if OPEN_E[j].to_f64()<=start && e.midi<=OPEN_E[j]+21 && (busy & (1u64<<j))==0 { return j }
+    }
+    for j in 0..6 { if OPEN_E[j]<=e.midi { return j } }
+    5
+}
+
+@derive(Copy)
+struct SteelString {
+    span: f64, tension: f64, density: f64, stiffness: f64, axial: f64
+    hz: f64, bridge: f64, neck: f64, index: u64
+}
+
+fn steel_string(g: Tele, e: Event, j: u64) -> SteelString {
+    let f=pitch(OPEN_E[j])
+    let hz=std.f64.clamp(pitch(e.midi),41.0,3951.0)
+    let speed=2.0*0.6477*f
+    let density=KG_FORCE[j]*9.80665/(speed*speed)
+    let c=2.0*g.scale*f
+    let tension=density*c*c
+    let span=g.scale*f/hz
+    let r=CORE_MILS[j]*0.0000127
+    let ea=2.0e11*std.f64.PI*r*r
+    let ei=0.25*ea*r*r
+    let stiffness=std.f64.PI*std.f64.PI*ei/(tension*span*span)
+    // The bass end of the slanted bridge single-coil is farther from
+    // the saddle. Keep virtual, out-of-fretboard notes playable too.
+    let bridge=std.f64.min(0.32,(0.0248+j.to_f64()*0.00345)/span)
+    let neck=std.f64.min(0.74,0.158/span)
+    SteelString { span,tension,density,stiffness,axial:ea,hz,bridge,neck,index:j }
+}
+
+@inline fn partial_hz(s: SteelString, k: f64) -> f64 {
+    s.hz*k*((1.0+s.stiffness*k*k)/(1.0+s.stiffness)).sqrt()
+}
+
+// One transverse mode. q and old are displacements in metres. The first
+// six harmonics also carry a second, slightly detuned polarization.
+@derive(Copy)
+struct WireMode {
+    q: f64, old: f64, a: f64, b: f64, bend: f64, stretch: f64
+    near: f64, far: f64, fret: f64, tip: f64, weight: f64
+}
+
+fn wire_modes(g: Tele, s: SteelString, pick: f64, palm: bool) -> Vec<WireMode> {
+    let bank: Vec<WireMode>=[]
+    let pi=std.f64.PI
+    let wound=s.index>=3
+    let width=0.0044/s.span
+    let finger=0.016/s.span
+    for order in 1..105 {
+        let k=order.to_f64()
+        let hz=partial_hz(s,k)
+        if hz>13600.0 { break }
+        let w=pi*k
+        let bend=1.0+s.stiffness*k*k
+        // Project the finite pick edge onto this mode. Taper the
+        // highest modes where a hard release could excite aliasing.
+        let edge=w*g.pick_thickness*1.6/s.span
+        let contact=(w*pick).sin()*(-0.5*edge*edge).exp()*ramp((13600.0-hz)/3100.0)
+        let aperture=(-0.5*w*w*width*width).exp()
+        let bridge=(w*s.bridge).sin()*aperture
+        let neck=(w*s.neck).sin()*aperture
+        // Integrate squared velocity under a finite palm contact patch.
+        let size=w*0.012/s.span
+        let coupling=0.5*(1.0-(2.0*w*finger).cos()*size.sin()/size)
+        let mute=if palm { g.palm_pressure*(13.5+207.0*coupling) } else { 0.0 }
+        let loss=(if wound { 2.52 } else { 1.65 })+0.0021*hz+0.00000056*hz*hz+mute
+        let count=if order<=6 { 2u64 } else { 1u64 }
+        for axis in 0..count {
+            let tilt=if axis==1 { 0.285 } else if count==2 { 0.715 } else { 1.0 }
+            let split=if axis==1 { 1.00096+0.00009*s.index.to_f64() } else { 1.0 }
+            let phase=std.f64.TAU*hz*split/RATE
+            let damp=(-(if axis==1 { loss*0.83 } else { loss })/RATE).exp()
+            // Differentiate 2 r cos(omega dt) with respect to relative
+            // tension. Bending stiffness stays fixed when tension changes.
+            let strength= -damp*phase*phase.sin()/bend
+            let strain=tilt*w*w*s.axial/(4.0*s.span*s.span*s.tension)
+            bank.push(WireMode { q:0.0,old:0.0,tip:contact,weight:tilt,a:2.0*damp*phase.cos(),b:damp*damp,
+                bend:strength,stretch:strain,near:bridge*tilt,far:neck*tilt,
+                fret:if axis==0 { (w*0.94387431268).sin() } else { 0.0 } })
         }
     }
-    let gain = 0.67/std.f64.max(0.12,power.sqrt())
-    for i in 0..256 {
-        body[i]*=gain
-        edge[i]*=gain
-    }
-    body[256]=body[0]
-    edge[256]=edge[0]
+    bank
 }
 
-@inline fn guitar_wave(table: [f64], phase: f64) -> f64 {
-    let u = phase*256.0
-    let i = u.to_u64()
-    between(table[i],table[i+1],u-i.to_f64())
+@inline fn flux(x: f64) -> f64 {
+    // Local expansion of a decaying magnetic field about the resting
+    // height. Bound the change in sensitivity for extreme excursions.
+    x*(1.0+0.40*limit(410.0*x))
 }
 
-/// The string sustains after the plectrum leaves it. High harmonics
-/// go first, much faster when the picking hand rests on the bridge.
-fn six_string(mut out: [f32], e: Event) {
-    let rng = Noise { state: e.seed }
-    let hz = std.f64.clamp(pitch(e.midi),41.0,3951.0)
-    let n = length(out,e,e.gate+0.24)
-    let body: [f64;257] = [0.0;257]
-    let edge: [f64;257] = [0.0;257]
-    // At higher frets the same pickup is farther along the sounding length.
-    let scale = 1.0+0.33*ramp((hz-182.0)/217.0)
-    let pluck = scale*(0.24+0.036*rng.next())
-    twang(mut body,mut edge,hz,pluck,scale*0.066)
-    let muted = e.palm
-    let pick = Svf.new(3790.0+680.0*rng.next(),1.16)
-    let box = Svf.new(440.0,0.92)
-    let bright = Svf.new(3825.0,1.24)
-    let post = Svf.new(4160.0,0.78)
-    let low = Svf.new(108.0,0.75)
-    let plain = Osc {}
-    let steel = Osc {}
-    let power = ramp((e.gain-0.56)/0.62)
-    let damp = decay(if muted { 0.060 } else { 0.67 })
-    let lose = decay(if muted { 0.0136 } else { 0.058 })
-    let cut = decay(if muted { 0.015 } else { 0.042 })
-    let air = decay(0.0041)
-    let width = std.f64.clamp(e.gate*0.44,0.041,0.122)
-    let start = (-e.bend*0.057762265).exp()-1.0
-    let spring = 0.009+0.004*rng.next()+0.005*power
-    let ring: f64 = 1.0
-    let wire = 1.26*(0.74+0.47*power)
-    let contact: f64 = 1.0
-    let level = if muted { 1.16 } else { 1.0 }
-    let bias = limit(0.056)
-    let touch = 0.03+0.024*rng.next()
-    let finger = if muted { 0.012 } else { touch+0.032*e.bend.abs() }
-    let release = Svf.new(1720.0+610.0*rng.next(),1.73)
-    let rate = 5.7+0.28*rng.next()
-    for i in 0..n {
-        let t = i.to_f64()/RATE
-        let bend = ramp(1.0-t/width)
-        let motion = if muted { 0.0 } else { 0.007*sine(t*rate)*ramp((t-0.066)*6.0) }
-        // The fretting hand relaxes after the note. A stopped string
-        // makes a brief, pitched scrape as the finger lifts.
-        let lift = ramp((t-e.gate)/0.074)
-        let freq = hz*(1.0+start*bend*bend*(3.0-2.0*bend)+spring*ramp(1.0-t*22.0)+motion-lift*finger)
-        let a = guitar_wave(body,plain.step(freq))
-        let b = guitar_wave(edge,steel.step(freq*1.00114))
-        let noise = pick.run(rng.next()).band*0.29*contact
-        let scrape = 0.35*finger*release.run(rng.next()).band*lift*(1.0-lift)*4.0
-        let input = (a*ring+b*wire)*ramp(t*1200.0)+noise+scrape
-        let y = input+1.61*bright.run(input).band+0.165*box.run(input).band
-        let driven = limit(y*1.55*(0.73+0.42*power)+0.056)-bias
-        let cabinet = post.run(driven).low
-        let band = low.run(cabinet)
-        let output = band.high+0.67*band.band
-        add(mut out,e,i,n,level*0.70*output)
-        wire*=lose
-        ring*=damp
-        contact*=air
-        if t>e.gate { ring*=cut; wire*=cut }
+// Pluck the two pickup positions at once. The same moving string induces
+// different voltages in the two coils. Both measure changes of magnetic flux.
+fn guitar_note(mut bridge: [f32], mut neck: [f32], e: Event, g: Tele, j: u64, end: u64) {
+    if e.gain<=0.0 || e.start>=end { return }
+    let s=steel_string(g,e,j)
+    let rng=Noise { state:e.seed }
+    let d=if e.palm { 0.74 } else { 1.0 }
+    let pick=std.f64.clamp((g.pick_distance*d+0.012*rng.next())/s.span,0.042,0.72)
+    let force=g.force*std.f64.min(e.gain,1.8)*(1.0+0.057*rng.next())
+    let bank=wire_modes(g,s,pick,e.palm)
+    // Flex of a 9 mm wide, 12 mm exposed acetal cantilever plus a
+    // compliant grip. Move the tip through the string, then let it slip
+    // clear at the end of its stroke. A stiffer blade loads it faster.
+    let thickness=g.pick_thickness
+    let stiffness=2.4e9*0.009*thickness*thickness*thickness/(4.0*0.012*0.012*0.012)
+    let flex=1.0/stiffness+1.0/4200.0
+    let displacement=force*(flex+s.span*pick*(1.0-pick)/s.tension)
+    let velocity=0.83+0.32*rng.next()+0.24*force
+    let release=std.f64.clamp(displacement/velocity,0.00032,0.0056)
+    let window=(release*RATE).to_u64()+1
+    let edge_speed=0.000013+0.000027*ramp(1.0-force*0.78)
+    let rugged=if j>=3 { 0.07 } else { 0.027 }
+    let turns=if j>=3 { 2400.0+560.0*rng.next() } else { 4000.0+840.0*rng.next() }
+    let span=std.num.min(end-e.start,((e.gate+0.165)*RATE).to_u64())
+    let width=std.f64.clamp(e.gate*0.44,0.041,0.122)
+    let glide=(-e.bend*0.1155245300933242).exp()-1.0
+    let speed=5.37+0.55*rng.next()
+    let alpha=2.0/(s.density*s.span*RATE*RATE)
+    let compliance: f64=1.0/125000.0
+    let blade=flex
+    let tip_b: f64=0.0
+    let tip_a: f64=0.0
+    let tip_fret: f64=0.0
+    let strain: f64=0.0
+    let b: f64=0.0
+    let a: f64=0.0
+    let fb: f64=0.0
+    let fa: f64=0.0
+    for m in bank {
+        blade+=m.tip*m.tip*m.weight*alpha
+        tip_b+=m.near*m.tip; tip_a+=m.far*m.tip
+        tip_fret+=m.tip*m.fret
+        fb+=m.near*m.fret; fa+=m.far*m.fret
+        compliance+=m.fret*m.fret*alpha
+    }
+    let clearance=g.clearance*(1.0+0.11*rng.next())
+    let strength=if j>=3 { 0.66 } else if j==2 { 0.51 } else { 0.43 }
+    let cut=decay(if e.palm { 0.013 } else { 0.023 })
+    let held: f64=1.0
+    let prev_b=flux(b)
+    let prev_a=flux(a)
+    for i in 0..span {
+        let t=i.to_f64()/RATE
+        let slide=ramp(1.0-t/width)
+        let sway=if e.palm || t<0.086 { 0.0 } else { 0.009*sine(t*speed)*ramp((t-0.086)*6.0) }
+        let lift=ramp((t-e.gate)/0.053)
+        let tension=glide*slide*slide*(3.0-2.0*slide)+sway+std.f64.min(strain,0.053)-0.032*lift
+        let stretch: f64=0.0
+        let fret: f64=0.0
+        b=0.0; a=0.0
+        for k in 0..bank.len() {
+            let m=bank[k]
+            let v=(m.a+tension*m.bend)*m.q-m.b*m.old
+            bank[k].old=m.q
+            bank[k].q=v
+            b+=m.near*v
+            a+=m.far*v
+            stretch+=m.stretch*v*v
+            fret+=m.fret*v
+        }
+        if i<window {
+            let contact: f64=0.0
+            for m in bank { contact+=m.q*m.tip*m.weight }
+            let travel=displacement*t/release
+            // Rolling over the edge and the windings perturbs the contact
+            // force. This disturbance travels along the same string.
+            let ridge=rugged*flex*force*(sine(t*turns)+0.45*rng.next())
+            let pressure=std.f64.max(0.0,(travel+ridge-contact)/blade)
+            let step=alpha*pressure*ramp((release-t)/edge_speed)
+            for k in 0..bank.len() { bank[k].q+=step*bank[k].tip }
+            b+=tip_b*step; a+=tip_a*step
+            fret+=tip_fret*step
+        }
+        // Unilateral collision with the next fret. Solve the spring and
+        // effective modal compliance together to avoid a stiff explicit kick.
+        if fret< -clearance {
+            let step=alpha*(-clearance-fret)/compliance
+            for k in 0..bank.len() { bank[k].q+=step*bank[k].fret }
+            b+=fb*step; a+=fa*step
+        }
+        strain+=0.034*(stretch-strain)
+        let now_b=flux(b)
+        let now_a=flux(a)
+        let edge=std.f64.min(1.0,(span-i).to_f64()/144.0)
+        let gain=strength*RATE*held*edge
+        bridge[e.start+i]+=((now_b-prev_b)*gain).to_f32()
+        if g.pickup!=.Bridge { neck[e.start+i]+=((now_a-prev_a)*0.74*gain).to_f32() }
+        prev_b=now_b; prev_a=now_a
+        if t>=e.gate { held*=cut }
     }
 }
 
-/// Double stops share a small combo. The first tape reflection has
-/// less top end than the dry notes, especially on a muted string.
-fn combo(mut take: [f32]) {
-    let delay: [f32;4831] = [0.0;4831]
-    let tape = Svf.new(3290.0,0.71)
-    let cabinet = Svf.new(4670.0,0.74)
-    for i in 0..take.len() {
-        let at = i%4831
-        let slap = delay[at].to_f64()
-        let dry = take[i].to_f64()
-        let amp = limit(1.14*dry+0.26*slap)
-        delay[at]=tape.run(dry+0.12*slap).low.to_f32()
-        take[i]=cabinet.run(amp).low.to_f32()
+// Assign strings chronologically even when a score builds its riffs
+// out of order. Keep events in score order for the viewer.
+@derive(Copy)
+struct Fingering { note: u64, wire: u64, end: u64 }
+
+fn fingering(t: Track, stop: u64) -> Vec<Fingering> {
+    let picked: Vec<Fingering>=[]
+    for i in 0..t.notes.len() {
+        let e=t.notes[i]
+        if e.gain<=0.0 { continue }
+        let at=picked.len()
+        picked.push(Fingering { note:i,wire:0,end:stop })
+        // Sorted input is the common case.
+        while at>0 {
+            let prev=picked[at-1]
+            let other=t.notes[prev.note]
+            if other.start<e.start || (other.start==e.start && other.midi>=e.midi) { break }
+            picked[at]=prev
+            at-=1
+        }
+        picked[at].note=i
     }
+    let last=[picked.len();6]
+    for i in 0..picked.len() {
+        let e=t.notes[picked[i].note]
+        let busy: u64=0
+        for j in 0..6 {
+            if last[j]<i && t.notes[picked[last[j]].note].start+1248>e.start {
+                busy|=1u64<<j
+            }
+        }
+        let wire=auto_string(e,busy)
+        if last[wire]<i { picked[last[wire]].end=e.start }
+        picked[i].wire=wire
+        last[wire]=i
+    }
+    picked
+}
+
+fn electric_take(t: Track, mut dst: [f32]) {
+    let g=t.guitar
+    assert g.scale>=0.48 && g.scale<=0.90 && g.force>=0.0 && g.force<=2.5
+    assert g.palm_pressure>=0.0 && g.clearance>=0.0 && g.pick_distance>0.0
+    assert g.pick_thickness>=0.00035 && g.pick_thickness<=0.003
+    let far=Vec.filled<f32>(if g.pickup==.Bridge { 0u64 } else { dst.len() },0.0)
+    let size=far.len()
+    let performance=fingering(t,dst.len())
+    for hit in performance {
+        let e=t.notes[hit.note]
+        guitar_note(mut dst,mut far.items.slice_mut(0,size),e,g,hit.wire,hit.end)
+    }
+    load_coils(mut dst,far,g)
+    amplify(mut dst,t.amp)
 }

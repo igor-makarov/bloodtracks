@@ -13,7 +13,7 @@ Bloodtracks is a code-first music workstation written in [Blood](https://blood-l
 
 ## Website demo
 
-**Brackaday! · Take 17** is an original two-minute hot-rod parody in 72 bars at 144 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All thirteen tracks, including the sputtering starter, are played by Blood in the browser. The caller sings over the band and two voices answer him an octave apart.
+**Brackaday! · Take 18** is an original two-minute hot-rod parody in 72 bars at 144 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All thirteen tracks, including the sputtering starter, are played by Blood in the browser. The caller sings over the band and two voices answer him an octave apart.
 
 A walking bass and a snare on two and four drive the sales pitch. The band adds one hit every time the salesman changes gear. Read the [arrangement notes and listening tests](web/brackaday/RHYTHM.md).
 
@@ -77,7 +77,7 @@ pub fn compose() -> bloodtracks.Score {
 
 - `track(name, patch, gain, pan, send)` returns a lane index. Pan ranges from −1 to 1. Send feeds the room and slapback.
 - `put(lane, step, midi, length, gain, syllable)` adds a note. Positions and lengths are in sixteenth notes. Fractional positions are allowed. The syllable is optional.
-- `pick(lane, step, midi, length, gain, bend, palm)` plays one guitar string. Bend is optional and measured in semitones below the target pitch at the start. Set palm to true for a damped note.
+- `pick(lane, step, midi, length, gain, bend, palm, string_number)` plays one guitar string. Bend is optional and measured in semitones below the target pitch at the start. Set palm to true for a damped note. String 1 is high E and 6 is low E. Omit the string number for automatic fingering.
 - `grid(lane, step, pattern)` reads `X` as an accent, `x` as a hit, `+` as a ghost note, `o` as a longer hit and `.` as a rest.
 - `section(bar, label)` marks a zero-based bar. Add markers in order. The player numbers bars from one.
 - `tape(lane, bars)` sets the length of a repeating take before its first note. Choose a whole number of frames, such as six bars at 108 BPM. A note starts inside the take and its release can spill across the seam. The tape wraps up to two seconds of tail.
@@ -89,7 +89,7 @@ For example, replace the voice note in the example with `s.line(vox, t+4.0, "ski
 
 In [Chase](https://bloodtracks.thedarkchef.workers.dev/studio/#chase), the piano and tenor sax trade two-bar phrases. The sax synthesizes a pair of harmonic tables for each note and blends them as breath pressure rises. Push the note gain above 0.89 to introduce a growl. The relative strength of low harmonics was informed by [UNSW's tenor saxophone measurements](https://www.phys.unsw.edu.au/music/saxophone/tenor/index.html). The patch uses no recordings.
 
-Listen to the [guitar in Rally](https://bloodtracks.thedarkchef.workers.dev/studio/#rally). In `rake`, the lower string bends while the upper one holds its pitch. Palm-muted notes alternate with open pairs. The [guitar](engine/guitar.blood) models where the pick and two pickups meet the string. All the notes on one track share a small amplifier and a 101 ms tape echo.
+[Listen to the guitar alone in Rally](https://bloodtracks.thedarkchef.workers.dev/studio/?solo=guitar#rally). The lower string bends while the upper one holds its pitch. Palm-muted notes alternate with open pairs. Take 18 uses a Telecaster-style instrument with both pickups in parallel through a Silvertone 1484-style tube amp, spring reverb, tremolo and tape echo. [The instrument guide](engine/ELECTRIC.md) covers string selection, pick thickness, pickup wiring, amp settings and model limitations.
 
 For a crash cymbal, use `put` with MIDI 60 as the reference size. Lower notes give the impression of a larger plate. The gate controls when the drummer catches it by hand. Listen for the short choke just before the cab answers in [Tag](https://bloodtracks.thedarkchef.workers.dev/studio/#tag).
 
@@ -149,9 +149,9 @@ The worker renders each take once before playback. A full-length mono track cost
 
 ## Verify and publish
 
-With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the native file. This checks the import-free Wasm module, signal bounds, repeatability, mute and solo masks, and PCM agreement. When only the percussion should change, append the previous build's directory to compare every other stem sample for sample. The optional `node tools/player.cjs http://127.0.0.1:8776/studio/ build/mix.wav` test uses Playwright and Chromium with the local server running. Set `CHROMIUM` to use a system browser executable. Run `./tools/test-live.sh` with the same server to build a temporary score with a new tempo, melody, syllable lengths and track order, simulate a broken release, then verify two swaps in the viewer and one during homepage playback. It checks the audio clock, track remapping, bank reuse and paused playback.
+With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the native file. This checks the import-free Wasm module, signal bounds, repeatability, mute and solo masks, and PCM agreement. Append the previous build's directory to compare every stem outside the percussion sample for sample. Append `guitar` after that directory to check every stem outside the electric guitar instead. The optional `node tools/player.cjs http://127.0.0.1:8776/studio/ build/mix.wav` test uses Playwright and Chromium with the local server running. Set `CHROMIUM` to use a system browser executable. Run `./tools/test-live.sh` with the same server to build a temporary score with a new tempo, melody, syllable lengths and track order, simulate a broken release, then verify two swaps in the viewer and one during homepage playback. It checks the audio clock, track remapping, bank reuse and paused playback.
 
-Run `node tools/landing.cjs` to test a tap during loading, the waveform scrubber, mute and unmute, lost signal recovery and navigation without replacing the audio source. Run `node tools/recovery.cjs` with the local server running to test lost audio connections, foreground recovery, blocked resumes, intentional mute and a silent solo passage. Run `node tools/kit.cjs` to verify the kit-only link and the return to the full mix. Set `KIT_LOOPS=2` to monitor the output through two loops of the kit and two loops of the full band. Prefix any of these three commands with `WEBKIT=1` for Playwright WebKit.
+Run `node tools/landing.cjs` to test a tap during loading, the waveform scrubber, mute and unmute, lost signal recovery and navigation without replacing the audio source. Run `node tools/recovery.cjs` with the local server running to test lost audio connections, foreground recovery, blocked resumes, intentional mute and a silent solo passage. Run `node tools/kit.cjs` to verify the kit-only link and the return to the full mix. Set `SOLO_GUITAR=1` to exercise the Rally guitar link. Set `KIT_LOOPS=2` to monitor the output through two loops of the solo selection and two loops of the full band. Prefix any of these three commands with `WEBKIT=1` for Playwright WebKit.
 
 The [Cloudflare configuration](wrangler.toml) publishes `dist/` as Workers Static Assets. After a successful build, deploy with `wrangler deploy` under your own Cloudflare account. Keep rendered mixes, the original voice models, build outputs and credentials out of Git. Commit the small voice layers alongside any score that needs new performances.
 

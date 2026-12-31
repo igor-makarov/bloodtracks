@@ -9,6 +9,8 @@ const engine=await openStudio(bytes,Buffer.concat(['a2','e3','a3'].map(name=>rea
 const {tracks,frames,bars,rate}=engine.score;
 const digest=row=>createHash('sha256').update(row).digest('hex');
 const reference=new Map();
+const changing=process.argv[4]||'percussion';
+assert(['percussion','guitar'].includes(changing),'Choose percussion or guitar');
 console.log(engine.score.title,frames,rate,bars);
 for (let i=0;i<tracks.length;i++){
   const peaks=engine.track(i);
@@ -21,10 +23,12 @@ for (let i=0;i<tracks.length;i++){
   }
   assert(active>0 && Number.isFinite(energy));
   const hash=digest(engine.row(i));
-  if(tracks[i].percussion){
+  const electric=tracks[i].patch==='Patch.Guitar';
+  if(tracks[i].percussion||electric){
     engine.track(i);
-    assert.equal(digest(engine.row(i)),hash,'percussion rerender drifted on '+tracks[i].name);
-  }else reference.set(tracks[i].name,hash);
+    assert.equal(digest(engine.row(i)),hash,'instrument rerender drifted on '+tracks[i].name);
+  }
+  if(!(changing==='guitar'?electric:tracks[i].percussion))reference.set(tracks[i].name,hash);
   console.log(tracks[i].name,tracks[i].hits.length,'events, peak',peak.toFixed(3),'RMS',Math.sqrt(energy/active).toFixed(4));
 }
 const all=(1<<tracks.length)-1;
@@ -53,7 +57,7 @@ if(process.argv[2]){
   assert(delta<=1,'native PCM drifted by more than one least significant bit');
 }
 
-// Optional historical build for a percussion-only change. Compare every
+// Optional historical build for a single instrument group change. Compare every
 // 48 kHz dry sample, including stems whose lane numbers have moved.
 if(process.argv[3]){
   const asset=name=>readFileSync(process.argv[3]+'/'+name);
@@ -64,5 +68,5 @@ if(process.argv[3]){
     old.track(i);
     assert.equal(digest(old.row(i)),hash,'unexpected change on '+name);
   }
-  console.log('Unchanged non-percussion tracks:',reference.size);
+  console.log('Unchanged tracks outside '+changing+':',reference.size);
 }

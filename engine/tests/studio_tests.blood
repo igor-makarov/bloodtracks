@@ -236,8 +236,9 @@ test "palm muting shortens a sustain while keeping the same note on the grid" {
     s.pick(id,0.0,55,4.0,1.0,0.0,true)
     let a = Vec.filled<f32>(20000,0.0)
     let b = Vec.filled<f32>(20000,0.0)
-    six_string(mut a,s.tracks[id].notes[0])
-    six_string(mut b,s.tracks[id].notes[1])
+    let empty=Vec.filled<f32>(0,0.0)
+    guitar_note(mut a,mut empty,s.tracks[id].notes[0],Tele {},2,20000)
+    guitar_note(mut b,mut empty,s.tracks[id].notes[1],Tele {},2,20000)
     let open: f32 = 0.0
     let damped: f32 = 0.0
     for i in 7600..18000 {

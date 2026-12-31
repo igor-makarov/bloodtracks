@@ -4,7 +4,7 @@ namespace demo
 
 pub fn compose() -> bloodtracks.Score {
     let s = bloodtracks.Score {
-        title: "Brackaday!", credit: "Coupe de Voom · Take 17",
+        title: "Brackaday!", credit: "Coupe de Voom · Take 18",
         bpm: 144, bars: 72, seed: 6027, master: 0.955, warmth: 0.78
     }
     // The caller stands between the piano and the guitar. The crowd
@@ -22,6 +22,17 @@ pub fn compose() -> bloodtracks.Score {
     let cab = s.track("Car horn", .CarHorn,    0.180, -0.540, 0.426)
     let sax = s.track("Tenor sax", .Tenor,     0.590,  0.540, 0.142)
     let cymbal = s.track("Crash", .Crash,      0.327, -0.570, 0.214)
+
+    // Both coils in parallel. The tape slap and spring tail carry
+    // the two bent double stops over the gaps in the first rally.
+    s.tracks[guitar].guitar = bloodtracks.Tele {
+        pickup:.Both, pick_distance:0.114, force:0.85, clearance:0.000133,
+        cable_pf:395.0, tone:0.90, palm_pressure:0.76
+    }
+    s.tracks[guitar].amp = bloodtracks.TwinTwelve {
+        volume:0.342, bass:0.61, treble:0.74, tremolo:0.42, speed:3.93,
+        spring:0.71, slap:0.31, level:0.751
+    }
 
     // A fuller wire bed carries the backbeat. Strike about 6 cm from
     // centre with 30 micrometres of nominal clearance at the lower head.

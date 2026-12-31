@@ -1,0 +1,86 @@
+namespace bloodtracks
+
+/// A department-store twin-twelve head and an external tape echo.
+/// All controls except tremolo speed (Hz) and output level are 0..1.
+@derive(Copy)
+pub struct TwinTwelve {
+    volume: f64 = 0.32
+    bass: f64 = 0.42
+    treble: f64 = 0.65
+    tremolo: f64 = 0.15
+    speed: f64 = 4.8
+    spring: f64 = 0.16
+    slap: f64 = 0.17
+    level: f64 = 1.0
+}
+
+// Dispersive propagation in a short spring. Each all-pass section has
+// unity magnitude. Its group delay climbs toward the spring's cutoff.
+// Opposite ends have separate histories and invert the returning pulse.
+struct Tank {
+    history: [[f64;6];28] = [[0.0f64;6];28]
+    wave: [f64;2306] = [0.0f64;2306]
+    point: u64=0, tap: u64=0
+    drive: Svf, pickup: Svf, loss: Svf
+}
+
+fn tank() -> Tank {
+    Tank { drive:Svf.new(494.0,0.68),pickup:Svf.new(3280.0,0.82),loss:Svf.new(3050.0,0.72) }
+}
+
+@inline fn Tank.disperse(mut t: Tank, begin: u64, v: f64) -> f64 {
+    let x=v
+    for j in begin..begin+14 {
+        let a=if j%2==0 { 0.682 } else { 0.77 }
+        let delayed=t.history[j][t.tap]
+        let next=delayed+a*x
+        t.history[j][t.tap]=x-a*next
+        x=next
+    }
+    x
+}
+
+fn Tank.ring(mut t: Tank, input: f64) -> f64 {
+    let drive=t.drive.run(input).high
+    let forward=t.wave[t.point]
+    let reverse=t.wave[t.point+1153]
+    let end=t.disperse(0,forward)
+    let back=t.disperse(14,reverse)
+    let wet=t.pickup.run(end).low
+    t.wave[t.point]=0.50*limit(2.0*drive)+0.741*t.loss.run(back).low
+    t.wave[t.point+1153]= -0.88*wet
+    t.point=(t.point+1)%1153
+    t.tap=(t.tap+1)%6
+    wet
+}
+
+fn amplify(mut take: [f32], amp: TwinTwelve) {
+    for value in [amp.volume,amp.bass,amp.treble,amp.tremolo,amp.spring,amp.slap] {
+        assert value>=0.0 && value<=1.0
+    }
+    assert amp.speed>=0.0 && amp.speed<=20.0 && amp.level>=0.0
+    let valves=head(amp)
+    let speakers=cabinet()
+    let reverb=tank()
+    let flutter=Osc {}
+    let lamp: f64=0.5
+    let delay=[0.0f32;4831]
+    let tape=Svf.new(3250.0,0.69)
+    let rumble=Svf.new(146.0,0.70)
+    let volume=amp.volume*amp.volume
+    for i in 0..take.len() {
+        let dry=take[i].to_f64()
+        let slot=i%4831
+        let echo=delay[slot].to_f64()
+        delay[slot]=rumble.run(tape.run(dry+0.142*echo).low).high.to_f32()
+        let send=dry+amp.slap*echo
+        let wet=if amp.spring>0.0 { reverb.ring(send) } else { 0.0 }
+        // Unequal lamp attack and decay soften the oscillator's peaks.
+        let intensity=0.5+0.5*sine(flutter.step(amp.speed))
+        lamp+=(intensity-lamp)*(if intensity>lamp { 0.0021 } else { 0.00058 })
+        let light=1.0-amp.tremolo*lamp
+        let volts=valves.step(send+amp.spring*wet,volume,light)
+        let mic=speakers.pressure(volts)
+        take[i]=(amp.level*limit(0.057*mic)).to_f32()
+    }
+}

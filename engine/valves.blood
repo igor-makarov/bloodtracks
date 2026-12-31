@@ -1,0 +1,131 @@
+namespace bloodtracks
+
+// Plate currents (A) from Koren's characteristic curves. All of the
+// nonlinear load lines are solved at take setup, never in the audio loop.
+fn ax_current(grid: f64, plate: f64) -> f64 {
+    let x=600.0*(0.01+grid/(300.0+plate*plate).sqrt())
+    let e=plate/600.0*(1.0+std.f64.min(x,60.0).exp()).ln()
+    (2.0/1060.0)*e.pow(1.4)
+}
+
+fn ax_plate(grid: f64, supply: f64, load: f64, cathode: f64) -> f64 {
+    let lo: f64=0.0
+    let hi=supply
+    for j in 0..27 {
+        let p=0.5*(lo+hi)
+        let current=(supply-p)/load
+        let vk=current*cathode
+        let actual=ax_current(std.f64.min(0.22,grid-vk),std.f64.max(0.0,p-vk))
+        if current>actual { lo=p } else { hi=p }
+    }
+    0.5*(lo+hi)
+}
+
+fn beam_factor(grid: f64) -> f64 {
+    // 340 V screen. The coupling cap charges as the grid approaches zero.
+    let v=std.f64.min(0.0,grid)
+    let e=340.0/48.0*(1.0+(48.0*(1.0/8.7+v/340.0)).exp()).ln()
+    (2.0/1460.0)*e.pow(1.35)
+}
+
+fn push_pull(signal: f64) -> f64 {
+    let left=beam_factor(signal-36.0)
+    let right=beam_factor(-signal*0.971-36.0)
+    // Reflect two parallel eight-ohm speakers through the transformer.
+    // A 4.1k plate-to-plate load gives 1025 ohms per conducting half.
+    let lo: f64= -475.0
+    let hi: f64=475.0
+    for j in 0..25 {
+        let v=0.5*(lo+hi)
+        let diff=left*((475.0-v)/12.0).atan()-right*((475.0+v)/12.0).atan()
+        if 1025.0*diff>v { lo=v } else { hi=v }
+    }
+    (lo+hi)/1025.0f64.sqrt()
+}
+
+struct Transfer {
+    samples: Vec<f64> = []
+    scalar: f64
+}
+
+fn transfer(stage: u64) -> Transfer {
+    let range=if stage==0 { 4.0 } else if stage==1 { 12.0 } else { 72.0 }
+    let curve=Transfer { scalar:512.0/range }
+    // The input triode shares a bypassed 1.5k cathode resistor. The
+    // second stage has an unbypassed 4.7k resistor for local feedback.
+    let bias=3000.0*(225.0-ax_plate(0.0,225.0,220000.0,3000.0))/220000.0
+    for j in 0..1025 {
+        let x=(j.to_f64()-512.0)/curve.scalar
+        let v=if stage==0 {
+            ax_plate(x-bias,225.0-bias,220000.0,0.0)
+        } else if stage==1 {
+            ax_plate(x,125.0,68000.0,4700.0)
+        } else {
+            push_pull(x)
+        }
+        curve.samples.push(v)
+    }
+    let dc=curve.samples[512]
+    for j in 0..1025 { curve.samples[j]-=dc }
+    curve
+}
+
+@inline fn Transfer.volts(curve: Transfer, x: f64) -> f64 {
+    let pos=std.f64.clamp(x*curve.scalar+512.0,0.0,1023.999999)
+    let i=pos.to_u64()
+    between(curve.samples[i],curve.samples[i+1],pos-i.to_f64())
+}
+
+// 17-tap Kaiser half-band at 96 kHz. Only the odd phases and centre
+// tap are nonzero. Reuse the polynomial for interpolation and decimation.
+@derive(Copy)
+struct HalfBand { samples: [f64;8] = [0.0f64;8] }
+
+@inline fn HalfBand.advance(mut h: HalfBand, x: f64) -> f64 {
+    for j in 0..7 { h.samples[7-j]=h.samples[6-j] }
+    h.samples[0]=x
+    let z=h.samples
+    0.30241087531295757*(z[3]+z[4])-0.06620281473771528*(z[2]+z[5])
+        +0.015604176001819797*(z[1]+z[6])-0.0018122365770621184*(z[0]+z[7])
+}
+
+struct Valves {
+    input: Transfer, recovery: Transfer, pair: Transfer, stack: ToneStack
+    cathode: f64=0.0, coupler: f64=0.0, miller: f64=0.0
+    charge: f64=0.0, sag: f64=0.0, iron: f64=0.0
+    up: HalfBand=HalfBand {}, odd: HalfBand=HalfBand {}, even: HalfBand=HalfBand {}
+}
+
+fn head(a: TwinTwelve) -> Valves {
+    Valves { input:transfer(0),recovery:transfer(1),pair:transfer(2),stack:tone_stack(a.bass,a.treble) }
+}
+
+@inline fn Valves.cycle(mut h: Valves, x: f64, level: f64, light: f64) -> f64 {
+    let plate=h.input.volts(x-h.cathode)
+    h.cathode+=0.000278*(-plate*(1500.0/220000.0)-h.cathode)
+    let out=h.stack.pass(plate)*level
+    h.miller+=0.516*(out-h.miller)
+    let v=h.recovery.volts(h.miller)
+    h.coupler+=0.00056*(v-h.coupler)
+    // Approximate the 6CG7 splitter with a finite, slightly unequal
+    // swing. The optical tremolo attenuates the driver signal.
+    let swing=7.9*(v-h.coupler)*light
+    let grid=86.0*limit(swing/86.0)-h.charge
+    let rectified=std.f64.max(0.0,grid-36.0)-std.f64.max(0.0,-36.0-grid)
+    h.charge+=0.0041*rectified-0.00157*h.charge
+    let voltage=h.pair.volts(grid)
+    h.sag+=0.00024*(voltage*voltage-h.sag)
+    let secondary=voltage/(1.0+0.00058*h.sag)
+    h.iron+=0.0032*(secondary-h.iron)
+    secondary-h.iron
+}
+
+@inline fn Valves.step(mut h: Valves, x: f64, volume: f64, light: f64) -> f64 {
+    let middle=2.0*h.up.advance(x)
+    let a=h.cycle(h.up.samples[4],volume,light)
+    let b=h.cycle(middle,volume,light)
+    // Decimate at the odd phase, using the intervening even samples.
+    let edge=h.even.advance(a)
+    h.odd.advance(b)
+    edge+0.5*h.odd.samples[4]
+}

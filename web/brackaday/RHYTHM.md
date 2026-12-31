@@ -1,4 +1,4 @@
-# Brackaday! • Take 17
+# Brackaday! • Take 18
 
 [Play from the sales pitch](https://bloodtracks.thedarkchef.workers.dev/studio/#chrome) or jump to [the three bad gears](https://bloodtracks.thedarkchef.workers.dev/studio/#gears). Press Play. For the rhythm section alone, solo Bass, Stomp, Snare and Hi-hat, then bring in Guitar and Piano.
 
@@ -20,9 +20,11 @@ The car salesman has two minutes to sell a car that won't start. The band believ
 
 In the [score](brackaday.blood), the band shares a 58% offbeat. At 144 BPM the two halves last about 242 and 175 ms. The kick and the plucked note share an onset. In ordinary bars the snare lands about 3 ms after the beat. The main fill is reserved for the run into a section. The mechanical interruptions have their own timing. In particular, the two knocks in the first two refrains follow the vowel onsets seven and ten sixteenths into the bar.
 
-[Solo the kit](https://bloodtracks.thedarkchef.workers.dev/studio/?solo=kit#chrome) to hear Take 17. A 20-wire snare carries the backbeat. The handclap part is gone. Listen for the different attacks of the felt beater and wooden stick, the wires stirring underneath the bottom head, and the hi-hat opening before the end of a phrase. The [instrument models](../../engine/ACOUSTICS.md) run in Blood on the listener's device.
+[Solo the kit](https://bloodtracks.thedarkchef.workers.dev/studio/?solo=kit#chrome) to hear the percussion introduced in Take 17. A 20-wire snare carries the backbeat. The handclap part is gone. Listen for the different attacks of the felt beater and wooden stick, the wires stirring underneath the bottom head, and the hi-hat opening before the end of a phrase. The [instrument models](../../engine/ACOUSTICS.md) run in Blood on the listener's device.
 
 Take 17 keeps the timing and all nine non-percussion parts from Take 16. The [upright piano](../../engine/keys.blood) generates damped partials for a group of slightly mismatched strings per key. The upright bass gets a more distinct fingerboard impact and less pitch bend. Blood fits the recorded syllables to the score at playback.
+
+[Solo the guitar at Rally](https://bloodtracks.thedarkchef.workers.dev/studio/?solo=guitar#rally). Take 18 changes only the guitar sound. Both single coils feed one [twin-twelve amp](../../engine/ELECTRIC.md). The bent double stops drive the output valves together. Listen for the spring decay after each chord and the muted strokes that follow. All twelve other stems match Take 17 sample for sample.
 
 ## How takes 15 and 16 were compared
 
@@ -30,7 +32,7 @@ I rendered variants of this score and auditioned excerpts of the contenders. The
 
 The straight eighths pushed the salesman along too quickly. The heavy triplet version kept answering him before the crowd could. The compromise has a little bounce in the eighths and a very square backbeat. I kept a drier mix with more bass and less brass. A louder snare could also make the beats stand out, but it obscured some consonants.
 
-## Comparing all three takes on small speakers
+## Comparing takes 15–17 on small speakers
 
 How much louder is the start of each backbeat than the instant before it? Here are the results for the complete mixes, including the vocals.
 

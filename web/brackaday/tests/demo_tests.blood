@@ -163,11 +163,14 @@ test "a double stop bends only the lower string and shares a tape echo" {
     let second = s.tracks[id].notes[1]
     assert first.bend==1.75 && second.bend==0.0 && first.start<second.start
     let x = Vec.filled<f32>(9700,0.0)
-    x[0]=1.0
-    bloodtracks.combo(mut x)
+    let dry = Vec.filled<f32>(9700,0.0)
+    x[0]=1.0; dry[0]=1.0
+    bloodtracks.amplify(mut x,bloodtracks.TwinTwelve {})
+    bloodtracks.amplify(mut dry,bloodtracks.TwinTwelve { slap:0.0 })
+    for j in 0..4831 { assert x[j]==dry[j] }
     let echoed: f32 = 0.0
-    for j in 4831..4891 { echoed+=x[j]*x[j] }
-    assert x[4830].abs()<0.00001 && echoed>0.0001
+    for j in 4831..4901 { echoed+=(x[j]-dry[j])*(x[j]-dry[j]) }
+    assert echoed>0.0001
 }
 
 test "the salesman sticks on a syllable and leaves the fourth beat free" {

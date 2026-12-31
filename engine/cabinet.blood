@@ -1,0 +1,71 @@
+namespace bloodtracks
+
+// A pair of C12Q-like ceramic drivers behind the same baffle. Voltage,
+// current, displacement and mechanical velocity are in SI units. Store
+// the inverse denominators of the implicit midpoint updates per driver.
+@derive(Copy)
+struct Cone {
+    mass: f64, spring: f64, bl: f64, z: f64, y: f64, mobility: f64
+    current: f64=0.0, x: f64=0.0, speed: f64=0.0
+}
+
+fn driver(variation: f64) -> Cone {
+    let mass=0.0297*variation
+    let spring=1.0/0.000111
+    let bl=6.03
+    let z=2.0*RATE*0.00063
+    let y=1.0/(6.0+z)
+    let losses=(mass*spring).sqrt()/12.95+5.7
+    let mobility=1.0/(2.0*mass*RATE+losses+spring/(2.0*RATE)+bl*bl*y)
+    Cone { mass,spring,bl,z,y,mobility }
+}
+
+@inline fn Cone.predict(c: Cone, voltage: f64) -> f64 {
+    let current=(voltage+c.z*c.current)*c.y
+    c.mobility*(2.0*RATE*c.mass*c.speed+c.bl*current-c.spring*c.x)
+}
+
+@inline fn Cone.advance(mut c: Cone, voltage: f64, speed: f64) -> f64 {
+    let current=(voltage+c.z*c.current-c.bl*speed)*c.y
+    let acceleration=2.0*RATE*(speed-c.speed)
+    c.current=2.0*current-c.current
+    c.speed=2.0*speed-c.speed
+    c.x+=speed/RATE
+    // Low-frequency radiation from a baffled piston is proportional
+    // to volume acceleration. Normalize the midband microphone gain.
+    acceleration*c.mass*6.0/c.bl
+}
+
+struct TwinCabinet {
+    front: Cone, second: Cone
+    load: f64=0.0
+    distance: [f64;31] = [0.0f64;31]
+    index: u64=0
+    paper: Svf, rim: Svf, edge: Svf, mic: Svf, roll: Svf, rear: Svf
+}
+
+fn cabinet() -> TwinCabinet {
+    TwinCabinet { front:driver(1.0),second:driver(1.041),
+        paper:Svf.new(1860.0,1.18),rim:Svf.new(2930.0,1.83),edge:Svf.new(3830.0,2.39),
+        mic:Svf.new(4390.0,0.74),roll:Svf.new(5480.0,0.71),rear:Svf.new(2260.0,0.71) }
+}
+
+@inline fn TwinCabinet.pressure(mut c: TwinCabinet, voltage: f64) -> f64 {
+    let u=c.front.predict(voltage)
+    let v=c.second.predict(voltage)
+    // Compress one 95-litre cavity with both cones. Include a slow leak.
+    let k=1.20*343.0*343.0*0.04909*0.04909/0.095
+    let step=k/(2.0*RATE)
+    let force=(c.load+step*(u+v))/(1.0+step*(c.front.mobility+c.second.mobility))
+    c.load=0.9984*(2.0*force-c.load)
+    let front=c.front.advance(voltage,u-force*c.front.mobility)
+    let second=c.second.advance(voltage,v-force*c.second.mobility)
+    // Close off-axis mic. The other cone is about 22 cm farther away.
+    let distant=c.distance[c.index]
+    c.distance[c.index]=c.rear.run(second).low
+    c.index=(c.index+1)%31
+    let air=front+0.245*distant
+    // Above the piston range use fitted breakup bands and mic roll-off.
+    let cone=air+0.61*c.paper.run(air).band-0.43*c.rim.run(air).band+1.22*c.edge.run(air).band
+    c.roll.run(c.mic.run(cone).low).low
+}
