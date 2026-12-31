@@ -1,0 +1,97 @@
+namespace demo
+
+// Build the sales pitch by ear. A + before a vowel marks the
+// accented syllable. The little grammatical words run together between the stresses.
+fn hey() -> bloodtracks.Utterance { bloodtracks.part("Hey","hh + ey").shout() }
+fn wella() -> bloodtracks.Utterance { bloodtracks.part("Well-a","w ~ eh l ax") }
+fn sheeza() -> bloodtracks.Utterance { bloodtracks.part("Sheeza","sh ~ iy z ax") }
+fn anna() -> bloodtracks.Utterance { bloodtracks.part("an'a","ae n ax") }
+fn widda() -> bloodtracks.Utterance { bloodtracks.part("widda","w ih dx ax") }
+fn gotcha() -> bloodtracks.Utterance { bloodtracks.part("Gotcha","g ~ aa ch ax") }
+fn izza() -> bloodtracks.Utterance { bloodtracks.part("Izza","~ ih z ax") }
+fn baby() -> bloodtracks.Utterance { bloodtracks.part("baybeh","b + ^ ey b iy") }
+
+// The title is the only word both parties agree on. The first two
+// syllables can loop like a starter motor before the final release.
+fn bracka(capital: bool = true) -> bloodtracks.Utterance {
+    bloodtracks.part(if capital { "Bracka" } else { "bracka" }, "b r + ae k ax")
+}
+fn brackaday(answer: bool = false) -> bloodtracks.Utterance {
+    let stress = if answer { "+" } else { "~" }
+    bracka().fuse(bloodtracks.part("day","d ${stress} ey")).shout()
+}
+fn crank(turns: u64) -> bloodtracks.Utterance {
+    assert turns<=3
+    let word = bracka()
+    for j in 0..turns { word = word.fuse(bracka(false),true) }
+    word.fuse(bloodtracks.part("day","d + ey")).shout()
+}
+
+// Each failed gear gives the starter another turn. In the last bar
+// even the salesman is stuck on the word “stuck”.
+fn automatic(gear: u64, repeats: u64 = 0) -> bloodtracks.Utterance {
+    assert gear<=2 && repeats<=2
+    let starts = ["Slick","Slip","Stuck"]
+    let sounds = ["s l + ih k","s l + ih p","s t + ah k"]
+    let echoes = ["slick","slip","stuck"]
+    let word = bloodtracks.part(starts[gear],sounds[gear])
+    for j in 0..repeats {
+        word = word.fuse(bloodtracks.part("a","ax"),true).fuse(bloodtracks.part(echoes[gear],sounds[gear]),true)
+    }
+    let end = if gear==2 { bloodtracks.part("static","s t + ae dx ih k") } else { bloodtracks.part("matic","m + ae dx ih k") }
+    word.fuse(bloodtracks.part("o","ax"),true).fuse(end,true)
+}
+fn coupe(what: bool = false) -> bloodtracks.Utterance {
+    let body = bloodtracks.part("Coupe","k ~ uw p").then(bloodtracks.part("de","d ax"))
+    if what { body.then(bloodtracks.part("wha","w + ah")).ask() }
+    else { body.then(bloodtracks.part("Voom","v + uw m")).shout() }
+}
+// First he asks, then his voice cracks on the same word.
+fn doubtful(crack: bool = false) -> bloodtracks.Utterance {
+    bloodtracks.part("Voom",if crack { "v + ^ uw m" } else { "v + uw m" }).ask()
+}
+fn rev() -> bloodtracks.Utterance { bloodtracks.part("Vuh-ROOM","v ax r + uw m").shout() }
+fn putt() -> bloodtracks.Utterance { bloodtracks.part("Putt","p + ah t") }
+fn sputter() -> bloodtracks.Utterance { putt().fuse(bloodtracks.part("putt","p ~ ah t"),true).shout() }
+fn taxi() -> bloodtracks.Utterance { bloodtracks.part("Taxi","t + ae k s ~ iy").shout() }
+fn clunk() -> bloodtracks.Utterance { bloodtracks.part("Ka-CHUNK","k ax ch + ah ng k").shout() }
+// Keep the rounded vowel of “push” so it stays distinct from the
+// two short putts, even when the crowd climbs to the top of its range.
+fn push() -> bloodtracks.Utterance { bloodtracks.part("Push","p + uh sh").shout() }
+
+// The salesman invents a transmission with two incompatible settings.
+fn gearbox(slip: bool) -> bloodtracks.Utterance {
+    let head = if slip { bloodtracks.part("slip","s l + ih p") } else { bloodtracks.part("click","k l + ih k") }
+    let tail = if slip { bloodtracks.part("dip","d ~ ih p") } else { bloodtracks.part("lack","l ~ ae k") }
+    let end = if slip { bloodtracks.part("datic","d + ae dx ih k") } else { bloodtracks.part("matic","m + ae dx ih k") }
+    let a = bloodtracks.part("a","ax")
+    head.fuse(a,true).fuse(tail,true).fuse(a,true).fuse(end,true)
+}
+
+fn number(n: u64) -> bloodtracks.Utterance {
+    assert n>=1 && n<=3
+    [bloodtracks.part("One","w + ah n"),bloodtracks.part("Two","t + uw"),bloodtracks.part("Three","th r + iy")][n-1].shout()
+}
+
+/// His odometer gets stuck while he tries to count to three.
+fn odometer(turns: u64) -> bloodtracks.Utterance {
+    assert turns>=1 && turns<=4
+    let reading = anna()
+    for j in 0..turns { reading=reading.then(bloodtracks.part("hunnerd","hh + ah n er d")) }
+    reading.then(bloodtracks.part("an' three","ax n th r + iy")).shout()
+}
+
+fn mechanic(agrees: bool) -> bloodtracks.Utterance {
+    if agrees { bloodtracks.part("Uh-huh","~ ax hh + ah").shout() }
+    else { bloodtracks.part("Uh-uh","+ ah SP ~ ah").shout() }
+}
+
+/// The salesman sticks on a syllable as the engine stalls.
+fn standstill(turns: u64) -> bloodtracks.Utterance {
+    assert turns<=4
+    let line = bloodtracks.part("stan","s t + ae n")
+    for j in 0..turns {
+        line = line.fuse(bloodtracks.part("da",if j==0 { "d ax" } else { "dx ax" }),true)
+    }
+    line.fuse(bloodtracks.part("still","s t + ih l"),true).shout()
+}

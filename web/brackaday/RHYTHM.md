@@ -1,6 +1,6 @@
 # Brackaday! • Take 16
 
-[Play from the sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome) or jump to [the three bad gears](https://bloodtracks.thedarkchef.workers.dev/#gears). Press Play. For the rhythm section alone, solo Bass, Stomp, Snare and Hi-hat, then bring in Guitar and Piano.
+[Play from the sales pitch](https://bloodtracks.thedarkchef.workers.dev/studio/#chrome) or jump to [the three bad gears](https://bloodtracks.thedarkchef.workers.dev/studio/#gears). Press Play. For the rhythm section alone, solo Bass, Stomp, Snare and Hi-hat, then bring in Guitar and Piano.
 
 The car salesman has two minutes to sell a car that won't start. The band believes him a little less each time he opens his mouth.
 
@@ -18,9 +18,9 @@ The car salesman has two minutes to sell a car that won't start. The band believ
 
 [Take 15](https://github.com/igor-makarov/bloodtracks/tree/47b5ae987f32f4b1ab98b381fb1e92048a8bb068) moved the offbeat between 62% and 51.5% of a beat. The bass added pickups while the snare kept announcing the next four bars. I could hear the parts, but it was hard to settle into the same step through a whole verse.
 
-In the [new score](src/brackaday.blood), the band shares a 58% offbeat. At 144 BPM the two halves last about 242 and 175 ms. The kick and the plucked note share an onset. In ordinary bars the snare lands about 3 ms after the beat and hands about 13 ms after it. The main fill is reserved for the run into a section. The mechanical interruptions have their own timing. In particular, the two knocks in the first two refrains follow the vowel onsets seven and ten sixteenths into the bar.
+In the [new score](brackaday.blood), the band shares a 58% offbeat. At 144 BPM the two halves last about 242 and 175 ms. The kick and the plucked note share an onset. In ordinary bars the snare lands about 3 ms after the beat and hands about 13 ms after it. The main fill is reserved for the run into a section. The mechanical interruptions have their own timing. In particular, the two knocks in the first two refrains follow the vowel onsets seven and ten sixteenths into the bar.
 
-The [kit](src/floor.blood) has a short felt attack, a separate shell resonance and wires that arrive just after the snare strike. The [upright piano](src/keys.blood) generates damped partials for a group of slightly mismatched strings per key. The upright bass gets a more distinct fingerboard impact and less pitch bend. The voice layers are unchanged. Blood fits the recorded syllables to the faster score at playback.
+The [kit](../../engine/floor.blood) has a short felt attack, a separate shell resonance and wires that arrive just after the snare strike. The [upright piano](../../engine/keys.blood) generates damped partials for a group of slightly mismatched strings per key. The upright bass gets a more distinct fingerboard impact and less pitch bend. The voice layers are unchanged. Blood fits the recorded syllables to the faster score at playback.
 
 ## How I compared takes
 

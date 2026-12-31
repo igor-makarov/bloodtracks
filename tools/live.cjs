@@ -37,7 +37,7 @@ async function run(){
       if(mode==='partial'&&path==='engine.wasm') return route.fulfill({body:'incomplete'});
       return route.fulfill({body:readFileSync(join(next,path))});
     });
-    await tab.goto('http://127.0.0.1:8776/#rally');
+    await tab.goto('http://127.0.0.1:8776/studio/#rally');
     const $=s=>tab.locator(s);
     await $('#wav:enabled').waitFor();
     const bpm=async()=>parseInt(await $('#meta span').first().textContent(),10);

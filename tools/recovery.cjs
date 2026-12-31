@@ -34,7 +34,7 @@ async function run(){
         return data.some(x=>Math.abs(x)>.005);
       };
     });
-    await tab.goto(process.argv[2]||'http://127.0.0.1:8776/#rally');
+    await tab.goto(process.argv[2]||'http://127.0.0.1:8776/studio/#rally');
     const $=s=>tab.locator(s);
     const audible=()=>tab.waitForFunction(()=>window.loud(),null,{timeout:4000});
     const count=()=>tab.evaluate(()=>window.runs.length);

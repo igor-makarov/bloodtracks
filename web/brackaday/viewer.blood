@@ -1,5 +1,5 @@
-/// Playback-only display math. There is no path from a view operation to a Score.
-namespace bloodtracks
+/// Playback-only display math. There is no path from a view operation to a bloodtracks.Score.
+namespace demo
 
 @export("bt_monitor")
 pub fn audition(all: u32, muted: u32, solo: u32) -> u32 {
@@ -40,20 +40,20 @@ pub fn ribbon(time: f64, energy: f64, rows: u32, mut out: [f32]) {
     let width = out.len()/height
     if width<2 { return }
     let t = time*0.085
-    let scale = 0.86 + 0.18*ramp(energy)
+    let scale = 0.86 + 0.18*bloodtracks.ramp(energy)
     for j in 0..height {
         let z = j.to_f64()/(height-1).to_f64()
-        let drift = 0.03*sine(t+z*0.2)
+        let drift = 0.03*bloodtracks.sine(t+z*0.2)
         for i in 0..width {
             let x = i.to_f64()/(width-1).to_f64()
             let a = x-0.25-0.085*z+drift
             let b = x-0.50-0.15*z-drift
             let c = x-0.75-0.08*z+drift
-            let wave = 0.22*hill(a,0.115)*sine(4.1*a+0.12-z*0.37+t) +
-                0.52*hill(b,0.144)*sine(3.5*b-0.25+0.47*z-t*0.81) +
-                0.26*hill(c,0.087)*sine(4.4*c+z*0.25+0.1+t)
-            let edges = ramp(x*9.0)*ramp((1.0-x)*9.0)
-            let swell = (z-0.5)*(0.11+0.14*sine(x*2.3+t)) + 0.035*sine(5.0*x-0.6*z+t)
+            let wave = 0.22*hill(a,0.115)*bloodtracks.sine(4.1*a+0.12-z*0.37+t) +
+                0.52*hill(b,0.144)*bloodtracks.sine(3.5*b-0.25+0.47*z-t*0.81) +
+                0.26*hill(c,0.087)*bloodtracks.sine(4.4*c+z*0.25+0.1+t)
+            let edges = bloodtracks.ramp(x*9.0)*bloodtracks.ramp((1.0-x)*9.0)
+            let swell = (z-0.5)*(0.11+0.14*bloodtracks.sine(x*2.3+t)) + 0.035*bloodtracks.sine(5.0*x-0.6*z+t)
             out[j*width+i] = (0.50+edges*0.71*(scale*wave+swell)).to_f32()
         }
     }

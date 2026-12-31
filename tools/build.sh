@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p build dist
-blood build --release -o build/bloodtracks
-if [[ "$(head -c 4 assets/a2.btv 2>/dev/null || true)" == BTV3 ]]; then
+blood build demo.main --release -o build/bloodtracks
+if [[ "$(head -c 4 web/brackaday/assets/a2.btv 2>/dev/null || true)" == BTV3 ]]; then
   if ! python3 tools/voices.py; then
     [[ -n "${BLOODTRACKS_CORPUS:-}" ]] || exit 1
     python3 tools/voices.py --source "$BLOODTRACKS_CORPUS"
@@ -12,9 +12,6 @@ elif ! python3 tools/singers.py; then
   [[ -n "${BLOODTRACKS_SINGERS:-}" ]] || exit 1
   python3 tools/singers.py --source "$BLOODTRACKS_SINGERS"
 fi
-blood build --release --target wasm32-unknown-unknown --emit cdylib -o build/engine.wasm
-cp build/engine.wasm assets/*.btv web/* licenses/*.txt dist/
-for file in src/*.blood; do
-  cp "$file" "dist/$(basename "$file").txt"
-done
+blood build demo.main --release --target wasm32-unknown-unknown --emit cdylib -o build/engine.wasm
+cp build/engine.wasm web/brackaday/assets/*.btv web/*.{woff2,mjs,css,svg} web/brackaday/roadster.svg licenses/*.txt dist/
 python3 tools/release.py

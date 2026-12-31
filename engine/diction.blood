@@ -1,0 +1,24 @@
+namespace bloodtracks
+
+/// A mouthful has two synchronized spellings. Build captions and the
+/// speaker's phonemes together, down to the stress inside a made-up word.
+pub struct Utterance { label: str, sounds: str }
+
+pub fn part(label: str, sounds: str) -> Utterance {
+    Utterance { label: label.clone(), sounds: sounds.clone() }
+}
+
+/// No audible space. A printed hyphen can mark a boundary inside a word.
+pub fn Utterance.fuse(a: Utterance, b: Utterance, hyphen: bool = false) -> Utterance {
+    let mark = if hyphen { "-" } else { "" }
+    part("${a.label}${mark}${b.label}", "${a.sounds} ${b.sounds}")
+}
+
+pub fn Utterance.then(a: Utterance, b: Utterance, breath: bool = false) -> Utterance {
+    let pause = if breath { " SP " } else { " " }
+    let gap = if breath { ", " } else { " " }
+    part("${a.label}${gap}${b.label}", "${a.sounds}${pause}${b.sounds}")
+}
+
+pub fn Utterance.shout(a: Utterance) -> Utterance { a.fuse(part("!","!")) }
+pub fn Utterance.ask(a: Utterance) -> Utterance { a.fuse(part("?","?")) }

@@ -6,7 +6,10 @@ import time
 
 os.chdir(Path(__file__).resolve().parents[1])
 def inputs():
-    paths = [*Path('src').rglob('*.blood'),Path('package.blood'),*Path('assets').glob('*.btv')]
+    paths = [Path('workspace.blood'), *Path('engine').rglob('*.blood'),
+             *Path('web').rglob('*.blood'), *Path('web/brackaday/assets').glob('*.btv'),
+             Path('web/brackaday/roadster.svg')]
+    paths += [p for p in Path('web').iterdir() if p.is_file()]
     return sorted((str(p),p.stat().st_mtime_ns) for p in paths if p.exists())
 
 previous = None

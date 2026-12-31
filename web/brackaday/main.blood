@@ -1,4 +1,4 @@
-namespace bloodtracks
+namespace demo
 
 /// The native entry point uses the same functions as the browser worker.
 fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
@@ -11,12 +11,12 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
             for e in s.tracks[lane].notes {
                 let r=s.readings[e.unit]
                 let how=std.text.show(e.delivery)
-                let key = pronunciation(r.sounds)
-                let phones = articulate(r.sounds,e.shape,e.spans)
-                let notes = singing_notes(e,phones)
+                let key = bloodtracks.pronunciation(r.sounds)
+                let phones = bloodtracks.articulate(r.sounds,e.shape,e.spans)
+                let notes = bloodtracks.singing_notes(e,phones)
                 let frames = ""
                 let boundary = 0.0
-                for length in durations(phones,e.gate,e.pickup) {
+                for length in bloodtracks.durations(phones,e.gate,e.pickup) {
                     boundary+=length
                     let stop=(boundary*24000.0).round().to_u64()
                     frames="${frames}${stop},"
@@ -32,7 +32,7 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
                 let curve = ""
                 let steps = (e.gate*200.0).to_u64()+2
                 for j in 0..steps {
-                    let pitch = singing_pitch(notes,j.to_f64()/200.0,e.delivery,question,variation)
+                    let pitch = bloodtracks.singing_pitch(notes,j.to_f64()/200.0,e.delivery,question,variation)
                     let cents = (pitch*100.0).round().to_i64()
                     curve="${curve}${cents},"
                 }
@@ -61,7 +61,7 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
     }
     if name == "inspect" { return 0u8 }
     let bank: Vec<u8> = []
-    for file in ["assets/a2.btv","assets/e3.btv","assets/a3.btv"] {
+    for file in ["web/brackaday/assets/a2.btv","web/brackaday/assets/e3.btv","web/brackaday/assets/a3.btv"] {
         let layer = std.sys.Fs.read(file)?
         for byte in layer { bank.push(byte) }
     }
@@ -69,7 +69,7 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
     let start: u64 = 0
     for id in 0..s.tracks.len() {
         let end = start+s.frames_on(id)
-        render_with_bank(s,id,mut rows.items.slice_mut(start,end),bank)
+        bloodtracks.render_with_bank(s,id,mut rows.items.slice_mut(start,end),bank)
         let peak: f32 = 0.0
         for j in start..end {
             let x = rows[j]
@@ -83,7 +83,7 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
         }
     }
     let bus = Vec.filled<f32>(3*n,0.0)
-    mix(s,rows,0xffffffffu32,mut bus)
+    bloodtracks.mix(s,rows,0xffffffffu32,mut bus)
     let peak: f32 = 0.0
     let power: f64 = 0.0
     for j in 0..n*2 {
@@ -97,7 +97,7 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
     std.sys.Stdio.write_out("Master peak ${peak}, RMS ${rms}\n")?
     if name == "render" {
         let path = if args.len()>1 { args[1].clone() } else { "mix.wav" }
-        std.sys.Fs.write(path,wav(bus,n))?
+        std.sys.Fs.write(path,bloodtracks.wav(bus,n))?
         std.sys.Stdio.write_out("Wrote ${path}\n")?
     }
     0u8

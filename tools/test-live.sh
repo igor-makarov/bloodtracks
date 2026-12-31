@@ -6,13 +6,13 @@ work=$(mktemp -d)
 other="$work/project"
 trap 'rm -rf "$work"' EXIT
 mkdir "$other"
-cp -R src assets licenses tools web package.blood "$other"
+cp -R engine licenses tools web workspace.blood "$other"
 (
   cd "$other"
   python3 - <<'PY'
 from pathlib import Path
 import re
-p = Path('src/brackaday.blood')
+p = Path('web/brackaday/brackaday.blood')
 text = p.read_text().replace('Brackaday!', 'Second take')
 # Revoice the rally during playback. Only the Blood module and its source
 # should need to travel when an existing word gets new pitches and spans.
@@ -24,7 +24,8 @@ b = next(i for i,s in enumerate(lines) if 'let mob = s.track' in s)
 lines[a],lines[b] = lines[b],lines[a]
 p.write_text('\n'.join(lines)+'\n')
 PY
-  export XDG_CACHE_HOME="$work/.cache"
+  export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$work/.cache}"
   ./tools/build.sh
 )
 node tools/live.cjs "$other/dist"
+node tools/landing.cjs "$other/dist"

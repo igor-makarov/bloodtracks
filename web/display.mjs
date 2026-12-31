@@ -63,7 +63,6 @@ export function display(x,score,monitor,openCode){
       c.fillRect(j,h/2-half,1,2*half);
     }
   }
-  document.title=score.title+' · Bloodtracks';
   $('title').textContent=score.title;
   $('credit').textContent=score.credit;
   $('meta').replaceChildren(...[score.bpm+' BPM',score.beats+'/4',score.bars+' bars'].map(v=>el('span','',v)));

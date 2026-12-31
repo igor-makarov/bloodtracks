@@ -2,18 +2,30 @@ import {display} from './display.mjs';
 import {viewCode,setSources} from './source.mjs';
 import {follow} from './live.mjs';
 import {watchOutput} from './output.mjs';
+import {cue,advance,setMix} from './compact.mjs';
 
 const $=id=>document.getElementById(id);
-let worker;
+const studio=()=>document.body.dataset.page==='studio';
+let worker,session,queued=false,notice='';
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const timeline=$('timeline');
 let score,screen,buffer,ctx,output,playing,stopWatching;
 let duration=0,offset=0,origin=0,loop=false,muted=0,solo=0,all=0,mask=0;
 let mixing=false,saving=false,volume=0.8,quiet=false,frame=0;
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t)%60).padStart(2,'0');
+function controls(){
+  const active=!!playing||queued;
+  const label=playing?'Pause':queued?'Cancel playback':'Play';
+  $('toggle').title=label+' (Space)';
+  $('toggle').setAttribute('aria-label',label);
+  $('toggle').querySelector('use').setAttribute('href',active?'#pause':'#play');
+  cue({playing:!!playing,queued,silent:quiet||!volume||!!buffer&&!mask,
+    selection:!!(muted||solo),message:queued?$('state').textContent:notice});
+}
 function state(text){
   $('state').textContent=text;
   $('state').parentElement.classList.toggle('ready',!!buffer);
+  if(queued) controls();
 }
 function status(){
   $('wav').disabled=saving||mixing||!buffer;
@@ -26,7 +38,13 @@ function position(){
   return loop?t%duration:Math.min(duration,t);
 }
 function update(){
+  if(!score) return;
   const t=position();
+  if(studio()) updateViewer(t);
+  else advance(t,duration,clock);
+  if(playing) frame=requestAnimationFrame(update);
+}
+function updateViewer(t){
   $('current').textContent=clock(t);
   const fraction=t/duration;
   $('cursor').style.left=(100*fraction)+'%';
@@ -37,14 +55,10 @@ function update(){
   timeline.setAttribute('aria-valuetext',clock(t));
   if(!reduced.matches) screen.ribbon(t,buffer?buffer.peaks[Math.floor(t*100)]||0:0);
   captions(t);
-  if(playing) frame=requestAnimationFrame(update);
 }
 function paint(){
   cancelAnimationFrame(frame);
-  const label=playing?'Pause':'Play';
-  $('toggle').title=label+' (Space)';
-  $('toggle').setAttribute('aria-label',label);
-  $('toggle').querySelector('use').setAttribute('href','#'+label.toLowerCase());
+  controls();
   if(buffer) status();
   update();
 }
@@ -89,6 +103,7 @@ function seek(t){
   else paint();
 }
 function closeOutput(){
+  queued=false;
   const old=ctx;
   stopWatching?.();
   stopWatching=ctx=output=null;
@@ -110,8 +125,15 @@ function expectSound(){
   for(let i=end-4;i<end;i++) if(!(buffer.peaks[i]>.001)) return false;
   return true;
 }
+function interrupt(message){
+  notice=message;
+  if(playing) pause();
+  else {closeOutput();paint()}
+  state(message);
+}
 function toggle(){
-  if(!buffer) return;
+  notice='';
+  if(queued){closeOutput();paint();return}
   if(playing){pause();return}
   // Always bind a fresh device on Play, including after a silent OS route
   // change that an in-page analyser cannot observe.
@@ -122,9 +144,7 @@ function toggle(){
     level();
     const blocked=()=>{
       if(ctx!==context) return;
-      if(playing) pause();
-      else closeOutput();
-      state('Audio interrupted · press Play');
+      interrupt('Audio interrupted · retry');
     };
     stopWatching=watchOutput(context,output,{
       expected:expectSound,blocked,
@@ -136,21 +156,24 @@ function toggle(){
       }
     });
     context.resume().catch(blocked);
-    start(offset);
+    // Capture the first gesture immediately, even on a cold mobile load.
+    if(buffer) start(offset);
+    else {queued=true;controls()}
   }catch(e){
-    if(playing) pause();
-    else closeOutput();
-    state('Audio unavailable · press Play');
+    interrupt('Audio unavailable · retry Play');
     console.warn(e);
   }
 }
 function level(){
   const v=quiet?0:volume;
   if(output) output.gain.setTargetAtTime(v,ctx.currentTime,.012);
-  $('sound').querySelector('use').setAttribute('href',v?'#speaker':'#silent');
-  $('sound').setAttribute('aria-pressed',!v);
-  $('sound').setAttribute('aria-label',v?'Mute output':'Unmute output');
-  $('sound').title=(v?'Mute':'Unmute')+' output (M)';
+  for(const button of [$('sound'),$('mini-sound')]){
+    button.querySelector('use').setAttribute('href',v?'#speaker':'#silent');
+    button.setAttribute('aria-pressed',!v);
+    button.setAttribute('aria-label',v?'Mute output':'Unmute output');
+    button.title=(v?'Mute':'Unmute')+' output (M)';
+  }
+  controls();
   $('volume').value=v;
   $('volume').style.setProperty('--vol',v*100+'%');
   if(playing) status();
@@ -160,12 +183,28 @@ function monitor(action,bit){
   if(action==='Mute') muted^=bit;
   else if(action==='Solo') solo^=bit;
   else {muted=0;solo=0}
-  const next=screen.monitor(all,muted,solo);
-  if(next===mask) return;
-  mask=next; mixing=true;
+  const next=screen?screen.monitor(all,muted,solo):session.x.bt_monitor(all,muted,solo);
+  if(next===mask){controls();return}
+  mask=next; mixing=true;controls();
   status();
   worker.postMessage({type:'mix',mask});
 }
+function enableSound(){
+  quiet=false;
+  if(!volume) volume=.8;
+  if(buffer&&!mask) monitor('Reset');
+  level();
+}
+$('listen').onclick=()=>{
+  if(!playing&&!queued) enableSound();
+  toggle();
+};
+$('hint').onclick=()=>{
+  if(quiet||!volume||buffer&&!mask) enableSound();
+  else if(muted||solo) monitor('Reset');
+  if(!playing&&!queued) toggle();
+};
+$('scrub').oninput=e=>seek(+e.target.value);
 $('toggle').onclick=toggle;
 $('start').onclick=()=>seek(0);
 $('reset').onclick=()=>monitor('Reset');
@@ -176,7 +215,7 @@ $('loop').onclick=()=>{
   $('loop').setAttribute('aria-pressed',loop);
 };
 $('volume').oninput=e=>{volume=+e.target.value; quiet=false;level()};
-$('sound').onclick=()=>{
+$('mini-sound').onclick=$('sound').onclick=()=>{
   if(!volume){volume=.8;quiet=false}
   else quiet=!quiet;
   level();
@@ -217,11 +256,12 @@ const dialog=document.querySelector('dialog');
 $('help').onclick=()=>dialog.showModal();
 $('close').onclick=()=>dialog.close();
 document.addEventListener('keydown',e=>{
-  if(e.altKey||e.ctrlKey||e.metaKey||dialog.open||e.target.matches('input,select')) return;
+  if(e.altKey||e.ctrlKey||e.metaKey||dialog.open||e.target.matches('input:not(#scrub),select')) return;
   if(e.code==='Space'&&e.target.matches('button:focus-visible')) return;
+  if(!studio()&&['c','?','l','r'].includes(e.key.toLowerCase())) return;
   const step=score?duration/score.bars:0;
   const action={
-    ' ':toggle, l:()=>$('loop').click(), m:()=>$('sound').click(),
+    ' ':()=>studio()?toggle():$('listen').click(), l:()=>$('loop').click(), m:()=>$('sound').click(),
     r:()=>$('reset').click(), c:()=>viewCode($('source').hidden),
     '?':()=>dialog.showModal(), home:()=>seek(0),
     arrowleft:()=>seek(position()-step),arrowright:()=>seek(position()+step)
@@ -272,6 +312,7 @@ function accept(data){
   if(data.type==='wav') return save(data);
   if(data.type==='audio'&&data.mask===mask){
     buffer=audioBuffer(score,data.pcm);
+    setMix(buffer.peaks);
     mixing=false;
     if(playing) start(position());
     else paint();
@@ -282,24 +323,62 @@ function fail(e){
   console.error(e);
   state(e.message||'Audio engine failed.');
 }
-// Section links open at the start of that part without autoplay.
-function jump(){
-  if(!score || !screen) return;
-  const label=location.hash.slice(1).toLowerCase();
-  const marker=score.sections.find(s=>s.label.toLowerCase().replaceAll(' ','-')===label);
-  if(marker) seek(duration*marker.bar/score.bars);
-  else if(!label) seek(0);
+// Navigation changes the visible controls, never the audio graph. Only
+// explicit section links (including legacy /#rally links) seek the song.
+let currentURL;
+function route(event){
+  if(currentURL===location.href) return;
+  const enteringSection=location.pathname==='/';
+  const hash=location.hash.slice(1).toLowerCase();
+  const marker=score?.sections.find(s=>s.label.toLowerCase().replaceAll(' ','-')===hash);
+  if(marker&&enteringSection) history.replaceState(null,'','/studio/'+location.hash);
+  const currentPage=document.body.dataset.page;
+  currentURL=location.href;
+  document.body.dataset.page=location.pathname.startsWith('/studio')?'studio':'home';
+  document.title=studio()?(score?.title||'Track viewer')+' · Bloodtracks':'Bloodtracks';
+  if(studio()) openViewer();
+  // Returning to a previously opened section via Back must not rewind it.
+  const returning=!enteringSection&&event?.type==='popstate'&&currentPage!==document.body.dataset.page;
+  if(marker&&!returning) seek(duration*marker.bar/score.bars);
+  else paint();
+  if(hash==='how-it-works') $('how-it-works').scrollIntoView();
+  else scrollTo(0,0);
 }
-addEventListener('hashchange',jump);
+for(const link of document.querySelectorAll('a[data-route]')){
+  link.onclick=e=>{
+    if(e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey) return;
+    e.preventDefault();
+    if(link.href!==location.href) history.pushState(null,'',link.href);
+    currentURL=null;
+    route();
+  };
+}
+addEventListener('popstate',route);
+addEventListener('hashchange',route);
+level();
+route();
 
+function openViewer(){
+  if(!session||screen) return;
+  screen=session.screen=display(session.x,score,monitor,name=>viewCode(true,name));
+  setSources(session.sources);
+  session.peaks.forEach((data,i)=>screen.peaks(i,data));
+  if(buffer) screen.monitor(all,muted,solo);
+}
 function bindView(next){
   screen?.dispose();
+  screen=null;
+  session=next;
   score=next.score;
-  screen=next.screen=display(next.x,score,monitor,name=>viewCode(true,name));
-  setSources(next.sources);
   duration=score.frames/score.rate;
-  $('end').textContent=clock(duration);
+  $('song').textContent=score.title;
+  $('scrub').max=duration;
+  $('total').textContent=$('end').textContent=clock(duration);
   all=(1<<score.tracks.length)-1;
+  if(studio()){
+    document.title=score.title+' · Bloodtracks';
+    openViewer();
+  }
   words.length=0;
   lastWord=null;
   $('caption').replaceChildren();
@@ -334,16 +413,14 @@ function install(next,pcm,selection){
   const audio=audioBuffer(next.score,pcm);
   const old=worker;
   const oldBpm=score.bpm,oldDuration=duration;
-  if(!next.screen){
-    bindView(next);
-    next.peaks.forEach((data,i)=>screen.peaks(i,data));
-  }
+  if(next!==session) bindView(next);
   worker=next.worker;
   worker.onmessage=({data})=>accept(data);
   worker.onerror=fail;
   buffer=audio;
+  setMix(buffer.peaks);
   ({muted,solo,mask}=selection);
-  screen.monitor(all,muted,solo);
+  screen?.monitor(all,muted,solo);
   $('toggle').disabled=$('start').disabled=false;
   mixing=false;
   // Sample the transport after rebuilding the timeline. The old audio
@@ -352,7 +429,10 @@ function install(next,pcm,selection){
   const elapsed=playing?when-origin:offset;
   const at=(loop?elapsed%oldDuration:elapsed)*oldBpm/score.bpm;
   offset=at>=duration?(loop?at%duration:0):at;
-  if(playing) start(offset,when);
+  if(queued){
+    queued=false;
+    start(offset);
+  }else if(playing) start(offset,when);
   else paint();
   old?.terminate();
 }
@@ -360,7 +440,10 @@ follow({
   prepare(next){
     bindView(next);
     mask=all;
-    jump();
+    if(location.hash&&location.hash!=='#how-it-works'){
+      currentURL=null;
+      route();
+    }else paint();
   },
   maskFor,install,
   progress:state,
@@ -368,6 +451,10 @@ follow({
     if(isUpdate){
       console.warn('Keeping the current take.',e.message);
       state('Update pending · retrying');
-    }else state('Waiting for the score · retrying');
+    }else{
+      // Never surprise someone with delayed playback after a load failure.
+      if(queued) interrupt('Load failed · retry Play');
+      else state('Waiting for the score · retrying');
+    }
   }
 });

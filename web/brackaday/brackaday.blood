@@ -1,9 +1,9 @@
 /// Brackaday! A salesman says his hot rod roars. The crowd can hear it.
 /// Bars are zero-based. The beat named in chant() is the vowel, not the breath.
-namespace bloodtracks
+namespace demo
 
-pub fn compose() -> Score {
-    let s = Score {
+pub fn compose() -> bloodtracks.Score {
+    let s = bloodtracks.Score {
         title: "Brackaday!", credit: "Coupe de Voom · Take 16",
         bpm: 144, bars: 72, seed: 6027, master: 0.955, warmth: 0.78
     }
@@ -141,7 +141,7 @@ fn rest_on(bar: u64, beat: u64) -> bool {
 
 /// The drummer and bassist land together. Hold the snare a hair behind
 /// them and the hands a little farther back. Two kicks mimic the bad motor.
-fn floor_take(mut s: Score, feet: u64, snare: u64, hands: u64, metal: u64) {
+fn floor_take(mut s: bloodtracks.Score, feet: u64, snare: u64, hands: u64, metal: u64) {
     for lane in [feet,snare,hands,metal] { s.tape(lane,32) }
     for bar in 0..32 {
         let t = bar.to_f64()*16.0
@@ -188,7 +188,7 @@ fn floor_take(mut s: Score, feet: u64, snare: u64, hands: u64, metal: u64) {
 
 /// The bassist walks out and back, approaching the next
 /// chord by a semitone. The short unpitched events are the fingerboard.
-fn walk(mut s: Score, id: u64) {
+fn walk(mut s: bloodtracks.Score, id: u64) {
     s.tape(id,32)
     for bar in 0..32 {
         let t = bar.to_f64()*16.0
@@ -224,7 +224,7 @@ fn walk(mut s: Score, id: u64) {
 
 /// Low palm mutes followed by three strings across the backbeat.
 /// Open up into pairs of eighths once the audience knows the sales pitch.
-fn guitar_take(mut s: Score, id: u64) {
+fn guitar_take(mut s: bloodtracks.Score, id: u64) {
     s.tape(id,32)
     for bar in 0..32 {
         let t = bar.to_f64()*16.0
@@ -259,7 +259,7 @@ fn guitar_take(mut s: Score, id: u64) {
 
 /// Leave the low register to the upright bass. The right hand answers
 /// the guitar, occasionally sliding from the blue third to the major third.
-fn barrelhouse(mut s: Score, id: u64) {
+fn barrelhouse(mut s: bloodtracks.Score, id: u64) {
     s.tape(id,64)
     for bar in 0..64 {
         let t = bar.to_f64()*16.0
@@ -299,13 +299,13 @@ fn barrelhouse(mut s: Score, id: u64) {
     }
 }
 
-fn blow(mut s: Score, id: u64, t: f64, note: u64, span: f64, v: f64) {
+fn blow(mut s: bloodtracks.Score, id: u64, t: f64, note: u64, span: f64, v: f64) {
     s.put(id,t,note,span,v)
     s.put(id,t+0.08,note-12,span+0.05,v*0.77)
     s.put(id,t+0.108,note,span*0.90,v*0.39)
 }
 
-fn brass_take(mut s: Score, id: u64) {
+fn brass_take(mut s: bloodtracks.Score, id: u64) {
     s.tape(id,32)
     for bar in 0..32 {
         let t = bar.to_f64()*16.0
@@ -337,19 +337,19 @@ fn brass_take(mut s: Score, id: u64) {
 /// A pickup belongs to the next phrase, even when it arrives a bar early.
 /// Two light syllables lead into each boast. Start before the beat so
 /// the first stressed vowel lands with the band.
-fn sales_pitch(mut s: Score, lead: u64) {
+fn sales_pitch(mut s: bloodtracks.Score, lead: u64) {
     let t = 4.0*16.0
-    s.chant(lead,t-3.0,wella().then(part("chroma-loney","k r + ow m ax l ~ ow n iy")),58,"024279","123132",1.0,.Plain,true)
-    s.chant(lead,t+9.5,anna().then(part("shabba-de-Loo","sh + ae b ax d ax l + uw")),58,"774024","122115",1.04,.Belt)
-    s.chant(lead,t+23.0,sheeza().then(part("twenny-finny","t w + eh n iy f ~ ih n iy")),58,"024274","122122")
-    s.chant(lead,t+34.0,widda().then(part("skiddle-dee-doo","s k + ih dx ax l iy d + uw")).shout(),55,"557530","122115",1.03,.Belt)
+    s.chant(lead,t-3.0,wella().then(bloodtracks.part("chroma-loney","k r + ow m ax l ~ ow n iy")),58,"024279","123132",1.0,.Plain,true)
+    s.chant(lead,t+9.5,anna().then(bloodtracks.part("shabba-de-Loo","sh + ae b ax d ax l + uw")),58,"774024","122115",1.04,.Belt)
+    s.chant(lead,t+23.0,sheeza().then(bloodtracks.part("twenny-finny","t w + eh n iy f ~ ih n iy")),58,"024274","122122")
+    s.chant(lead,t+34.0,widda().then(bloodtracks.part("skiddle-dee-doo","s k + ih dx ax l iy d + uw")).shout(),55,"557530","122115",1.03,.Belt)
 }
 
 /// A nine-step boast, a breath, then the eight-syllable model name.
-fn transmission(mut s: Score, lead: u64) {
+fn transmission(mut s: bloodtracks.Score, lead: u64) {
     let t = 8.0*16.0
-    let hydra = gotcha().then(part("hydra-whatsa","hh + ay d r ax w ~ ah t s ax"))
-    let button = anna().then(part("push-a-budda","p + uh sh ax b ~ ah dx ax"))
+    let hydra = gotcha().then(bloodtracks.part("hydra-whatsa","hh + ay d r ax w ~ ah t s ax"))
+    let button = anna().then(bloodtracks.part("push-a-budda","p + uh sh ax b ~ ah dx ax"))
     s.chant(lead,t-3.0,hydra,58,"226469","122121",1.0,.Plain,true)
     s.chant(lead,t+8.0,anna().then(gearbox(false)),58,"22649262","12212131")
     s.chant(lead,t+21.5,button,58,"004279","212121")
@@ -357,38 +357,38 @@ fn transmission(mut s: Score, lead: u64) {
 }
 
 /// The crowd counts to three before the salesman can get there.
-fn count_off(mut s: Score, lead: u64, mob: u64) {
+fn count_off(mut s: bloodtracks.Score, lead: u64, mob: u64) {
     let t = 12.0*16.0
-    s.chant(lead,t-2.0,part("A-wunna","ax w + ah n ax").shout(),55,"035","241")
+    s.chant(lead,t-2.0,bloodtracks.part("A-wunna","ax w + ah n ax").shout(),55,"035","241")
     s.chant(mob,t+6.0,number(1),53,"2","3")
-    s.chant(lead,t+10.0,part("a-two-a","ax t + uw ax").shout(),55,"357","241")
+    s.chant(lead,t+10.0,bloodtracks.part("a-two-a","ax t + uw ax").shout(),55,"357","241")
     s.chant(mob,t+18.0,number(2),53,"5","3")
     s.chant(mob,t+23.0,number(3),53,"7","3",1.07)
     s.chant(lead,t+24.0,odometer(3),58,"0242749799","2221213124",1.0,.Belt)
 }
 
-fn under_the_hood(mut s: Score, lead: u64, mob: u64) {
+fn under_the_hood(mut s: bloodtracks.Score, lead: u64, mob: u64) {
     let t = 24.0*16.0
-    let carba = izza().then(part("carba-rooter","k + aa r b ax r ~ uw dx er")).ask()
+    let carba = izza().then(bloodtracks.part("carba-rooter","k + aa r b ax r ~ uw dx er")).ask()
     s.chant(lead,t-3.0,carba,58,"024279","123131",1.0,.Plain,true)
     s.chant(mob,t+9.0,mechanic(false),53,"52","11")
-    s.chant(lead,t+12.0,part("Fizzy-fuel","f + ih z iy f y + uw l").ask(),58,"407","214")
+    s.chant(lead,t+12.0,bloodtracks.part("Fizzy-fuel","f + ih z iy f y + uw l").ask(),58,"407","214")
     s.chant(mob,t+19.0,mechanic(false),53,"52","11")
-    s.chant(lead,t+23.0,part("Framma-jamma","f r + ae m ax jh + ae m ax").ask(),58,"4097","3131")
+    s.chant(lead,t+23.0,bloodtracks.part("Framma-jamma","f r + ae m ax jh + ae m ax").ask(),58,"4097","3131")
     s.chant(mob,t+32.0,mechanic(true),53,"27","12",1.12)
-    s.chant(lead,t+35.0,part("Rickety-cool","r + ih k ax dx iy k + uw l").ask(),58,"7429","2125",1.08,.Belt)
+    s.chant(lead,t+35.0,bloodtracks.part("Rickety-cool","r + ih k ax dx iy k + uw l").ask(),58,"7429","2125",1.08,.Belt)
 }
 
-fn speed_test(mut s: Score, lead: u64) {
+fn speed_test(mut s: bloodtracks.Score, lead: u64) {
     let t = 28.0*16.0
-    let giddy = part("whyncha","w ay n ch ax").then(part("giddy-ma-go","g + ih dx iy m ax g + ow")).ask()
-    s.chant(lead,t-3.0,wella().then(part("limmy-lemme","l + ih m iy l ~ eh m iy")),58,"024279","123122",1.0,.Plain,true)
+    let giddy = bloodtracks.part("whyncha","w ay n ch ax").then(bloodtracks.part("giddy-ma-go","g + ih dx iy m ax g + ow")).ask()
+    s.chant(lead,t-3.0,wella().then(bloodtracks.part("limmy-lemme","l + ih m iy l ~ eh m iy")),58,"024279","123122",1.0,.Plain,true)
     s.chant(lead,t+9.0,giddy,58,"774024","122114")
-    s.chant(lead,t+22.0,sheeza().then(part("mile-a-minnit","m + ay l ax m ~ ih n ih t")),58,"024279","213131")
+    s.chant(lead,t+22.0,sheeza().then(bloodtracks.part("mile-a-minnit","m + ay l ax m ~ ih n ih t")),58,"024279","213131")
     s.chant(lead,t+35.5,standstill(3),55,"77530","22123",1.0,.Belt)
 }
 
-fn boast(mut s: Score, lead: u64, mob: u64, t: f64, round: u64, high: bool = false) {
+fn boast(mut s: bloodtracks.Score, lead: u64, mob: u64, t: f64, round: u64, high: bool = false) {
     // He lands on the long vowel later on the second lap and winds right up to D
     // on the last. The first two answers come seven and ten steps into the bar.
     let low = ["04","24","04"]
@@ -398,13 +398,13 @@ fn boast(mut s: Score, lead: u64, mob: u64, t: f64, round: u64, high: bool = fal
     s.chant(mob,t+8.0,sputter(),53,"22","32",0.99)
 }
 
-fn slogan(mut s: Score, id: u64, at: f64, answer: bool = false) {
+fn slogan(mut s: bloodtracks.Score, id: u64, at: f64, answer: bool = false) {
     if answer { s.chant(id,at,brackaday(true),55,"750","314",1.07) }
     else { s.chant(id,at,brackaday(),58,"974","313",1.03) }
 }
 
 /// He keeps selling it. They keep making the noise it actually makes.
-fn refrain(mut s: Score, lead: u64, mob: u64, bar: u64, round: u64) {
+fn refrain(mut s: bloodtracks.Score, lead: u64, mob: u64, bar: u64, round: u64) {
     let t = bar.to_f64()*16.0
     boast(mut s,lead,mob,t-1.0,round)
     boast(mut s,lead,mob,t+15.0,round,true)
@@ -419,7 +419,7 @@ fn refrain(mut s: Score, lead: u64, mob: u64, bar: u64, round: u64) {
         s.chant(lead,t+55.0,baby(),58,"40","43",1.0,.Soft)
     } else if round==1 {
         s.chant(mob,t+46.0,automatic(2).shout(),53,"5272","3132")
-        s.chant(lead,t+58.0,part("Naw","n + ^ ao").shout(),58,"9","4",1.0,.Belt)
+        s.chant(lead,t+58.0,bloodtracks.part("Naw","n + ^ ao").shout(),58,"9","4",1.0,.Belt)
     } else {
         s.chant(mob,t+45.0,crank(1),53,"52752","21213")
         s.chant(mob,t+56.0,push(),53,"9","3")
@@ -443,7 +443,7 @@ fn refrain(mut s: Score, lead: u64, mob: u64, bar: u64, round: u64) {
     }
 }
 
-fn conversation(mut s: Score, lead: u64, mob: u64) {
+fn conversation(mut s: bloodtracks.Score, lead: u64, mob: u64) {
     // The salesman opens his mouth. His car gets the first laugh.
     s.chant(lead,1.0,rev(),58,"04","16",1.04,.Belt)
     s.chant(mob,10.0,sputter(),53,"22","32")
@@ -456,21 +456,21 @@ fn conversation(mut s: Score, lead: u64, mob: u64) {
     s.chant(lead,111.0,coupe(),55,"750","214")
     s.chant(mob,118.0,coupe(true),53,"257","213")
     transmission(mut s,lead)
-    s.chant(lead,174.0,part("Dipsy-datic","d + ih p s iy d + ae dx ih k").shout(),58,"4240","2121")
+    s.chant(lead,174.0,bloodtracks.part("Dipsy-datic","d + ih p s iy d + ae dx ih k").shout(),58,"4240","2121")
     s.chant(mob,181.0,automatic(2).shout(),53,"5272","2122")
     count_off(mut s,lead,mob)
-    s.chant(lead,238.0,part("Ticka","t + ih k ax").fuse(part("ticka","t ~ ih k ax"),true)
-        .then(part("tick","t + ih k")).shout(),55,"75753","21212")
+    s.chant(lead,238.0,bloodtracks.part("Ticka","t + ih k ax").fuse(bloodtracks.part("ticka","t ~ ih k ax"),true)
+        .then(bloodtracks.part("tick","t + ih k")).shout(),55,"75753","21212")
     s.chant(mob,248.0,clunk(),53,"52","13")
     refrain(mut s,lead,mob,16,0)
 
     // Open the hood. The mechanic speaks exactly the same nonsense.
     under_the_hood(mut s,lead,mob)
-    s.chant(lead,431.5,part("Framma","f r + ae m ax").ask(),58,"49","32")
-    s.chant(mob,436.0,part("Jamma","jh + ae m ax").shout(),53,"52","32")
+    s.chant(lead,431.5,bloodtracks.part("Framma","f r + ae m ax").ask(),58,"49","32")
+    s.chant(mob,436.0,bloodtracks.part("Jamma","jh + ae m ax").shout(),53,"52","32")
     speed_test(mut s,lead)
-    s.chant(mob,493.0,part("Still","s t + ih l").shout(),53,"2","4")
-    s.chant(lead,500.0,part("Aw","+ ao").then(baby(),true).shout(),58,"974","342")
+    s.chant(mob,493.0,bloodtracks.part("Still","s t + ih l").shout(),53,"2","4")
+    s.chant(lead,500.0,bloodtracks.part("Aw","+ ao").then(baby(),true).shout(),58,"974","342")
 
     // Eight bars of imaginary racing, then the engine dies.
     s.chant(lead,557.0,hey(),62,"5","3",1.0,.Belt)
@@ -481,8 +481,8 @@ fn conversation(mut s: Score, lead: u64, mob: u64) {
     s.chant(lead,656.0,doubtful(),55,"3","6",0.85,.Soft)
     s.chant(mob,664.0,putt(),53,"2","2",0.70)
     s.chant(lead,672.0,doubtful(true),55,"7","6",1.0,.Soft)
-    s.chant(mob,681.0,part("No","n + ow").shout(),53,"2","4")
-    s.chant(lead,688.0,part("Oh","+ ow"),50,"5","5",0.83,.Soft)
+    s.chant(mob,681.0,bloodtracks.part("No","n + ow").shout(),53,"2","4")
+    s.chant(lead,688.0,bloodtracks.part("Oh","+ ow"),50,"5","5",0.83,.Soft)
     s.chant(mob,696.0,push(),53,"2","4")
     for turn in 0..2 {
         let t = 704.0+32.0*turn.to_f64()
@@ -513,12 +513,12 @@ fn conversation(mut s: Score, lead: u64, mob: u64) {
 
 /// Two adjacent strings. Hold the top note still while the lower
 /// string bends into tune. Leave a short gap between pick strokes.
-fn rake(mut s: Score, id: u64, at: f64, lower: u64, upper: u64, length: f64, gain: f64, bend: f64 = 0.0) {
+fn rake(mut s: bloodtracks.Score, id: u64, at: f64, lower: u64, upper: u64, length: f64, gain: f64, bend: f64 = 0.0) {
     s.pick(id,at,lower,length,gain,bend)
     s.pick(id,at+0.061,upper,length*0.94,gain*0.78)
 }
 
-fn piano_run(mut s: Score, id: u64, bar: u64) {
+fn piano_run(mut s: bloodtracks.Score, id: u64, bar: u64) {
     let t = bar.to_f64()*16.0
     let r = root(bar)+24
     if bar==32 {
@@ -565,7 +565,7 @@ fn piano_run(mut s: Score, id: u64, bar: u64) {
 
 /// The car plays the same pair of short notes as the crowd. A 24-bar
 /// reel holds the different attempts. Mute the unwanted starts on each lap.
-fn ignition(mut s: Score, id: u64) {
+fn ignition(mut s: bloodtracks.Score, id: u64) {
     s.tape(id,24)
     for at in [10.08f64,119.05,263.02,279.02,369.12] {
         s.put(id,at,39,1.64,1.21)
@@ -598,7 +598,7 @@ fn ignition(mut s: Score, id: u64) {
 }
 
 /// This car answers from the street, just after the band has stopped.
-fn street_answer(mut s: Score, id: u64) {
+fn street_answer(mut s: bloodtracks.Score, id: u64) {
     s.tape(id,1)
     s.level(id,0,71,0.0)
     s.put(id,7.76,67,0.84,0.79)
@@ -607,7 +607,7 @@ fn street_answer(mut s: Score, id: u64) {
 
 /// In the first exchange the sax tries to start the car. In the second
 /// it accelerates, then slides back down through the last two gears.
-fn chase(mut s: Score, sax: u64) {
+fn chase(mut s: bloodtracks.Score, sax: u64) {
     s.tape(sax,8)
     s.level(sax,0,34,0.0)
     s.level(sax,40,72,0.0)
@@ -657,7 +657,7 @@ fn chase(mut s: Score, sax: u64) {
 
 /// One plate in four lengths. The drummer catches it with a hand on
 /// the last chord so the car horn gets the street to itself.
-fn punctuation(mut s: Score, id: u64) {
+fn punctuation(mut s: bloodtracks.Score, id: u64) {
     s.tape(id,4)
     s.put(id,0.047,60,11.83,1.13)
     s.put(id,16.11,60,5.96,0.76)

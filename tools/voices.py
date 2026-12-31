@@ -10,6 +10,7 @@ import subprocess
 import wave
 
 ROOT = Path(__file__).resolve().parents[1]
+BANK = ROOT/'web/brackaday/assets'
 # Keep the existing three download slots so already open players can update.
 # Bank id, MIDI root and contributor folder. Each cast only carries its own text.
 COLOURS = ('Quoll', 'Civet', 'Phascogale')
@@ -281,7 +282,7 @@ def generate(folder, inventory):
         HEADER.pack_into(raw,0,b'BTV3',len(raw),colour*256+midi,len(pairs))
         packed[root] = raw
     for name,layers in PACKS.items():
-        path = ROOT/'assets'/name
+        path = BANK/name
         path.parent.mkdir(exist_ok=True)
         path.with_suffix('.tmp').write_bytes(b''.join(packed[r] for r,c,m in layers))
         path.with_suffix('.tmp').replace(path)
@@ -290,7 +291,7 @@ def generate(folder, inventory):
 def check(inventory):
     total = 0
     for name,layers in PACKS.items():
-        path = ROOT/'assets'/name
+        path = BANK/name
         data = path.read_bytes()
         start = 0
         for root,colour,note in layers:

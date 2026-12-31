@@ -1,0 +1,7 @@
+Package {
+    name: "demo"
+    entry: "demo.main"
+    deps: [Dep { name: "bloodtracks" }]
+    caps: [.Env, .Fs, .Stdio]
+    ffi: Ffi { symbols: ["bt_*"] }
+}

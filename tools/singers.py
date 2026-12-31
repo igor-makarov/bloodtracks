@@ -9,7 +9,7 @@ import subprocess
 import sys
 import tempfile
 
-from voices import encode, VOWELS, ROOT, RATE
+from voices import encode, VOWELS, ROOT, RATE, BANK
 
 FILES = ('a2.btv', 'e3.btv', 'a3.btv')
 HEADER = struct.Struct('<4sIII')
@@ -134,14 +134,14 @@ def record(jobs, source):
             slot = (1 if cue.key % 3 == 0 else 0) if role == 0 else role
             groups[slot][role].append((cue, pad, master(samples)))
         del model
-    with tempfile.TemporaryDirectory(dir=ROOT/'assets') as tmp:
+    with tempfile.TemporaryDirectory(dir=BANK) as tmp:
         stage = Path(tmp)
         for filename, group in zip(FILES, groups):
             data = b''.join(layer(role, rows) for role, rows in sorted(group.items()))
             (stage/filename).write_bytes(data)
         check(jobs, stage)
         for name in FILES:
-            (stage/name).replace(ROOT/'assets'/name)
+            (stage/name).replace(BANK/name)
 
 
 if __name__ == '__main__':
@@ -153,6 +153,6 @@ if __name__ == '__main__':
         if args.source:
             record(jobs, args.source)
         else:
-            check(jobs, ROOT/'assets')
+            check(jobs, BANK)
     except (ValueError, FileNotFoundError, struct.error) as error:
         sys.exit(str(error))

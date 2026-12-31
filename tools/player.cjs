@@ -11,7 +11,7 @@ async function run(){
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',e=>{if(e.type()==='error') errors.push(e.text())});
     page.setDefaultTimeout(40000);
-    await page.goto(process.argv[2]||'http://127.0.0.1:8776/');
+    await page.goto(process.argv[2]||'http://127.0.0.1:8776/studio/');
     const ready=()=>page.waitForSelector('#wav:enabled');
     const $=s=>page.locator(s);
     await ready();

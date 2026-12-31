@@ -1,0 +1,362 @@
+namespace demo
+
+test "solo intersects available tracks and mute takes precedence" {
+    assert audition(15u32,0u32,0u32)==15u32
+    assert audition(15u32,2u32,0u32)==13u32
+    assert audition(15u32,2u32,19u32)==1u32
+    assert audition(15u32,4u32,4u32)==0u32
+}
+
+test "the overview preserves a narrow attack" {
+    let src: [f32;6] = [0.0,0.0,0.0,0.0,1.0,0.0]
+    let dst: [f32;2] = [0.0,0.0]
+    trace_peaks(src,mut dst)
+    assert dst[0]==0.0 && dst[1]>0.6
+}
+
+test "a sampled voice has a separate gate, pitch and caption" {
+    let song = bloodtracks.Score { title: "Cues", bpm: 120, bars: 1 }
+    let lane = song.track("Caller",.Speech,0.6,0.0,0.2)
+    song.say(lane,4.0,hey(),3.0,0.8,62)
+    let cue = song.tracks[lane].notes[0]
+    assert cue.start==24000 && cue.gate==0.375 && cue.midi==62
+    assert cue.syllable==hey().label
+}
+
+test "the starter repeats a syllable and alternate stresses keep their spelling" {
+    assert brackaday().label=="Brackaday!"
+    assert brackaday(true).label==brackaday().label
+    assert brackaday(true).sounds!=brackaday().sounds
+    assert crank(0).sounds==brackaday(true).sounds
+    assert crank(2).label=="Bracka-bracka-brackaday!"
+    assert automatic(2).label=="Stuck-o-static"
+    assert coupe().label=="Coupe de Voom!"
+    assert coupe(true).label=="Coupe de wha?"
+}
+
+test "a sampled word assigns pitch and duration to vowels only" {
+    let phones = bloodtracks.articulate(brackaday().sounds,"527","213")
+    assert phones.len()==7
+    assert phones[2].vowel && phones[2].stress==2 && phones[2].semitones==0.0
+    assert phones[4].vowel && phones[4].semitones== -3.0
+    assert phones[6].weight==3.0 && phones[6].semitones==2.0
+}
+
+test "chant anticipates the beat with consonants and holds the stressed vowels to the grid" {
+    let song = bloodtracks.Score { title: "Meter", bpm: 125, bars: 1 }
+    let lane = song.track("Call",.Speech,0.5,0.0,0.1)
+    song.chant(lane,4.0,brackaday(),50,"535","314")
+    let e = song.tracks[lane].notes[0]
+    let seq = bloodtracks.articulate(brackaday().sounds,e.shape,e.spans)
+    let times = bloodtracks.durations(seq,e.gate,e.pickup)
+    let first = e.start.to_f64()/bloodtracks.RATE+times[0]+times[1]
+    assert (first-4.0*song.step()).abs()<0.00002
+    assert (first+times[2]+times[3]-7.0*song.step()).abs()<0.00002
+    assert (first+times[2]+times[3]+times[4]+times[5]-8.0*song.step()).abs()<0.00002
+    for time in times { assert time>0.0 }
+}
+
+test "the salesman and crowd leave room for each of their own consonant pickups" {
+    let s = compose()
+    for t in s.tracks {
+        if t.patch!=.Speech && t.patch!=.Gang { continue }
+        let end: u64 = 0
+        for cue in t.notes {
+            assert cue.start>=end
+            end = cue.start+(cue.gate*bloodtracks.RATE+0.5).to_u64()
+        }
+        assert end<=s.frames()
+    }
+}
+
+test "the car horn only answers after the last sung syllable" {
+    let s = compose()
+    let last: u64 = 0
+    for t in s.tracks {
+        if t.patch!=.Speech && t.patch!=.Gang { continue }
+        for e in t.notes { last=std.num.max(last,e.start+(e.gate*bloodtracks.RATE).to_u64()) }
+    }
+    let answers: u64 = 0
+    for t in s.tracks {
+        if t.patch!=.CarHorn { continue }
+        for bar in 0..s.bars {
+            if t.level_at(bar)==0.0 { continue }
+            for e in t.notes {
+                let time = bloodtracks.bar_frame(s,bar)+e.start
+                assert time>last && time+(e.gate*bloodtracks.RATE).to_u64()<s.frames()
+                answers+=1
+            }
+        }
+    }
+    assert answers==2
+}
+
+test "a hiccup colours one vowel without changing its timing or its caption" {
+    let plain = doubtful()
+    let cracked = doubtful(true)
+    let a = bloodtracks.articulate(plain.sounds,"5","5")
+    let b = bloodtracks.articulate(cracked.sounds,"5","5")
+    assert plain.label==cracked.label && a.len()==b.len()
+    assert !a[1].hiccup && b[1].hiccup
+    let start = bloodtracks.durations(a,0.67,0.072)
+    let end = bloodtracks.durations(b,0.67,0.072)
+    for i in 0..a.len() {
+        assert a[i].id==b[i].id && start[i]==end[i]
+    }
+    let two = bloodtracks.articulate(baby().sounds,"53","42")
+    assert two[1].hiccup && !two[3].hiccup
+
+    let s = compose()
+    let questions: u64 = 0
+    for e in s.tracks[0].notes {
+        if e.syllable==plain.label {
+            let sounds = s.readings[e.unit].sounds
+            assert (sounds==cracked.sounds)==(questions==1)
+            questions+=1
+        }
+    }
+    assert questions==3
+}
+
+test "the salesman adds two vowels per spin and one per stutter" {
+    assert gearbox(false).label=="click-a-lack-a-matic"
+    assert gearbox(true).label=="slip-a-dip-a-datic"
+    assert odometer(1).label=="an'a hunnerd an' three!"
+    assert standstill(3).label=="stan-da-da-da-still!"
+    for k in 1..5 {
+        let count: u64 = 0
+        for a in bloodtracks.articulate(odometer(k).sounds,"","") {
+            if a.vowel { count+=1 }
+        }
+        assert count==4+2*k
+        count=0
+        for a in bloodtracks.articulate(standstill(k).sounds,"","") {
+            if a.vowel { count+=1 }
+        }
+        assert count==2+k
+    }
+}
+
+test "the crowd jumps the count but leaves the caller's last word clear" {
+    let s = compose()
+    let caller = s.tracks[0]
+    let crowd = s.tracks[1]
+    let hits: u64 = 0
+    for line in caller.notes {
+        if line.syllable!=odometer(3).label { continue }
+        for e in crowd.notes {
+            if e.syllable!=number(3).label { continue }
+            assert e.start<line.start
+            assert e.start+(e.gate*bloodtracks.RATE).to_u64()>line.start
+            assert e.start+(e.gate*bloodtracks.RATE).to_u64()<line.start+(line.gate*bloodtracks.RATE/2.0).to_u64()
+            hits+=1
+        }
+    }
+    assert hits==1
+}
+
+test "a double stop bends only the lower string and shares a tape echo" {
+    let s = bloodtracks.Score { title: "Pick", bpm: 125, bars: 1 }
+    let id = s.track("Electric",.Guitar,0.5,0.0,0.0)
+    rake(mut s,id,0.0,60,65,2.0,1.0,1.75)
+    let first = s.tracks[id].notes[0]
+    let second = s.tracks[id].notes[1]
+    assert first.bend==1.75 && second.bend==0.0 && first.start<second.start
+    let x = Vec.filled<f32>(9700,0.0)
+    x[0]=1.0
+    bloodtracks.combo(mut x)
+    let echoed: f32 = 0.0
+    for j in 4831..4891 { echoed+=x[j]*x[j] }
+    assert x[4830].abs()<0.00001 && echoed>0.0001
+}
+
+test "the salesman sticks on a syllable and leaves the fourth beat free" {
+    assert automatic(0,0).label=="Slick-o-matic"
+    assert automatic(1,1).label=="Slip-a-slip-o-matic"
+    assert automatic(2,2).label=="Stuck-a-stuck-a-stuck-o-static"
+    let song = compose()
+    let count: u64 = 0
+    let step = song.step()*bloodtracks.RATE
+    let first = 56.0*16.0
+    for e in song.tracks[0].notes {
+        let attack = (e.start.to_f64()+e.pickup*bloodtracks.RATE)/step
+        if attack<first-0.01 || attack>=first+48.0 { continue }
+        assert (attack-first-16.0*count.to_f64()).abs()<0.01
+        assert e.shape.len()==4+count*2
+        let end = e.start.to_f64()+e.gate*bloodtracks.RATE
+        assert end<=(attack+12.0)*step+1.0
+        count+=1
+    }
+    assert count==3
+}
+
+test "delivery changes neither a caption nor its pickup" {
+    let s = bloodtracks.Score { title: "Doubt", bpm: 125, bars: 2 }
+    let lane = s.track("Caller",.Speech,0.5,0.0,0.1)
+    for d in [bloodtracks.Delivery.Soft,bloodtracks.Delivery.Belt] {
+        s.chant(lane,2.0,doubtful(),50,"5","4",1.0,d)
+    }
+    let a = s.tracks[lane].notes[0]
+    let b = s.tracks[lane].notes[1]
+    assert a.start==b.start && a.gate==b.gate && a.pickup==b.pickup
+    assert a.unit==b.unit && a.syllable==b.syllable && a.delivery!=b.delivery
+}
+
+test "the last cymbal is caught before the cab answers at three tempos" {
+    for bpm in [100u64,125,160] {
+        let song = bloodtracks.Score { title: "Tag", bpm: bpm, bars: 72 }
+        let crash = song.track("Crash",.Crash,0.31,0.0,0.2)
+        let cab = song.track("Car horn",.CarHorn,0.25,0.0,0.3)
+        punctuation(mut song,crash)
+        street_answer(mut song,cab)
+        let sound = Vec.filled<f32>(song.frames_on(crash),0.0)
+        bloodtracks.render_track(song,crash,mut sound)
+        let start = song.tracks[crash].notes[3].start
+        let horn = song.frames_on(cab)*3+song.tracks[cab].notes[0].start
+        let power: f32 = 0.0
+        for i in start..start+4800 { power+=sound[i]*sound[i] }
+        assert power>1.0
+        for i in horn..sound.len() { assert sound[i]==0.0 }
+        assert song.tracks[crash].level_at(70)==0.0
+        assert song.tracks[crash].level_at(71)>0.0
+    }
+}
+
+test "each lost gear gets a higher crowd reply on beat four" {
+    let s = compose()
+    let step = s.step()*bloodtracks.RATE
+    let first = 56.0*16.0
+    let engine = bloodtracks.articulate(putt().sounds,"2","2")
+    let count: u64 = 0
+    let last: f64 = 0.0
+    for e in s.tracks[1].notes {
+        let attack = (e.start.to_f64()+e.pickup*bloodtracks.RATE)/step
+        if attack<first-0.01 || attack>=first+48.0 { continue }
+        assert (attack-first-12.0-16.0*count.to_f64()).abs()<0.01
+        assert e.syllable=="Push!"
+        let seq = bloodtracks.articulate(s.readings[e.unit].sounds,e.shape,e.spans)
+        assert seq[0].id==engine[0].id
+        assert seq[1].vowel && seq[1].id!=engine[1].id
+        let pitch = e.midi.to_f64()+seq[1].semitones
+        assert pitch>last
+        last=pitch
+        count+=1
+    }
+    assert count==3
+}
+
+test "every sung note has a continuous bounded pitch trace" {
+    let s=compose()
+    for t in s.tracks {
+        if t.patch!=.Speech && t.patch!=.Gang { continue }
+        for e in t.notes {
+            let sounds=s.readings[e.unit].sounds
+            let notes=bloodtracks.singing_notes(e,bloodtracks.articulate(sounds,e.shape,e.spans))
+            let q=sounds.byte(sounds.len()-1)=='?'
+            let seed=(bloodtracks.pronunciation(sounds)%307).to_f64()/307.0
+            let last=bloodtracks.singing_pitch(notes,0.0,e.delivery,q,seed)
+            for j in 1..(e.gate*200.0).to_u64()+2 {
+                let p=bloodtracks.singing_pitch(notes,j.to_f64()/200.0,e.delivery,q,seed)
+                assert p>34.0 && p<86.0 && (p-last).abs()<1.24
+                last=p
+            }
+        }
+    }
+}
+
+/// Count audible attacks on a half-open slice of a bar, including tape repeats.
+fn attacks(s: bloodtracks.Score, patch: bloodtracks.Patch, bar: u64, start: f64, end: f64) -> u64 {
+    let count: u64 = 0
+    for t in s.tracks {
+        if t.patch!=patch || t.level_at(bar)==0.0 { continue }
+        let frame = bloodtracks.bar_frame(s,bar)
+        let origin = if t.period>0 { frame%t.period } else { frame }
+        for e in t.notes {
+            if e.start<origin { continue }
+            let offset = e.start-origin
+            if t.cutoff>0 && frame+offset>=t.cutoff { continue }
+            let step = offset.to_f64()/(s.step()*bloodtracks.RATE)
+            if step>=start && step<end { count+=1 }
+        }
+    }
+    count
+}
+
+test "the verse holds two and four over the same long eighth at three tempos" {
+    for bpm in [120u64,144,160] {
+        let s = bloodtracks.Score { title:"Pocket", bpm, bars:72 }
+        let kick = s.track("Kick",.Stomp,1.0,0.0,0.0)
+        let drum = s.track("Snare",.Slack,1.0,0.0,0.0)
+        let clap = s.track("Clap",.Clap,1.0,0.0,0.0)
+        let hat = s.track("Hat",.Hat,1.0,0.0,0.0)
+        let bass = s.track("Bass",.DoubleBass,1.0,0.0,0.0)
+        floor_take(mut s,kick,drum,clap,hat)
+        walk(mut s,bass)
+        assert afterbeat()>2.0 && afterbeat()<2.66
+        for bar in 4..15 {
+            assert attacks(s,.Slack,bar,0.0,16.0)==2
+            assert attacks(s,.Stomp,bar,0.0,16.0)==2
+            for beat in 0..4 {
+                let at = beat.to_f64()*4.0
+                let off = at+afterbeat()
+                assert attacks(s,.Hat,bar,off-0.01,off+0.01)==1
+                assert attacks(s,.DoubleBass,bar,at,at+0.04)==1
+                if beat%2==1 {
+                    assert attacks(s,.Slack,bar,at,at+0.05)==1
+                    assert attacks(s,.Clap,bar,at+0.08,at+0.16)==1
+                } else {
+                    assert attacks(s,.Stomp,bar,at,at+0.04)==1
+                    assert attacks(s,.DoubleBass,bar,off-0.01,off+0.01)==1
+                }
+            }
+        }
+    }
+}
+
+test "the first two revs answer on the two sputter vowels and leave beat four open" {
+    let s = compose()
+    for bar in [16u64,17,48,49] {
+        let count: u64 = 0
+        for e in s.tracks[1].notes {
+            let first = (e.start.to_f64()+e.pickup*bloodtracks.RATE-bloodtracks.bar_frame(s,bar).to_f64())/(s.step()*bloodtracks.RATE)
+            if first<0.0 || first>=16.0 { continue }
+            for note in bloodtracks.singing_notes(e,bloodtracks.articulate(s.readings[e.unit].sounds,e.shape,e.spans)) {
+                let at = first+(note.at-e.pickup)/s.step()
+                assert attacks(s,.Stomp,bar,at-0.01,at+0.01)==1
+                assert attacks(s,.DoubleBass,bar,at-0.01,at+0.01)==1
+                count+=1
+            }
+        }
+        assert count==2
+        for patch in [bloodtracks.Patch.Stomp,bloodtracks.Patch.Slack,bloodtracks.Patch.Clap,bloodtracks.Patch.Hat,bloodtracks.Patch.DoubleBass,bloodtracks.Patch.Guitar,bloodtracks.Patch.Piano] {
+            assert attacks(s,patch,bar,12.0,16.0)==0
+        }
+    }
+}
+
+test "each higher gear adds a stab before the snare answers, then the motor takes over" {
+    let s = compose()
+    for gear in 0..3 {
+        let bar = 56+gear
+        assert attacks(s,.Stomp,bar,0.0,16.0)==gear+1
+        assert attacks(s,.DoubleBass,bar,0.0,16.0)==gear+1
+        assert attacks(s,.Guitar,bar,0.0,16.0)==2*(gear+1)
+        assert attacks(s,.Slack,bar,0.0,12.0)==0
+        assert attacks(s,.Slack,bar,12.0,12.05)==1
+        assert attacks(s,.Clap,bar,12.0,12.16)==1
+    }
+    for patch in [bloodtracks.Patch.Stomp,bloodtracks.Patch.Slack,bloodtracks.Patch.Clap,bloodtracks.Patch.Hat,bloodtracks.Patch.DoubleBass,bloodtracks.Patch.Guitar,bloodtracks.Patch.Piano,bloodtracks.Patch.Brass] {
+        assert attacks(s,patch,59,0.0,16.0)==0
+    }
+    assert attacks(s,.Motor,59,0.0,16.0)>0
+    assert attacks(s,.Stomp,60,0.0,0.05)==1
+}
+
+test "the sax break keeps its snare and the other band mics stay closed" {
+    let s = compose()
+    assert attacks(s,.Slack,35,0.0,16.0)==2
+    assert attacks(s,.Tenor,35,0.0,16.0)>0
+    for patch in [bloodtracks.Patch.Stomp,bloodtracks.Patch.Clap,bloodtracks.Patch.Hat,bloodtracks.Patch.DoubleBass,bloodtracks.Patch.Guitar,bloodtracks.Patch.Piano,bloodtracks.Patch.Brass] {
+        assert attacks(s,patch,35,0.0,16.0)==0
+    }
+}

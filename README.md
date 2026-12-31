@@ -1,20 +1,31 @@
 # Bloodtracks
 
-[Play Brackaday!](https://bloodtracks.thedarkchef.workers.dev/) · [Read the score](src/brackaday.blood) · [Explore the instruments](src/keys.blood)
+[Bloodtracks](https://bloodtracks.thedarkchef.workers.dev/) · [Track viewer](https://bloodtracks.thedarkchef.workers.dev/studio/) · [Read the score](web/brackaday/brackaday.blood) · [Explore the instruments](engine/keys.blood)
 
 Bloodtracks is a code-first music workstation written in [Blood](https://blood-lang.org/). Write a song in `compose()`, then build a native renderer or a browser player from that same function. All persistent musical decisions live in Blood source.
 
+## Repository layout
+
+- [engine/](engine) is the reusable Blood package. It defines scores, synthesizers, vocal playback, mixing and WAV encoding. It has no dependency on the demo, filesystem or browser.
+- [web/](web) contains the overview, compact player and full track viewer. Both routes share the same playback session and score updates.
+- [web/brackaday/](web/brackaday) is the website's demo package. It depends on the engine and owns the composition, lyrics, samples, artwork, song tests and native and WebAssembly entry points.
+- [tools/](tools) builds and checks the demo, watches for edits and runs browser tests.
+
+## Website demo
+
 **Brackaday! · Take 16** is an original two-minute hot-rod parody in 72 bars at 144 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All fourteen tracks, including the sputtering starter, are played by Blood in the browser. The caller sings over the band and two voices answer him an octave apart.
 
-A walking bass and a snare on two and four drive the sales pitch. The band adds one hit every time the salesman changes gear. Read the [arrangement notes and listening tests](RHYTHM.md).
+A walking bass and a snare on two and four drive the sales pitch. The band adds one hit every time the salesman changes gear. Read the [arrangement notes and listening tests](web/brackaday/RHYTHM.md).
 
-Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/#chase). [Shift through three gears](https://bloodtracks.thedarkchef.workers.dev/#gears) to hear the salesman get stuck on his own pitch. The [breakdown](https://bloodtracks.thedarkchef.workers.dev/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. Compare the [previous vocal sampler](https://github.com/igor-makarov/bloodtracks/tree/d8d095544591387e4182bc26d3783c5780bd1eee).
+Start with the [sales pitch](https://bloodtracks.thedarkchef.workers.dev/studio/#chrome), the [first rally](https://bloodtracks.thedarkchef.workers.dev/studio/#rally) or the [imaginary race](https://bloodtracks.thedarkchef.workers.dev/studio/#chase). [Shift through three gears](https://bloodtracks.thedarkchef.workers.dev/studio/#gears) to hear the salesman get stuck on his own pitch. The [breakdown](https://bloodtracks.thedarkchef.workers.dev/studio/#static) hands the song to the crowd. [Skip to the last gag](https://bloodtracks.thedarkchef.workers.dev/studio/#tag) or solo Caller, Crowd and Starter together. Press Play after following a link. Compare the [previous vocal sampler](https://github.com/igor-makarov/bloodtracks/tree/d8d095544591387e4182bc26d3783c5780bd1eee).
 
 ## Play and inspect
 
-Press **Play** or Space. Click or drag the playhead to seek. Left and right move by one bar. Select a track name to jump to its declaration, or open **Code** to inspect the score, instruments and mixer.
+Choose **Play with sound** on the homepage. You can do this while the song renders. Drag the waveform to seek. **Open track viewer** takes you to the full arrangement without interrupting playback. **Overview** brings you back with the same mix and position.
 
-**M** mutes a track and **S** solos it. Multiple solos can sound together. Muting takes precedence. **Reset** restores the full mix. **WAV** downloads the current selection as stereo 48 kHz PCM16. The speaker and volume controls affect listening only. No player action edits the score or writes a project file.
+In the viewer, press **Play** or Space. Click or drag the playhead to seek. Left and right move by one bar. Select a track name to jump to its declaration, or open **Code** to inspect the score, instruments and mixer.
+
+On each track, the **M** button mutes it and **S** solos it. The M key toggles master output. Multiple solos can sound together. Muting takes precedence. **Reset** restores the full mix. **WAV** downloads the current selection as stereo 48 kHz PCM16. The speaker and volume controls affect listening only. No player action edits the score or writes a project file.
 
 If the browser loses audio during playback, the player checks the master signal against the active mix and reconnects on beat. Written rests, muted output and silent selections are left alone. If the browser needs another gesture, press **Play** to resume. If the speaker or headphones go silent while the clock keeps moving, **Pause** then **Play** opens a fresh audio connection at the same position.
 
@@ -31,11 +42,11 @@ blood test --release
 python3 -m http.server 8776 --directory dist --bind 127.0.0.1
 ```
 
-Open [localhost:8776](http://127.0.0.1:8776/). The browser needs HTTP to load the worker and WebAssembly. To build only the command-line renderer, run `mkdir -p build` and `blood build --release -o build/bloodtracks`.
+Open [localhost:8776](http://127.0.0.1:8776/). The browser needs HTTP to load the worker and WebAssembly. To build only the command-line renderer, run `mkdir -p build` and `blood build demo.main --release -o build/bloodtracks`.
 
 ## Live updates
 
-Run `python3 tools/watch.py` in a second terminal alongside the static server. Save a Blood file to trigger a rebuild. The local player checks every two seconds. A published player checks every 15 seconds while visible and checks again on focus or reconnect. Deploy the new static build to update other listeners.
+Run `python3 tools/watch.py` in a second terminal alongside the static server. Save a Blood file to trigger a rebuild. Both pages follow the same release manifest. The local player checks every two seconds. A published player checks every 15 seconds while visible and checks again on focus or reconnect. Deploy the new static build to update other listeners.
 
 The player checks a release manifest, reuses unchanged files and verifies the new Wasm, source and voice layers by SHA-256. A second worker renders the next take while the current audio plays. A 15 ms crossfade hands over at the same musical beat, even after a tempo change. Pause, loop, output volume, code view and mute/solo selections survive. The Code menu follows the source files in each build, keeping the selected file open if it still exists. Give tracks unique names so selections survive reordering. An incomplete release leaves the previous audio running and is retried automatically.
 
@@ -43,11 +54,11 @@ The live boundary covers compositions and their render assets. Reload for change
 
 ## Write a piece
 
-Replace the body of the score by editing `compose()` in [src/brackaday.blood](src/brackaday.blood), then rebuild. Here is a complete two-bar example.
+The [workspace](workspace.blood) links the [demo](web/brackaday/package.blood) to the [bloodtracks library](engine/package.blood). To try a different piece in the player, keep `namespace demo` and replace the `compose()` function in [brackaday.blood](web/brackaday/brackaday.blood), then rebuild. Here is a two-bar example.
 
 ```blood
-pub fn compose() -> Score {
-    let s = Score { title: "Two bars", bpm: 106, bars: 2, swing: 0.09 }
+pub fn compose() -> bloodtracks.Score {
+    let s = bloodtracks.Score { title: "Two bars", bpm: 106, bars: 2, swing: 0.09 }
     let kick = s.track("Kick", .Kick, 0.52, 0.0, 0.03)
     let bass = s.track("Bass", .Bass, 0.38, 0.0, 0.04)
     let vox = s.track("Voice", .Lead, 0.46, -0.1, 0.22)
@@ -74,15 +85,15 @@ pub fn compose() -> Score {
 - `cut(lane, step)` closes a microphone for the rest of the song at an absolute sixteenth, even if the tape loops. The room decays naturally.
 - `line(lane, step, syllables, spans, shape, base, level)` links a breath into a single vocal performance. Each space-separated syllable has one digit of duration in sixteenths and one digit for semitones above the base pitch. A repeatable timing variation moves the internal boundaries.
 
-For example, replace the voice note in the example with `s.line(vox, t+4.0, "skim @ lau", "213", "463", 45)`. The [voice model](src/voice.blood) processes every letter in sequence. Adjacent vowels glide, stops close and release, and the mouth and vocal folds carry through to the next syllable. Use `S` for sh, `T` for th and `@` for the unstressed vowel in “about”. Choir spreads five speakers in time and pitch. The voices are intentionally synthetic and the spelling system is approximate.
+For example, replace the voice note in the example with `s.line(vox, t+4.0, "skim @ lau", "213", "463", 45)`. The [voice model](engine/voice.blood) processes every letter in sequence. Adjacent vowels glide, stops close and release, and the mouth and vocal folds carry through to the next syllable. Use `S` for sh, `T` for th and `@` for the unstressed vowel in “about”. Choir spreads five speakers in time and pitch. The voices are intentionally synthetic and the spelling system is approximate.
 
-In [Chase](https://bloodtracks.thedarkchef.workers.dev/#chase), the piano and tenor sax trade two-bar phrases. The sax synthesizes a pair of harmonic tables for each note and blends them as breath pressure rises. Push the note gain above 0.89 to introduce a growl. The relative strength of low harmonics was informed by [UNSW's tenor saxophone measurements](https://www.phys.unsw.edu.au/music/saxophone/tenor/index.html). The patch uses no recordings.
+In [Chase](https://bloodtracks.thedarkchef.workers.dev/studio/#chase), the piano and tenor sax trade two-bar phrases. The sax synthesizes a pair of harmonic tables for each note and blends them as breath pressure rises. Push the note gain above 0.89 to introduce a growl. The relative strength of low harmonics was informed by [UNSW's tenor saxophone measurements](https://www.phys.unsw.edu.au/music/saxophone/tenor/index.html). The patch uses no recordings.
 
-Listen to the [guitar in Rally](https://bloodtracks.thedarkchef.workers.dev/#rally). In `rake`, the lower string bends while the upper one holds its pitch. Palm-muted notes alternate with open pairs. The [guitar](src/guitar.blood) models where the pick and two pickups meet the string. All the notes on one track share a small amplifier and a 101 ms tape echo.
+Listen to the [guitar in Rally](https://bloodtracks.thedarkchef.workers.dev/studio/#rally). In `rake`, the lower string bends while the upper one holds its pitch. Palm-muted notes alternate with open pairs. The [guitar](engine/guitar.blood) models where the pick and two pickups meet the string. All the notes on one track share a small amplifier and a 101 ms tape echo.
 
-For a crash cymbal, use `put` with MIDI 60 as the reference size. Lower notes give the impression of a larger plate. The gate controls when the drummer catches it by hand. Listen for the short choke just before the cab answers in [Tag](https://bloodtracks.thedarkchef.workers.dev/#tag).
+For a crash cymbal, use `put` with MIDI 60 as the reference size. Lower notes give the impression of a larger plate. The gate controls when the drummer catches it by hand. Listen for the short choke just before the cab answers in [Tag](https://bloodtracks.thedarkchef.workers.dev/studio/#tag).
 
-The 28 [patches](src/score.blood) include [Stomp, Slack and Jingle](src/floor.blood), [Crash](src/crash.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](src/kit.blood), [Bass, Clav, Brass, Piano, Organ, Tine, Bell, Pluck, Motor, DoubleBass and CarHorn](src/keys.blood), [Guitar](src/guitar.blood), [Tenor](src/tenor.blood), [Lead and Choir](src/voice.blood), and [Speech and Gang](src/sampler.blood).
+The 28 [patches](engine/score.blood) include [Stomp, Slack and Jingle](engine/floor.blood), [Crash](engine/crash.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](engine/kit.blood), [Bass, Clav, Brass, Piano, Organ, Tine, Bell, Pluck, Motor, DoubleBass and CarHorn](engine/keys.blood), [Guitar](engine/guitar.blood), [Tenor](engine/tenor.blood), [Lead and Choir](engine/voice.blood), and [Speech and Gang](engine/sampler.blood).
 
 The `.Motor` patch uses the note frequency as the peak firing rate of eight cylinders. Each pulse excites a pair of resonant filters. Notes shorter than 450 ms cough and die. Longer notes open the throttle and coast back down. The separate `.CarHorn` patch pairs two diaphragms with a small delay between attacks.
 
@@ -90,7 +101,7 @@ The `.DoubleBass` patch models a plucked string, two body resonances and the kno
 
 ## Write a vocal part
 
-Use `.Speech` for Caller and `.Gang` for Crowd. Alex Floarea sings the lead and the lower answer in different vocal modes. CHiAKi sings the upper answer. In [diction.blood](src/diction.blood), `part` pairs a caption with its pronunciation. `fuse` joins syllables and `then` joins words with an optional breath. `automatic(gear, gear)` fits four, six, then eight syllables into the same three beats, leaving the fourth beat to the crowd. `crank` runs the first two syllables of the title as many times as the score asks before releasing the final vowel. The [score](src/brackaday.blood) gives each verse its own rhythm. In `count_off`, the crowd gets to three before the caller. In `under_the_hood`, the mechanic answers three questions. `odometer(3)` and `standstill(3)` generate the repeated syllables in the salesman's two speed claims.
+Use `.Speech` for Caller and `.Gang` for Crowd. Alex Floarea sings the lead and the lower answer in different vocal modes. CHiAKi sings the upper answer. In [diction.blood](engine/diction.blood), `part` pairs a caption with its pronunciation. `fuse` joins syllables and `then` joins words with an optional breath. The [demo lyrics](web/brackaday/lyrics.blood) build the phrases. `automatic(gear, gear)` fits four, six, then eight syllables into the same three beats, leaving the fourth beat to the crowd. `crank` runs the first two syllables of the title as many times as the score asks before releasing the final vowel. The [score](web/brackaday/brackaday.blood) gives each verse its own rhythm. In `count_off`, the crowd gets to three before the caller. In `under_the_hood`, the mechanic answers three questions. `odometer(3)` and `standstill(3)` generate the repeated syllables in the salesman's two speed claims.
 
 ```blood
 let lane = s.track("Answer", .Gang, 0.56, -0.14, 0.34)
@@ -101,13 +112,13 @@ s.chant(lane, 16.0, reply, 53, "952", "314", 1.08)
 
 `chant(lane, beat, word, key, shape, rhythm, gain)` puts the first vowel on the requested sixteenth. The opening consonants start a little earlier. Each rhythm digit counts sixteenths to the next vowel or to the end of the phrase, including the intervening consonants. The example lands its three vowels at steps 16, 19 and 20, with MIDI pitches 57, 53 and 50. It finishes at step 24.
 
-`say(lane, step, word, length, level, key, shape, spans)` starts the entire utterance at the given step. The step and total length are in sixteenths. Use lowercase ARPAbet phones separated by spaces. A plus marks primary stress, a tilde adds a lighter accent, and `SP` marks a breath. A caret before a vowel adds a brief rockabilly hiccup near its release. Try `part("Voom","v + ^ uw m").ask()` or listen for the second question in [Static](https://bloodtracks.thedarkchef.workers.dev/#static). Each pitch digit gives a semitone offset from the MIDI key, with 5 as zero. In `say`, each duration digit is a relative weight for one vowel after consonants get their share. Omit the last two arguments for automatic phrasing. Run `./build/bloodtracks dictionary` to inspect all generated readings.
+`say(lane, step, word, length, level, key, shape, spans)` starts the entire utterance at the given step. The step and total length are in sixteenths. Use lowercase ARPAbet phones separated by spaces. A plus marks primary stress, a tilde adds a lighter accent, and `SP` marks a breath. A caret before a vowel adds a brief rockabilly hiccup near its release. Try `part("Voom","v + ^ uw m").ask()` or listen for the second question in [Static](https://bloodtracks.thedarkchef.workers.dev/studio/#static). Each pitch digit gives a semitone offset from the MIDI key, with 5 as zero. In `say`, each duration digit is a relative weight for one vowel after consonants get their share. Omit the last two arguments for automatic phrasing. Run `./build/bloodtracks dictionary` to inspect all generated readings.
 
-The optional delivery argument to `chant` and `say` selects `.Plain`, `.Belt` or `.Soft`. A final `true` after the delivery in `chant` requests an audible intake of breath before the pickup. Leave a little space after the previous line. The [melodic contour](src/singing.blood) sets the approach to the first note, prepares each leap and shapes the release. The two questions in [Static](https://bloodtracks.thedarkchef.workers.dev/#static) use the soft delivery. Listen for the register flip on the second one.
+The optional delivery argument to `chant` and `say` selects `.Plain`, `.Belt` or `.Soft`. A final `true` after the delivery in `chant` requests an audible intake of breath before the pickup. Leave a little space after the previous line. The [melodic contour](engine/singing.blood) sets the approach to the first note, prepares each leap and shapes the release. The two questions in [Static](https://bloodtracks.thedarkchef.workers.dev/studio/#static) use the soft delivery. Listen for the register flip on the second one.
 
 ### Voicebank
 
-The [Blood sampler](src/performance.blood) uses 110 contextual samples, including 50 for Caller. The three BTV4 files in `assets/` contain mono 24 kHz IMA ADPCM audio with a marker and reference pitch for each vowel. A word can have multiple performances. When the score changes, Blood finds the closest performance of the pronunciation for that role, then retunes and stretches the individual syllables. Unchanged takes skip this processing. Blood places each event on the timeline, shapes the mic signal and mixes the voices with the band. There is no inference engine or complete song recording in the browser.
+The [Blood sampler](engine/performance.blood) uses 110 contextual samples, including 50 for Caller. The three BTV4 files in `web/brackaday/assets/` contain mono 24 kHz IMA ADPCM audio with a marker and reference pitch for each vowel. A word can have multiple performances. When the score changes, Blood finds the closest performance of the pronunciation for that role, then retunes and stretches the individual syllables. Unchanged takes skip this processing. Blood places each event on the timeline, shapes the mic signal and mixes the voices with the band. There is no inference engine or complete song recording in the browser.
 
 #### Changing the song
 
@@ -121,24 +132,24 @@ Obtain [Alex Floarea DS v108](https://github.com/AlexFloareaVT/Alex_Floarea_DS/r
 python3 -m pip install numpy==2.3.5 scipy==1.17.0 onnxruntime==1.32.0
 export BLOODTRACKS_SINGERS=/path/to/instruments
 mkdir -p build
-blood build --release -o build/bloodtracks
+blood build demo.main --release -o build/bloodtracks
 python3 tools/singers.py --source "$BLOODTRACKS_SINGERS"
 ./tools/build.sh
 ```
 
-With this variable set, the build script also makes a new set automatically when coverage fails. Run `./build/bloodtracks casting` to inspect the score's phoneme boundaries, note markers and 5 ms pitch curve. The [recording tool](tools/instrument.py) applies the timing and pitch to the two DiffSinger instruments. Diffusion can vary between renders, so commit the chosen bank files with the score. Read the [listening notes](VOCALS.md) for the tradeoffs behind this take.
+With this variable set, the build script also makes a new set automatically when coverage fails. Run `./build/bloodtracks casting` to inspect the score's phoneme boundaries, note markers and 5 ms pitch curve. The [recording tool](tools/instrument.py) applies the timing and pitch to the two DiffSinger instruments. Diffusion can vary between renders, so commit the chosen bank files with the score. Read the [listening notes](web/brackaday/VOCALS.md) for the tradeoffs behind this take.
 
 ## Rendering
 
-[The studio](src/studio.blood) renders each lane to a dry mono stem, mixes selected stems into stereo and encodes WAV. The native CLI and [WebAssembly exports](src/browser.blood) call those same functions. [Display math](src/viewer.blood) also runs in Blood. The browser host handles DOM, canvas, worker messages, the Web Audio clock, audio output and file downloads. It receives a read-only JSON snapshot in memory to label the timeline. The displayed source files are build outputs for reading.
+[The studio](engine/studio.blood) renders each lane to a dry mono stem, mixes selected stems into stereo and encodes WAV. The native CLI and [WebAssembly exports](web/brackaday/browser.blood) call those same functions. [Display math](web/brackaday/viewer.blood) also runs in Blood. The browser host handles DOM, canvas, worker messages, the Web Audio clock, audio output and file downloads. It receives a read-only JSON snapshot in memory to label the timeline. The displayed source files are build outputs for reading.
 
 The worker renders each take once before playback. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 146 MB for fourteen dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
 
 ## Verify and publish
 
-With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the native file. This checks the import-free Wasm module, signal bounds, repeatability, mute and solo masks, and PCM agreement. The optional `node tools/player.cjs http://127.0.0.1:8776/ build/mix.wav` test uses Playwright and Chromium with the local server running. Set `CHROMIUM` to use a system browser executable. Run `./tools/test-live.sh` with the same server to build an temporary score with a new tempo, melody, syllable lengths and track order, simulate a broken release, then verify two swaps in one tab. It checks the audio clock, track remapping, bank reuse and paused playback.
+With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the native file. This checks the import-free Wasm module, signal bounds, repeatability, mute and solo masks, and PCM agreement. The optional `node tools/player.cjs http://127.0.0.1:8776/studio/ build/mix.wav` test uses Playwright and Chromium with the local server running. Set `CHROMIUM` to use a system browser executable. Run `./tools/test-live.sh` with the same server to build a temporary score with a new tempo, melody, syllable lengths and track order, simulate a broken release, then verify two swaps in the viewer and one during homepage playback. It checks the audio clock, track remapping, bank reuse and paused playback.
 
-Run `node tools/recovery.cjs` with the local server running to test lost audio connections, foreground recovery, blocked resumes, intentional mute and a silent solo passage. Use `WEBKIT=1 node tools/recovery.cjs` for Playwright WebKit.
+Run `node tools/landing.cjs` to test a tap during loading, the waveform scrubber, mute and unmute, lost signal recovery and navigation without replacing the audio source. Run `node tools/recovery.cjs` with the local server running to test lost audio connections, foreground recovery, blocked resumes, intentional mute and a silent solo passage. Prefix either command with `WEBKIT=1` for Playwright WebKit.
 
 The [Cloudflare configuration](wrangler.toml) publishes `dist/` as Workers Static Assets. After a successful build, deploy with `wrangler deploy` under your own Cloudflare account. Keep rendered mixes, the original voice models, build outputs and credentials out of Git. Commit the small voice layers alongside any score that needs new performances.
 
