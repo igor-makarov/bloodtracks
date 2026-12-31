@@ -1,0 +1,244 @@
+namespace bloodtracks
+
+/// Normal modes for a pair of heads and the enclosed air. A strike and the
+/// wire bed lie on one diameter. The sine partner vanishes along that axis.
+@derive(Copy)
+struct HeadMode {
+    hz: f64, order: u64, top: [f64;5], bottom: [f64;5],
+    gradient: f64, elastic: f64
+}
+
+fn shell_modes(d: Drum) -> Vec<HeadMode> {
+    let all: Vec<HeadMode> = []
+    let area = std.f64.PI*d.radius*d.radius
+    for order in 0..6 {
+        let eig = drum_modes(d,order)
+        let n = eig.omega2.len()
+        for j in 0..n {
+            let hz = eig.omega2[j].sqrt()/std.f64.TAU
+            if hz>4800.0 { break }
+            let top = [0.0f64;5]
+            let bottom = [0.0f64;5]
+            let energy: f64 = 0.0
+            let gradient: f64 = 0.0
+            for i in 0..5 {
+                let k = SKIN[order*5+i]/d.radius
+                top[i] = eig.shape[j*n+i]/area.sqrt()
+                bottom[i] = eig.shape[j*n+i+5]/area.sqrt()
+                gradient+=k*k*top[i]*top[i]
+                energy+=k*k*(d.batter_tension*top[i]*top[i]+d.bottom_tension*bottom[i]*bottom[i])
+            }
+            let elastic = energy*area/eig.omega2[j]
+            if elastic<0.001 { continue }
+            all.push(HeadMode { hz,order,top,bottom,gradient,elastic })
+        }
+    }
+    all
+}
+
+fn film_shape(m: u64, position: f64) -> [f64;5] {
+    let weights = [0.0f64;5]
+    let norm = if m==0 { 1.0 } else { 1.414213562373095 }
+    for i in 0..5 {
+        let a = SKIN[m*5+i]
+        weights[i] = norm*bessel(m,a*position)/bessel(m+1,a)
+    }
+    weights
+}
+
+fn film_point(shape: [f64;5], modes_at_head: [f64;5]) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..5 { sum+=shape[i]*modes_at_head[i] }
+    sum
+}
+
+@derive(Copy)
+struct DrumMotion {
+    now: f64 = 0.0, prev: f64 = 0.0,
+    a: f64, b: f64, gradient: f64, bend: f64,
+    stick: f64, mic: f64, wire: [f64;5]
+}
+
+// A microphone hears a weighted sum of the volume velocity and the
+// local surface velocity. The pressure on the far side has opposite sign.
+fn motion(d: Drum, modes: [HeadMode], position: f64, bass: bool, tune: f64) -> Vec<DrumMotion> {
+    let bank: Vec<DrumMotion> = []
+    for m in 0..6 {
+        let hit = film_shape(m,position)
+        let near = film_shape(m,if bass { 0.31 } else { 0.58 })
+        let mid = film_shape(m,0.0)
+        let inner = film_shape(m,0.95/3.0)
+        let outer = film_shape(m,1.9/3.0)
+        let sign = if m%2==0 { 1.0 } else { -1.0 }
+        for md in modes {
+            if md.order!=m { continue }
+            let f = md.hz*tune
+            if f>=9500.0 { continue }
+            let radial = if m==0 { 1.0 } else { 0.0 }
+            let avg: f64 = 0.0
+            for i in 0..5 { avg+=radial*2.0*(md.top[i]+0.72*md.bottom[i])/SKIN[5*m+i] }
+            let local = (film_point(near,md.top)-(if bass { 0.62 } else { 0.31 })*film_point(near,md.bottom))*sine(0.25+0.12*m.to_f64())
+            let mic = if bass { 0.035*avg+0.91*local } else { 0.16*avg+0.42*local }
+            let center = film_point(mid,md.bottom)
+            let one = film_point(inner,md.bottom)
+            let two = film_point(outer,md.bottom)
+            let wires: [f64;5] = [sign*two, sign*one, center, one, two]
+            let omega = std.f64.TAU*f/RATE
+            let loss = if bass { 9.0+0.088*f } else { 13.0+0.044*f }
+            let r = (-loss*d.damping/RATE).exp()
+            // Exact sampled impulse mobility. Apply the square root at
+            // both sides of every projection to preserve reciprocity.
+            let response=r*omega.sin()/omega
+            let norm=response.sqrt()
+            for j in 0..5 { wires[j]*=norm }
+            bank.push(DrumMotion { a:2.0*r*omega.cos(),b:r*r,gradient:response*md.gradient,
+                bend:md.elastic*omega*omega*response,stick:norm*film_point(hit,md.top),
+                mic:norm*mic,wire:wires })
+        }
+    }
+    bank
+}
+
+/// Compliant Hertz contact. Solve compression + compliance * k *
+/// compression^(3/2) = unconstrained overlap. Separation transmits no force.
+@inline
+fn hertz(overlap: f64, stiffness: f64, compliance: f64) -> f64 {
+    if overlap<=0.0 { return 0.0 }
+    let x=overlap
+    for j in 0..7 {
+        let y=stiffness*compliance*x.sqrt()
+        x=(overlap+0.5*x*y)/(1.0+1.5*y)
+    }
+    stiffness*x*x.sqrt()
+}
+
+fn strike_head(d: Drum, model: [HeadMode], e: Event, bass: bool, tune: f64, mut out: [f32]) {
+    let rng = Noise { state:e.seed }
+    let r = std.f64.clamp(d.position+(if bass { 0.018 } else { 0.069 })*rng.next(),0.0,0.94)
+    let modes = motion(d,model,r,bass,tune)
+    let bed = snare_bed(d)
+    let dt = 1.0/RATE
+    assert d.striker_mass>0.0 && d.damping>0.0
+    let inv_m = 1.0/d.striker_mass
+    let compliance = inv_m
+    let mobility=[[0.0f64;5];5]
+    let cross=[0.0f64;5]
+    for m in modes {
+        compliance+=m.stick*m.stick
+        for i in 0..5 {
+            cross[i]+=dt*dt*m.wire[i]*m.stick
+            for j in 0..5 { mobility[i][j]+=dt*dt*m.wire[i]*m.wire[j] }
+        }
+    }
+    let hardness = (if bass { 1120000.0 } else { 2.2e7 })*(1.0+0.058*rng.next())
+    let velocity = (if bass { 3.65 } else { 5.4 })*(0.16+0.84*std.f64.min(e.gain,1.6))
+    let travel: f64 = 0.0
+    let strain: f64 = 0.0
+    let last: f64 = 0.0
+    // Approximate one flexural resonance of the struck wooden hoop as
+    // a thin circular ring. The impact also excites the beater shaft.
+    let index = if bass { 4.0 } else { 5.0 }
+    let wood_speed = (10.5e9f64/680.0).sqrt()
+    let ring = wood_speed*0.0075/(12.0f64.sqrt()*std.f64.TAU*d.radius*d.radius)
+    let rim = Svf.new(ring*index*(index*index-1.0)/(index*index+1.0).sqrt(),3.5)
+    let tip = Svf.new(if bass { 1760.0 } else { 3320.0 },1.85)
+    let coil = Svf.new(d.wire_speed/0.012,1.12)
+    let mesh = Svf.new(d.wire_speed/0.006,1.32)
+    let old_force: f64 = 0.0
+    let old_touch: f64 = 0.0
+    let low = Svf.new(15100.0,0.73)
+    // Approximate additional tension from area stretch of the polyester.
+    let stretch = 4.0e9*(d.batter_mass/1390.0)/(4.0*0.62*d.batter_tension)
+    for frame in 0..out.len() {
+        let loads = [0.0f64;5]
+        let seat: f64 = 0.0
+        let mic: f64 = 0.0
+        let grad: f64 = 0.0
+        let bottom = [0.0f64;5]
+        for i in 0..modes.len() {
+            let m = modes[i]
+            let x = (m.a-strain*m.bend)*m.now-m.b*m.prev
+            m.prev=m.now
+            m.now=x
+            modes[i]=m
+            seat+=m.stick*x
+            if d.wires>0 { for j in 0..5 { bottom[j]+=m.wire[j]*x } }
+        }
+        travel+=velocity*dt
+        let force = hertz(travel-seat,hardness,dt*dt*compliance)
+        if d.wires>0 {
+            bed.incident()
+            let head=bottom
+            for pass in 0..2 {
+                for j in 0..5 { head[j]=bottom[j]+cross[j]*force }
+                loads=bed.balance(head,mobility,loads)
+                force=hertz(travel-seat+film_point(cross,loads),hardness,dt*dt*compliance)
+            }
+            for j in 0..5 { head[j]=bottom[j]+cross[j]*force-film_point(mobility[j],loads) }
+            loads=bed.scatter(head)
+        }
+        velocity-=dt*force*inv_m
+        travel-=dt*dt*force*inv_m
+        for i in 0..modes.len() {
+            let m=modes[i]
+            let reaction=if d.wires>0 { film_point(m.wire,loads) } else { 0.0 }
+            let q=m.now+dt*dt*(m.stick*force-reaction)
+            modes[i].now=q
+            grad+=m.gradient*q*q
+            mic+=m.mic*q
+        }
+        strain+=0.047*(std.f64.min(0.38,grad*stretch)-strain)
+        let wave=(mic-last)*RATE
+        last=mic
+        let change=force-old_force
+        old_force=force
+        let attack=tip.run(if bass { change } else { force }).band
+        let body=rim.run(force).band
+        let touch=loads[0]+loads[1]+loads[2]+loads[3]+loads[4]
+        let slip=touch-old_touch
+        old_touch=touch
+        let clash=0.96*coil.run(touch).band+1.22*mesh.run(slip).band+1.10*slip
+        let y=if bass { wave+0.72*attack+0.035*body+0.14*change }
+            else { wave+0.016*attack+0.009*body+clash }
+        out[frame]=low.run(y).low.to_f32()
+    }
+}
+
+/// Small, per-render cache of deterministic strikes. The score still
+/// controls each velocity and start frame. No recording is loaded or saved.
+struct Strike {
+    gain: f64, midi: u64, variant: u64, pcm: Vec<f32>
+}
+
+fn drum_take(t: Track, mut dst: [f32]) {
+    let d = t.drum
+    let model = shell_modes(d)
+    let bass = t.patch==.Stomp || t.patch==.Kick
+    let count = if bass { 22080u64 } else if t.patch==.Tom { 33600u64 } else { 24480u64 }
+    let hits: Vec<Strike> = []
+    for e in t.notes {
+        let voice = if t.patch==.Tom { e.midi } else { 0u64 }
+        let variant = (e.seed/457)%5
+        let hit = hits.len()
+        for k in 0..hits.len() {
+            if hits[k].gain==e.gain && hits[k].midi==voice && hits[k].variant==variant {
+                hit=k; break
+            }
+        }
+        if hit==hits.len() {
+            let pcm = Vec.filled<f32>(count,0.0)
+            let at = Event { start:0, midi:voice, gate:e.gate, gain:e.gain, seed:48282+variant*7783 }
+            let tune = if t.patch==.Tom {
+                std.f64.clamp(pitch(voice)/model[0].hz,0.5,2.8)
+            } else { 1.0 }
+            strike_head(d,model,at,bass,tune,mut pcm.items.slice_mut(0,count))
+            let pressure=if bass { 2.25 } else { 2.06 }
+            for i in 0..count { pcm[i]=limit(pressure*pcm[i].to_f64()).to_f32() }
+            if t.patch==.Slack || t.patch==.Stomp { drum_room(mut pcm.items.slice_mut(0,count),bass) }
+            if hit>=32 { hits.clear(); hit=0 }
+            hits.push(Strike { gain:e.gain,midi:voice,variant,pcm:move pcm })
+        }
+        let n=std.num.min(count,dst.len()-e.start)
+        for i in 0..n { add(mut dst,e,i,n,hits[hit].pcm[i].to_f64()) }
+    }
+}

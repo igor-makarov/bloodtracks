@@ -1,0 +1,211 @@
+namespace bloodtracks
+
+test "coupled acoustic modes agree with the two low measured snare pairs" {
+    // Rossing et al., as tabulated in Dahl (1997), Table 1.
+    let reference: [f64;4] = [183.0,327.0,275.0,344.0]
+    for m in 0..2 {
+        let a = drum_modes(Drum {},m)
+        for i in 0..2 {
+            let hz = a.omega2[i].sqrt()/std.f64.TAU
+            assert (hz-reference[2*m+i]).abs()<2.0
+        }
+    }
+}
+
+test "tension raises pitch and changing shell depth moves the air modes" {
+    let d = Drum.bass()
+    let base = drum_modes(d,0)
+    let f = base.omega2[0].sqrt()/std.f64.TAU
+    assert f>69.0 && f<71.0
+    d.depth*=1.4
+    let deep = drum_modes(d,0)
+    assert deep.omega2[1]<base.omega2[1]
+    d.batter_tension*=1.4
+    let tight = drum_modes(d,0)
+    assert tight.omega2[0]>deep.omega2[0]
+}
+
+test "normal modes satisfy both the eigenproblem and mass orthogonality" {
+    let k: [f64;4] = [7.0,-2.0,-2.0,6.0]
+    let m: [f64;4] = [1.0,0.1,0.1,2.0]
+    let model = modes(mut k,mut m,2)
+    for i in 0..2 {
+        let x = model.shape[i*2]
+        let y = model.shape[i*2+1]
+        let w = model.omega2[i]
+        assert (7.0*x-2.0*y-w*(x+0.1*y)).abs()<1.0e-9
+        assert (-2.0*x+6.0*y-w*(0.1*x+2.0*y)).abs()<1.0e-9
+        for j in 0..2 {
+            let dot = model.shape[j*2]*(x+0.1*y)+model.shape[j*2+1]*(0.1*x+2.0*y)
+            let expected = if i==j { 1.0 } else { 0.0 }
+            assert (dot-expected).abs()<1.0e-9
+        }
+    }
+}
+
+test "plate modes match a separate spline integration and generalized eigensolve" {
+    let b=Bronze { edge:0.00073 }
+    let grid=quadrature(b,24)
+    let reference: [f64;7] = [333.62232,69.52529,92.81061,61.64542,77.98683,109.09909,148.61197]
+    let weight: f64=0.0
+    for g in grid { weight+=std.f64.TAU*g.mass }
+    assert (weight-1.480924).abs()<0.00001
+    for i in 0..7 {
+        let e=bronze_modes(grid,i,b.poisson)
+        let hz=e.omega2[0].sqrt()/std.f64.TAU
+        assert (hz-reference[i]).abs()<0.002
+        assert probe_plate(e,0,probe_at(b,24,b.washer),i)==0.0
+        assert probe_plate(e,0,probe_at(b,24,1.0),i).abs()>0.1
+    }
+}
+
+test "elastic impact balances free overlap and never pulls after separation" {
+    assert hertz(-0.0001,2.2e7,1.6e-7)==0.0
+    for compression in [1.0e-7f64,0.0002,0.0012,0.003] {
+        let k=4.2e7
+        let c=1.9e-7
+        let expected=k*compression*compression.sqrt()
+        let f=hertz(compression+c*expected,k,c)
+        assert (f-expected).abs()<1.0e-7
+    }
+}
+
+test "flexural interaction transfers the change in stored energy" {
+    for start in [-0.00031f64,0.0,0.000175] {
+        let k=8.0e11
+        let target=0.00032
+        let c=2.5e-7
+        let expected=0.25*k*(target+start)*(target*target+start*start)
+        let f=flex(target+c*expected,start,k,c)
+        let end=target+c*(expected-f)
+        let change=0.25*k*(end*end*end*end-start*start*start*start)
+        assert (change-f*(end-start)).abs()<1.0e-10
+    }
+}
+
+test "a separated wire bed stays still and the junction only pushes" {
+    let d=Drum { wires:4 }
+    let bed=snare_bed(d)
+    let zero=[0.0f64;5]
+    let g=[[0.0f64;5];5]
+    for i in 0..5 { g[i][i]=0.0000002 }
+    bed.incident()
+    let a=bed.balance(zero,g,zero)
+    for i in 0..5 { assert a[i]==0.0 }
+    let press: [f64;5]=[-0.0001,0.0,0.0001,0.0,-0.0001]
+    let b=bed.balance(press,g,zero)
+    let head=press
+    for i in 0..5 { head[i]-=g[i][i]*b[i] }
+    let f=bed.scatter(head)
+    assert f[2]>0.0
+    for i in 0..5 {
+        assert (b[i]-f[i]).abs()<1.0e-8
+        if i!=2 { assert f[i]==0.0 }
+    }
+}
+
+fn band_energy(take: [f32], start: u64, end: u64) -> f64 {
+    let hp=Svf.new(2300.0,0.71)
+    let total: f64=0.0
+    for i in 0..end {
+        let high=hp.run(take[i].to_f64()).high
+        if i>=start { total+=high*high }
+    }
+    total
+}
+
+test "engaging the snare wires adds sustained high frequency response" {
+    let d=Drum {}
+    let model=shell_modes(d)
+    let e=Event { start:0,midi:48,gate:0.1,gain:1.0,seed:48282 }
+    let pcm=Vec.filled<f32>(7200,0.0)
+    strike_head(d,model,e,false,1.0,mut pcm.items.slice_mut(0,7200))
+    let wired=band_energy(pcm,480,4800)
+    d.wires=0
+    strike_head(d,model,e,false,1.0,mut pcm.items.slice_mut(0,7200))
+    let bare=band_energy(pcm,480,4800)
+    assert wired>10.0*bare
+}
+
+test "an open pair rings longer, then closes under the pedal" {
+    let plates=cymbals(Bronze.hat(),Bronze.lower(),true)
+    let pcm=Vec.filled<f32>(16640,0.0)
+    strike_metal(plates,1,0.8,0.0,mut pcm.items.slice_mut(0,16640))
+    let tight=band_energy(pcm,4800,8640)
+    assert band_energy(pcm,0,1400)>0.001
+    strike_metal(plates,1,0.8,0.19,mut pcm.items.slice_mut(0,16640))
+    let open=band_energy(pcm,4800,8640)
+    assert open>10.0*tight
+    assert band_energy(pcm,13440,16640)<0.001*open
+}
+
+test "the bell has two rigid motions and the measured order of flexural partials" {
+    let tube=tube_modes(1.32,0.025,0.002)
+    assert tube.omega2[0].abs()<0.01 && tube.omega2[1].abs()<0.01
+    // Independent 28-span Timoshenko beam calculation. Compare the
+    // seven partials, not the two unconstrained rigid-body motions.
+    let reference: [f64;7]=[119.7352,324.1114,619.2302,991.0729,1426.2818,1912.2063,2437.7946]
+    for j in 0..7 {
+        let f=tube.omega2[j+2].sqrt()/std.f64.TAU
+        assert (f-reference[j]).abs()<0.002
+    }
+}
+
+test "a bead collision conserves momentum and dissipates kinetic energy" {
+    let r=rattle(0.0,true,1.0)
+    r.x[0]=0.002
+    r.x[1]=0.002001
+    r.v[0]=2.0
+    r.v[1]= -1.0
+    let impulse=r.advance(0.0,1.0/RATE)
+    assert impulse[0]==0.0 && impulse[1]==0.0 && impulse[2]>0.0
+    assert (r.v[0]+r.v[1]-1.0).abs()<1.0e-12
+    assert r.v[0]*r.v[0]+r.v[1]*r.v[1]<5.0
+}
+
+test "cymbal pitch responds to metal thickness and radius" {
+    let b=Bronze {}
+    let regular=quadrature(b,24)
+    let f=bronze_modes(regular,8,b.poisson).omega2[0]
+    b.edge*=1.24
+    let thick=quadrature(b,24)
+    assert bronze_modes(thick,8,b.poisson).omega2[0]>f
+    b.radius*=1.33
+    let wide=quadrature(b,24)
+    assert bronze_modes(wide,8,b.poisson).omega2[0]<f
+}
+
+test "a stronger beater changes the envelope even before level and saturation" {
+    let d=Drum.bass()
+    let model=shell_modes(d)
+    let e=Event { start:0,midi:48,gate:0.1,gain:0.32,seed:48282 }
+    let soft=Vec.filled<f32>(3600,0.0)
+    let hard=Vec.filled<f32>(3600,0.0)
+    strike_head(d,model,e,true,1.0,mut soft.items.slice_mut(0,3600))
+    e.gain=1.12
+    strike_head(d,model,e,true,1.0,mut hard.items.slice_mut(0,3600))
+    let a: f64=0.0
+    let b: f64=0.0
+    let cross: f64=0.0
+    for i in 0..3600 {
+        let x=soft[i].to_f64()
+        let y=hard[i].to_f64()
+        a+=x*x
+        b+=y*y
+        cross+=x*y
+    }
+    assert b>a && a>0.0
+    assert cross*cross<0.99*a*b
+}
+
+test "reflection paths are causal and do not wrap short buffers" {
+    let signal=Vec.filled<f32>(4096,0.0)
+    signal[0]=1.0
+    drum_room(mut signal.items.slice_mut(0,4096),true)
+    assert signal[0]==1.0
+    for i in 1..60 { assert signal[i]==0.0 }
+    assert band_energy(signal,60,4096)>0.00001
+    let short: [f32;3]=[0.0,0.0,1.0]
+    drum_room(mut short,false)
+    assert short[0]==0.0 && short[2]==1.0
+}

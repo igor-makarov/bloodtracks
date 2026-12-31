@@ -1,0 +1,107 @@
+namespace bloodtracks
+
+// A wire is a one-dimensional waveguide with five interior junctions.
+// There are two travelling velocity waves per span. Both end blocks reflect
+// with reversed sign. Each wire has its own mass, tension and clearance.
+struct Snares {
+    lines: Vec<Strand>
+    waves: Vec<f64>
+}
+@derive(Copy)
+struct Strand {
+    offset: u64, span: u64, cursor: u64,
+    impedance: f64, compliance: f64, loss: f64,
+    clearance: [f64;5], displacement: [f64;5]
+}
+
+fn snare_bed(d: Drum) -> Snares {
+    let rng = Noise { state: 837063 }
+    let lines: Vec<Strand> = []
+    let offset = 0u64
+    assert d.wires<=48 && d.wire_speed>=10.0 && d.wire_speed<200.0
+    for i in 0..d.wires {
+        let c = d.wire_speed*(1.0+0.103*rng.next())
+        let span = std.num.max(1u64,(RATE*(d.radius*1.90)/(6.0*c)+0.5).to_u64())
+        let mass_per_length = 0.00156*(1.0+0.13*rng.next())
+        let gap = [0.0f64;5]
+        let bow = d.wire_gap*(1.0+0.58*rng.next())
+        for j in 0..5 {
+            gap[j] = std.f64.max(0.0,bow*(0.74+0.59*rng.next()))
+        }
+        // Referred impedance at the junction is twice the travelling
+        // wave impedance. The short wire/head contact spring is in series.
+        let impedance=2.0*mass_per_length*c
+        let line = Strand { offset,span,cursor:0,impedance,
+            compliance:1.0/(RATE*impedance)+1.0/12400.0,
+            loss:(-span.to_f64()/(RATE*0.075)).exp(),clearance:gap,
+            displacement:[0.0f64;5] }
+        lines.push(line)
+        offset+=span*12
+    }
+    Snares { lines:move lines, waves:Vec.filled<f64>(offset,0.0) }
+}
+
+// Read all incident velocity waves before advancing the head. Store the
+// displacement the wire would reach without contact, retaining a small
+// leak to suppress displacement drift in the velocity waveguides.
+fn Snares.incident(mut bed: Snares) {
+    for i in 0..bed.lines.len() {
+        let line=bed.lines[i]
+        let start=line.offset+line.cursor*12
+        for j in 0..5 {
+            let v=(bed.waves[start+2*j]+bed.waves[start+2*j+3])*line.loss
+            line.displacement[j]=line.displacement[j]*0.999725+v/RATE
+        }
+        bed.lines[i]=line
+    }
+}
+
+@inline fn response(line: Strand, j: u64, x: f64) -> f64 {
+    std.f64.max(0.0,x-line.displacement[j]-line.clearance[j])/line.compliance
+}
+
+// The diagonal of the head's inverse mass dominates. Solve each contact
+// implicitly on that diagonal, iterating the remaining terms. Recompute
+// the active set after each correction. No wire can pull the membrane.
+fn Snares.balance(bed: Snares, head: [f64;5], g: [[f64;5];5],
+                  previous: [f64;5]) -> [f64;5] {
+    let force=previous
+    for j in 0..5 {
+        let x=head[j]-film_point(g[j],force)
+        let sum: f64=0.0
+        let stiffness: f64=0.0
+        for line in bed.lines {
+            let f=response(line,j,x)
+            sum+=f
+            if f>0.0 { stiffness+=1.0/line.compliance }
+        }
+        force[j]+=(sum-force[j])/(1.0+stiffness*g[j][j])
+    }
+    force
+}
+
+/// Apply equal and opposite forces at the *corrected* contact positions.
+/// Outgoing waves gain F/(2Z). Both end blocks reflect with reversed sign.
+fn Snares.scatter(mut bed: Snares, head: [f64;5]) -> [f64;5] {
+    let reaction=[0.0f64;5]
+    for i in 0..bed.lines.len() {
+        let line=bed.lines[i]
+        let start=line.offset+line.cursor*12
+        let next=[0.0f64;12]
+        next[0]= -0.96*bed.waves[start+1]
+        next[11]= -0.96*bed.waves[start+10]
+        for j in 0..5 {
+            let force=response(line,j,head[j])
+            let delta=force/line.impedance
+            line.displacement[j]+=delta/RATE
+            next[2*j+1]=bed.waves[start+2*j+3]*line.loss+delta
+            next[2*j+2]=bed.waves[start+2*j]*line.loss+delta
+            reaction[j]+=force
+        }
+        for k in 0..12 { bed.waves[start+k]=next[k] }
+        line.cursor+=1
+        if line.cursor==line.span { line.cursor=0 }
+        bed.lines[i]=line
+    }
+    reaction
+}

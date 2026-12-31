@@ -287,10 +287,9 @@ test "the verse holds two and four over the same long eighth at three tempos" {
         let s = bloodtracks.Score { title:"Pocket", bpm, bars:72 }
         let kick = s.track("Kick",.Stomp,1.0,0.0,0.0)
         let drum = s.track("Snare",.Slack,1.0,0.0,0.0)
-        let clap = s.track("Clap",.Clap,1.0,0.0,0.0)
         let hat = s.track("Hat",.Hat,1.0,0.0,0.0)
         let bass = s.track("Bass",.DoubleBass,1.0,0.0,0.0)
-        floor_take(mut s,kick,drum,clap,hat)
+        floor_take(mut s,kick,drum,hat)
         walk(mut s,bass)
         assert afterbeat()>2.0 && afterbeat()<2.66
         for bar in 4..15 {
@@ -303,7 +302,6 @@ test "the verse holds two and four over the same long eighth at three tempos" {
                 assert attacks(s,.DoubleBass,bar,at,at+0.04)==1
                 if beat%2==1 {
                     assert attacks(s,.Slack,bar,at,at+0.05)==1
-                    assert attacks(s,.Clap,bar,at+0.08,at+0.16)==1
                 } else {
                     assert attacks(s,.Stomp,bar,at,at+0.04)==1
                     assert attacks(s,.DoubleBass,bar,off-0.01,off+0.01)==1
@@ -328,7 +326,7 @@ test "the first two revs answer on the two sputter vowels and leave beat four op
             }
         }
         assert count==2
-        for patch in [bloodtracks.Patch.Stomp,bloodtracks.Patch.Slack,bloodtracks.Patch.Clap,bloodtracks.Patch.Hat,bloodtracks.Patch.DoubleBass,bloodtracks.Patch.Guitar,bloodtracks.Patch.Piano] {
+        for patch in [bloodtracks.Patch.Stomp,bloodtracks.Patch.Slack,bloodtracks.Patch.Hat,bloodtracks.Patch.DoubleBass,bloodtracks.Patch.Guitar,bloodtracks.Patch.Piano] {
             assert attacks(s,patch,bar,12.0,16.0)==0
         }
     }
@@ -343,9 +341,8 @@ test "each higher gear adds a stab before the snare answers, then the motor take
         assert attacks(s,.Guitar,bar,0.0,16.0)==2*(gear+1)
         assert attacks(s,.Slack,bar,0.0,12.0)==0
         assert attacks(s,.Slack,bar,12.0,12.05)==1
-        assert attacks(s,.Clap,bar,12.0,12.16)==1
     }
-    for patch in [bloodtracks.Patch.Stomp,bloodtracks.Patch.Slack,bloodtracks.Patch.Clap,bloodtracks.Patch.Hat,bloodtracks.Patch.DoubleBass,bloodtracks.Patch.Guitar,bloodtracks.Patch.Piano,bloodtracks.Patch.Brass] {
+    for patch in [bloodtracks.Patch.Stomp,bloodtracks.Patch.Slack,bloodtracks.Patch.Hat,bloodtracks.Patch.DoubleBass,bloodtracks.Patch.Guitar,bloodtracks.Patch.Piano,bloodtracks.Patch.Brass] {
         assert attacks(s,patch,59,0.0,16.0)==0
     }
     assert attacks(s,.Motor,59,0.0,16.0)>0
@@ -356,7 +353,21 @@ test "the sax break keeps its snare and the other band mics stay closed" {
     let s = compose()
     assert attacks(s,.Slack,35,0.0,16.0)==2
     assert attacks(s,.Tenor,35,0.0,16.0)>0
-    for patch in [bloodtracks.Patch.Stomp,bloodtracks.Patch.Clap,bloodtracks.Patch.Hat,bloodtracks.Patch.DoubleBass,bloodtracks.Patch.Guitar,bloodtracks.Patch.Piano,bloodtracks.Patch.Brass] {
+    for patch in [bloodtracks.Patch.Stomp,bloodtracks.Patch.Hat,bloodtracks.Patch.DoubleBass,bloodtracks.Patch.Guitar,bloodtracks.Patch.Piano,bloodtracks.Patch.Brass] {
         assert attacks(s,patch,35,0.0,16.0)==0
     }
+}
+
+test "four acoustic kit channels in the thirteen part arrangement" {
+    let s = compose()
+    assert s.tracks.len()==13
+    let hits = 0u64
+    for t in s.tracks {
+        if bloodtracks.percussion(t.patch) {
+            assert t.patch==.Stomp || t.patch==.Slack || t.patch==.Hat || t.patch==.Crash
+            assert t.notes.len()>0
+            hits+=1
+        }
+    }
+    assert hits==4
 }

@@ -526,12 +526,28 @@ fn speak(t: Track, mut dst: [f32], bank: [u8], words: [Reading]) {
                 sing_sample(mut dst,cue,bank,word,2)
             } else { sing_sample(mut dst,cue,bank,word,0) }
         }
-        if crowd { live_room(mut dst) }
+        if crowd { crowd_room(mut dst) }
         return
     }
     let voices: u64 = if crowd { 4 } else { 1 }
     for cue in t.notes {
         for who in 0..voices { actor(mut dst,cue,bank,words[cue.unit],who,crowd) }
     }
-    if crowd { live_room(mut dst) }
+    if crowd { crowd_room(mut dst) }
+}
+
+/// A short, asymmetric room printed on the crowd takes. Delays are distance
+/// differences in samples, summed from back to front to avoid feedback.
+fn crowd_room(mut dst: [f32]) {
+    let i = dst.len()
+    while i>0 {
+        i -= 1
+        let x = dst[i]
+        if i>=319 { x += 0.21*dst[i-319] }
+        if i>=557 { x -= 0.17*dst[i-557] }
+        if i>=921 { x += 0.145*dst[i-921] }
+        if i>=1517 { x += 0.11*dst[i-1517] }
+        if i>=2071 { x -= 0.084*dst[i-2071] }
+        dst[i] = x
+    }
 }

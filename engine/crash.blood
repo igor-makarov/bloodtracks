@@ -1,82 +1,254 @@
 namespace bloodtracks
 
-/// The hammered plate has a fixed set of irregularly spaced modes.
-/// Hit position changes their amplitudes. Low modes sound at once,
-/// the dense, bright part grows as the cymbal starts to flex.
-fn crash(mut dst: [f32], e: Event) {
-    let choke = std.f64.min(e.gate,2.4)
-    let n = length(dst,e,choke+0.14)
-    let rng = Noise { state: e.seed }
-    let disk = Noise { state: 68431 }
-    let hollow = Vec.filled<f32>(n,0.0)
-    let glass = Vec.filled<f32>(n,0.0)
-    let force = ramp((e.gain-0.40)/0.76)
-    let size = std.f64.clamp(pitch(e.midi)/313.0,0.55,1.18)
-    for mode in 0..138 {
-        let k = mode.to_f64()
-        let low = mode<26
-        let freq = if low { 391.0+k*63.0 } else { 2031.0+(k-26.0)*95.0 }
-        let hz = (freq+27.0*disk.next())*size
-        let volume = if low { 0.0195 } else { 0.0183 }
-        let gain = volume*(1.0+0.43*rng.next())
-        let life = (if low { 0.266 } else { 0.32 })*(1.0+0.29*disk.next())
-        let damp = decay(life/(0.93+hz/13000.0))
-        let loss = damp*damp
-        let phase = hz/RATE
-        // One damped sinusoid per mode. Use the two previous samples
-        // so the inner loop needs no trigonometric functions.
-        let twice = 2.0*damp*sine(phase+0.25)
-        let start = rng.next()*0.5
-        let a = gain*sine(start-phase)
-        let b = gain*sine(start)
-        for i in 0..n {
-            let c = twice*b-loss*a
-            if low { hollow[i]+=b.to_f32() } else { glass[i]+=b.to_f32() }
-            a=b
-            b=c
+// The normal modes are those of a curved, variable-thickness shell.
+// Project onto the stick and a small set of interaction points. Each
+// contact contributes back to every mode, including those on the opposite
+// plate. The geometry is mirror symmetric about the strike diameter.
+@derive(Copy)
+struct PlateMode {
+    a: f64, b: f64, contact: [f64;8], mic: f64
+    sites: [f64;4]
+}
+
+struct Metal {
+    modes: Vec<PlateMode> = []
+    hat: bool
+    stretch: f64
+}
+
+fn mount(mut model: Metal, b: Bronze, lower: bool) {
+    let cells=if model.hat { 24u64 } else { 32u64 }
+    let grid=quadrature(b,cells)
+    let edge=probe_at(b,cells,1.0)
+    let inside=probe_at(b,cells,if model.hat { 0.865 } else { 1.0-ARM })
+    let pickup=probe_at(b,cells,0.72)
+    let hits=[probe_at(b,cells,b.strike-0.026),probe_at(b,cells,b.strike-0.004),
+        probe_at(b,cells,b.strike+0.012),probe_at(b,cells,b.strike+0.038)]
+    // A finite strike footprint attenuates waves shorter than the tip.
+    let width=(if model.hat { 0.0015 } else { 0.0045 })/b.radius
+    for order in 0..100 {
+        let e=bronze_modes(grid,order,b.poisson)
+        let m=order.to_f64()
+        let span=(-0.5*m*m*width*width).exp()
+        let azimuth=[0.0f64;8]
+        azimuth[1]=1.0
+        if model.hat {
+            // Slightly irregular spacing avoids sampling the same nodes
+            // on repeated angular orders. Reflected sites move together.
+            for i in 1..7 {
+                let angle=(i.to_f64()+(if i%2==0 { 0.12 } else { -0.12 }))*std.f64.PI/6.0
+                azimuth[i+1]=(m*angle).cos()
+            }
+        } else {
+            azimuth[2]=(0.91*m).cos()
+            azimuth[3]=(2.61*m).cos()
+        }
+        if order>12 && e.omega2[0].sqrt()>std.f64.TAU*16200.0 { break }
+        for j in 0..e.omega2.len() {
+            let hz=e.omega2[j].sqrt()/std.f64.TAU
+            if hz>=16200.0 { break }
+            let step=std.f64.TAU*hz/RATE
+            // Exact linear damped free motion. Distribute the sampled
+            // impulse response's sinc factor equally to input and output.
+            let loss=b.damping*(if model.hat { 4.2+0.00085*hz } else { 1.84+0.00035*hz })
+            let r=(-loss/RATE).exp()
+            let norm=(r*step.sin()/step).sqrt()
+            let rim=probe_plate(e,j,edge,order)
+            let inner=probe_plate(e,j,inside,order)
+            let near=probe_plate(e,j,pickup,order)
+            // A crash strip spans two points either side of the radial
+            // line at its inner end. Their mean has this cosine factor.
+            let slope=if model.hat { rim } else { rim-inner*(0.25*m*ARM).cos() }
+            let delta=norm*slope*(if lower { -1.0 } else { 1.0 })
+            let contact=azimuth
+            for i in 1..8 { contact[i]*=delta }
+            let sites=[0.0f64;4]
+            if !lower {
+                for k in 0..4 { sites[k]=span*norm*probe_plate(e,j,hits[k],order) }
+            }
+            // Two points on the shell viewed off-axis. Approximate the
+            // reduced radiation of long waves from the two opposing faces.
+            let pos=(0.574*m).cos()*(0.61*inner+0.42*near)+(1.712*m).cos()*0.34*rim
+            let radiation=if model.hat { hz/(hz+1860.0) } else { hz*hz/(hz*hz+5700000.0) }
+            let mic=norm*pos*radiation*(if lower { 0.71 } else { 1.0 })
+            model.modes.push(PlateMode { a:2.0*r*step.cos(), b:r*r,
+                contact,mic,sites })
         }
     }
-    let flex = Svf.new(931.0,2.0)
-    let roll = Svf.new(7430.0,0.85)
-    let shank = Svf.new(2464.0*size,2.8)
-    let rim = Svf.new(6663.0*size,1.7)
-    let hiss = Svf.new(8420.0,1.16)
-    let crown = Svf.new(4498.0*size,4.41)
-    let band = Svf.new(13900.0,0.78)
-    let swell = decay(0.078*(1.45-0.72*force))
-    let strike = decay(0.0058)
-    let release = decay(0.011)
-    let shimmer = decay(0.313)
-    let whisper = decay(0.32)
-    let bloom: f64 = 1.0
-    let impact: f64 = 0.83
-    let tail: f64 = 1.0
-    let fine: f64 = 1.0
-    let hand: f64 = 1.0
-    let wobble = 6.39+0.71*rng.next()
-    for i in 0..n {
-        let t = i.to_f64()/RATE
-        let grain = rng.next()
-        let bell = hollow[i].to_f64()
-        let edge = glass[i].to_f64()
-        let colour = shank.run(grain).band
-        let upper = rim.run(grain).band
-        let dust = hiss.run(grain).high
-        let tap = 1.19*impact*(colour+0.53*upper+0.25*dust)
-        let ripple = 0.29*flex.run(grain).band+bell
-        let burn = 0.94*(1.0+1.21*ripple)*crown.run(grain).band
-        let spray = 0.46*tail*(upper+burn+0.55*roll.run(grain).band)+0.092*fine*dust
-        let swell_gain = (1.0-0.93*bloom)*(0.53+0.63*force)
-        let movement = 1.0+0.19*tail*sine(wobble*t)
-        let voice = 1.14*edge*(0.92+0.79*ripple)+spray
-        let plate = bell+swell_gain*voice*movement
-        let close = if t>choke { 0.23*tail*colour*(1.0-hand) } else { 0.0 }
-        let sound = band.run(limit((tap+plate+close)*0.98)).low
-        add(mut dst,e,i,n,sound*hand*ramp(t*4300.0))
-        impact*=strike
-        tail*=shimmer
-        fine*=whisper
-        bloom*=swell
-        if t>choke { hand*=release }
+}
+
+const ARM: f64 = 0.085
+
+fn cymbals(upper: Bronze, lower: Bronze, hat: bool) -> Metal {
+    // The von Kármán strain term 1/2 (dw/dr)^2 gives a quartic
+    // potential in the change in height over a strip of length L.
+    // Three strips represent a fraction of the annulus. Allow for
+    // in-plane relaxation by reducing the effective participating area.
+    let l=ARM*upper.radius
+    let area=0.55*std.f64.TAU*upper.radius*l/3.0
+    let stretch=upper.young*upper.edge*area/(2.0*l*l*l*l)
+    let model=Metal { hat, stretch }
+    mount(mut model,upper,false)
+    if hat { mount(mut model,lower,true) }
+    model
+}
+
+@derive(Copy)
+struct PlateMotion {
+    present: f64=0.0, free: f64=0.0
+    a: f64, b: f64, contact: [f64;8], mic: f64
+}
+
+@inline
+fn dot_contact(u: [f64;8], v: [f64;8]) -> f64 {
+    u[0]*v[0]+u[1]*v[1]+u[2]*v[2]+u[3]*v[3]+u[4]*v[4]+u[5]*v[5]+u[6]*v[6]+u[7]*v[7]
+}
+
+// Discrete gradient of k x⁴/4 over two time steps. In an undamped
+// isolated contact, force * displacement equals the potential change.
+@inline fn flex(x_free: f64, last: f64, k: f64, compliance: f64) -> f64 {
+    let x=x_free
+    let c=0.25*k
+    for step in 0..3 {
+        let v=c*(x*x+last*last)
+        let f=v*(x+last)
+        x-=(x-x_free+compliance*f)/(1.0+compliance*(v+2.0*c*x*(x+last)))
+    }
+    c*(x*x+last*last)*(x+last)
+}
+
+// Project the small contact system. G is dt² times the inverse mass seen
+// at the points. Each contact responds to the other active sites.
+fn collisions(g: [[f64;8];8], free: [f64;8], last: [f64;8], gap: f64,
+              hat: bool, stretch: f64, hard: f64) -> [f64;8] {
+    let f=[0.0f64;8]
+    let points=if hat { 8u64 } else { 4u64 }
+    for sweep in 0..3 {
+        for i in 0..points {
+            let c=g[i][i]
+            let x=free[i]+c*f[i]-dot_contact(g[i],f)
+            if i==0 {
+                f[i]=hertz(x,hard,c)
+            } else if hat {
+                // Short metal-on-metal impacts. Reflect only predicted
+                // penetration, with restitution 0.32. For a static gap
+                // an isolated impact cannot add energy to the plates.
+                f[i]=1.32*std.f64.max(0.0,x-gap)/c
+            } else {
+                f[i]=flex(x,last[i],stretch,c)
+            }
+        }
+    }
+    f
+}
+
+fn strike_metal(model: Metal, variant: u64, gain: f64, gate: f64, mut dst: [f32]) {
+    let dt=1.0/RATE
+    let mass=if model.hat { 0.010 } else { 0.013 }
+    let open=model.hat && gate>0.14
+    let closed=model.hat && !open
+    let hard=if model.hat { 1.35e8 } else { 2.0e7 }
+    let speed=(if model.hat { 4.8 } else { 10.2 })*(0.12+0.88*std.f64.min(gain,1.4))
+    let modes: Vec<PlateMotion> = []
+    let g=[[0.0f64;8];8]
+    let stick=dt*dt/mass
+    g[0][0]=stick
+    for m in model.modes {
+        let c=m.contact
+        c[0]= -m.sites[variant]
+        for i in 0..8 {
+            for j in 0..8 { g[i][j]+=dt*dt*c[i]*c[j] }
+        }
+        modes.push(PlateMotion { a:m.a,b:m.b,contact:c,mic:m.mic })
+    }
+    let last=[0.0f64;8]
+    let free=[0.0f64;8]
+    let travel: f64=0.0
+    let current=[0.0f64;8]
+    let prev_mic: f64=0.0
+    let low=Svf.new(16100.0,0.74)
+    let hp=Svf.new(if model.hat { 1640.0 } else { 880.0 },0.68)
+    let pedal=decay(0.030)
+    let grip=decay(0.013)
+    for i in 0..dst.len() {
+        let sec=i.to_f64()*dt
+        let gap=if open { 0.00014*ramp((gate-sec)/0.026) } else { 0.0 }
+        let damper=if closed { pedal } else if sec>=gate { grip } else { 1.0 }
+        travel+=speed*dt
+        free[0]+=travel
+        let f=collisions(g,free,last,gap,model.hat,model.stretch,hard)
+        speed-=f[0]*dt/mass
+        travel-=f[0]*stick
+        last=current
+        for j in 0..8 { current[j]=free[j]-dot_contact(g[j],f) }
+        for j in 0..8 { f[j]*=dt*dt }
+        let next=[0.0f64;8]
+        let mic: f64=0.0
+        for j in 0..modes.len() {
+            let m=modes[j]
+            let x=m.free-dot_contact(m.contact,f)
+            let y=damper*(m.a*x-m.b*m.present)
+            modes[j].present=damper*x
+            modes[j].free=y
+            next[0]+=m.contact[0]*y
+            next[1]+=m.contact[1]*y
+            next[2]+=m.contact[2]*y
+            next[3]+=m.contact[3]*y
+            next[4]+=m.contact[4]*y
+            next[5]+=m.contact[5]*y
+            next[6]+=m.contact[6]*y
+            next[7]+=m.contact[7]*y
+            mic+=m.mic*x
+        }
+        free=next
+        let y=(mic-prev_mic)*RATE
+        prev_mic=mic
+        dst[i]=low.run(hp.run(y).high).low.to_f32()
+    }
+}
+
+struct MetalStrike {
+    gain: f64, variant: u64, gate: f64, pcm: Vec<f32>
+}
+
+fn metal_take(t: Track, mut dst: [f32]) {
+    let played=[false;128]
+    for e in t.notes {
+        let voice=if t.patch==.Hat { 60u64 } else { e.midi }
+        if !played[voice] { metal_size(t,voice,mut dst); played[voice]=true }
+    }
+}
+
+fn metal_size(t: Track, voice: u64, mut dst: [f32]) {
+    let hat=t.patch==.Hat
+    let upper=t.bronze
+    // A plate's bending frequencies scale roughly with inverse radius².
+    // MIDI selects the size of the crash. 60 leaves its dimensions intact.
+    if !hat { upper.radius*=std.f64.clamp((pitch(60)/pitch(voice)).sqrt(),0.80,1.28) }
+    let model=cymbals(upper,t.lower,hat)
+    let hits: Vec<MetalStrike> = []
+    for e in t.notes {
+        if !hat && e.midi!=voice { continue }
+        let gate=if hat && e.gate<=0.14 { 0.0 } else { std.f64.min(e.gate,2.4) }
+        let n=((if gate==0.0 { 0.19 } else { gate+0.14 })*RATE).to_u64()
+        let variant=(e.seed/337)%4
+        let hit=hits.len()
+        for j in 0..hits.len() {
+            if hits[j].gate==gate && hits[j].gain==e.gain && hits[j].variant==variant {
+                hit=j; break
+            }
+        }
+        if hit==hits.len() {
+            let pcm=Vec.filled<f32>(n,0.0)
+            strike_metal(model,variant,e.gain,gate,mut pcm.items.slice_mut(0,n))
+            if hit>=24 { hits.clear(); hit=0 }
+            hits.push(MetalStrike { gain:e.gain,variant,gate,pcm:move pcm })
+        }
+        let count=std.num.min(n,dst.len()-e.start)
+        let pressure=if hat { 3.65 } else { 1.40 }
+        for i in 0..count {
+            let y=hits[hit].pcm[i].to_f64()
+            add(mut dst,e,i,count,limit(pressure*y))
+        }
     }
 }

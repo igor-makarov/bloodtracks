@@ -13,7 +13,7 @@ Bloodtracks is a code-first music workstation written in [Blood](https://blood-l
 
 ## Website demo
 
-**Brackaday! · Take 16** is an original two-minute hot-rod parody in 72 bars at 144 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All fourteen tracks, including the sputtering starter, are played by Blood in the browser. The caller sings over the band and two voices answer him an octave apart.
+**Brackaday! · Take 17** is an original two-minute hot-rod parody in 72 bars at 144 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All thirteen tracks, including the sputtering starter, are played by Blood in the browser. The caller sings over the band and two voices answer him an octave apart.
 
 A walking bass and a snare on two and four drive the sales pitch. The band adds one hit every time the salesman changes gear. Read the [arrangement notes and listening tests](web/brackaday/RHYTHM.md).
 
@@ -93,11 +93,13 @@ Listen to the [guitar in Rally](https://bloodtracks.thedarkchef.workers.dev/stud
 
 For a crash cymbal, use `put` with MIDI 60 as the reference size. Lower notes give the impression of a larger plate. The gate controls when the drummer catches it by hand. Listen for the short choke just before the cab answers in [Tag](https://bloodtracks.thedarkchef.workers.dev/studio/#tag).
 
-The 28 [patches](engine/score.blood) include [Stomp, Slack and Jingle](engine/floor.blood), [Crash](engine/crash.blood), [Kick, Snare, Clap, Hat, Shaker, Tom and Sub](engine/kit.blood), [Bass, Clav, Brass, Piano, Organ, Tine, Bell, Pluck, Motor, DoubleBass and CarHorn](engine/keys.blood), [Guitar](engine/guitar.blood), [Tenor](engine/tenor.blood), [Lead and Choir](engine/voice.blood), and [Speech and Gang](engine/sampler.blood).
+[Listen to the kit on its own](https://bloodtracks.thedarkchef.workers.dev/studio/?solo=kit#chrome). Reset the solos to bring the band back. [Percussion acoustics](engine/ACOUSTICS.md) explains how to change a head's tension, turn the snare wires off or make a heavier cymbal. All percussion is synthesized in Blood, with no downloaded drum samples.
+
+The 27 [patches](engine/score.blood) include [Stomp, Slack, Kick, Snare and Tom](engine/impact.blood), [Crash and Hat](engine/crash.blood), [Jingle and Shaker](engine/rattle.blood), [Bell](engine/chime.blood), [Sub](engine/kit.blood), [Bass, Clav, Brass, Piano, Organ, Tine, Pluck, Motor, DoubleBass and CarHorn](engine/keys.blood), [Guitar](engine/guitar.blood), [Tenor](engine/tenor.blood), [Lead and Choir](engine/voice.blood), and [Speech and Gang](engine/sampler.blood). Take 17 removes the handclap patch. Scores that used `.Clap` need to drop that part or choose another instrument.
 
 The `.Motor` patch uses the note frequency as the peak firing rate of eight cylinders. Each pulse excites a pair of resonant filters. Notes shorter than 450 ms cough and die. Longer notes open the throttle and coast back down. The separate `.CarHorn` patch pairs two diaphragms with a small delay between attacks.
 
-The `.DoubleBass` patch models a plucked string, two body resonances and the knock against the fingerboard. A gate below 84 ms gives a muted slap. Listen to Stomp, Snare and Bass together to hear how the offbeats shift from shuffle to straight eighths.
+The `.DoubleBass` patch models a plucked string, two body resonances and the knock against the fingerboard. A gate below 84 ms gives a muted slap. Listen to Stomp, Snare and Bass together to hear how the kick and plucked string share a downbeat.
 
 ## Write a vocal part
 
@@ -143,13 +145,13 @@ With this variable set, the build script also makes a new set automatically when
 
 [The studio](engine/studio.blood) renders each lane to a dry mono stem, mixes selected stems into stereo and encodes WAV. The native CLI and [WebAssembly exports](web/brackaday/browser.blood) call those same functions. [Display math](web/brackaday/viewer.blood) also runs in Blood. The browser host handles DOM, canvas, worker messages, the Web Audio clock, audio output and file downloads. It receives a read-only JSON snapshot in memory to label the timeline. The displayed source files are build outputs for reading.
 
-The worker renders each take once before playback. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 146 MB for fourteen dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
+The worker renders each take once before playback. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 140 MB for thirteen dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
 
 ## Verify and publish
 
-With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the native file. This checks the import-free Wasm module, signal bounds, repeatability, mute and solo masks, and PCM agreement. The optional `node tools/player.cjs http://127.0.0.1:8776/studio/ build/mix.wav` test uses Playwright and Chromium with the local server running. Set `CHROMIUM` to use a system browser executable. Run `./tools/test-live.sh` with the same server to build a temporary score with a new tempo, melody, syllable lengths and track order, simulate a broken release, then verify two swaps in the viewer and one during homepage playback. It checks the audio clock, track remapping, bank reuse and paused playback.
+With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the native file. This checks the import-free Wasm module, signal bounds, repeatability, mute and solo masks, and PCM agreement. When only the percussion should change, append the previous build's directory to compare every other stem sample for sample. The optional `node tools/player.cjs http://127.0.0.1:8776/studio/ build/mix.wav` test uses Playwright and Chromium with the local server running. Set `CHROMIUM` to use a system browser executable. Run `./tools/test-live.sh` with the same server to build a temporary score with a new tempo, melody, syllable lengths and track order, simulate a broken release, then verify two swaps in the viewer and one during homepage playback. It checks the audio clock, track remapping, bank reuse and paused playback.
 
-Run `node tools/landing.cjs` to test a tap during loading, the waveform scrubber, mute and unmute, lost signal recovery and navigation without replacing the audio source. Run `node tools/recovery.cjs` with the local server running to test lost audio connections, foreground recovery, blocked resumes, intentional mute and a silent solo passage. Prefix either command with `WEBKIT=1` for Playwright WebKit.
+Run `node tools/landing.cjs` to test a tap during loading, the waveform scrubber, mute and unmute, lost signal recovery and navigation without replacing the audio source. Run `node tools/recovery.cjs` with the local server running to test lost audio connections, foreground recovery, blocked resumes, intentional mute and a silent solo passage. Run `node tools/kit.cjs` to verify the kit-only link and the return to the full mix. Set `KIT_LOOPS=2` to monitor the output through two loops of the kit and two loops of the full band. Prefix any of these three commands with `WEBKIT=1` for Playwright WebKit.
 
 The [Cloudflare configuration](wrangler.toml) publishes `dist/` as Workers Static Assets. After a successful build, deploy with `wrangler deploy` under your own Cloudflare account. Keep rendered mixes, the original voice models, build outputs and credentials out of Git. Commit the small voice layers alongside any score that needs new performances.
 

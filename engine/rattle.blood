@@ -1,0 +1,191 @@
+namespace bloodtracks
+
+/// The shaker is a cylinder of independent lanes of beads. A tambourine's
+/// slot instead holds two discs sliding on a pin. In one lane the particles
+/// have equal mass. Inelastic exchanges conserve momentum. Only impacts
+/// produce excitation, including mutual impacts between the two jingles.
+@derive(Copy)
+struct Rattle {
+    free: f64, count: u64, rebound: f64, speed: f64
+    x: [f64;4] = [0.0f64;4]
+    v: [f64;4] = [0.0f64;4]
+}
+
+fn rattle(rng: f64, discs: bool, gain: f64) -> Rattle {
+    let count=if discs { 2u64 } else { 4u64 }
+    // Subtract the occupied length to use particle centres with zero
+    // minimum separation. The position arrays stay in spatial order.
+    let free=if discs { 0.006+0.002*rng } else { 0.071-4.0*0.004 }
+    let speed=(if discs { 1.61 } else { 2.42 })*(1.0+0.22*rng)*(0.28+0.72*ramp(gain))
+    let r=Rattle { free,count,speed,rebound:if discs { 0.64 } else { 0.47+0.09*rng } }
+    for i in 0..count {
+        r.v[i]=speed
+        r.x[i]=free*(i.to_f64()+0.5)/count.to_f64()
+    }
+    r
+}
+
+// Impulse per unit mass at each boundary and between adjacent particles.
+fn Rattle.advance(mut r: Rattle, acceleration: f64, dt: f64) -> [f64;3] {
+    for i in 0..r.count {
+        r.v[i]+=acceleration*dt
+        r.x[i]+=r.v[i]*dt
+    }
+    let impulse=[0.0f64;3]
+    let last=r.count-1
+    if r.x[0]<0.0 && r.v[0]<0.0 {
+        impulse[0]= -(1.0+r.rebound)*r.v[0]
+        r.v[0]+=impulse[0]
+        r.x[0]=0.0
+    }
+    if r.x[last]>r.free && r.v[last]>0.0 {
+        impulse[1]=(1.0+r.rebound)*r.v[last]
+        r.v[last]-=impulse[1]
+        r.x[last]=r.free
+    }
+    for i in 0..last {
+        if r.x[i]<=r.x[i+1] { continue }
+        let centre=0.5*(r.x[i]+r.x[i+1])
+        r.x[i]=centre
+        r.x[i+1]=centre
+        let j=std.f64.max(0.0,0.5*(1.0+r.rebound)*(r.v[i]-r.v[i+1]))
+        r.v[i]-=j
+        r.v[i+1]+=j
+        impulse[2]+=j
+    }
+    impulse
+}
+
+fn shake(e: Event, discs: bool, mut rng: Noise, mut first: [f64], mut second: [f64]) {
+    let lanes=if discs { 1u64 } else { 22u64 }
+    let length=if e.gate>0.2 { 0.057 } else { 0.032 }
+    for lane in 0..lanes {
+        let r=rattle(rng.next(),discs,e.gain)
+        let time=length*(1.0+0.17*rng.next())
+        for i in 0..r.count {
+            r.v[i]*=1.0+0.24*rng.next()
+            r.x[i]+=0.45*rng.next()*r.free/r.count.to_f64()
+        }
+        let phase=rng.next()
+        // Resolve impacts on the audio clock. A lower update rate
+        // imprints its own tone on repeated impacts against a stop.
+        for i in 0..first.len() {
+            let t=i.to_f64()/(RATE*time)
+            let a: f64= -9.81
+            if t<1.0 {
+                // Two opposite hand accelerations, then a free decay.
+                a-=std.f64.PI*r.speed/time*sine(t)
+            }
+            let f=r.advance(a,1.0/RATE)
+            // Suppress the static load of particles resting on a stop.
+            if f[0]+f[1]+f[2]<0.003 { continue }
+            if discs {
+                first[i]+=f[0]-f[2]
+                second[i]+=f[2]-f[1]
+            } else {
+                first[i]+=f[0]-f[1]
+                second[i]+=phase*(f[0]+f[1]+0.1*f[2])
+            }
+        }
+    }
+}
+
+// The impulse sets the initial modal velocity. The two-pole recurrence
+// is the exact sampled free response of a damped oscillator.
+fn ring_velocity(mut dst: [f64], pulse: [f64], hz: f64, loss: f64, gain: f64) {
+    if hz<=0.0 || hz>16400.0 { return }
+    let omega=std.f64.TAU*hz/RATE
+    let r=(-loss/RATE).exp()
+    let a=2.0*r*omega.cos()
+    let b=r*r
+    let now: f64=0.0
+    let prev: f64=0.0
+    let drive=gain*omega.sin()/omega
+    for i in 0..pulse.len() {
+        let x=a*now-b*prev+drive*pulse[i]
+        dst[i]+=x-now
+        prev=now
+        now=x
+    }
+}
+
+fn shaker(mut dst: [f32], e: Event) {
+    let n=length(dst,e,if e.gate>0.2 { 0.26 } else { 0.22 })
+    let first=Vec.filled<f64>(n,0.0)
+    let second=Vec.filled<f64>(n,0.0)
+    let wave=Vec.filled<f64>(n,0.0)
+    let rng=Noise { state:e.seed }
+    shake(e,false,mut rng,mut first.items.slice_mut(0,n),mut second.items.slice_mut(0,n))
+    // The short, lossy cavity rings at axial and radial resonances.
+    // The air sees the same rigid-wall Bessel roots as a drum shell.
+    let radius=0.021
+    for m in 0..4 {
+        for j in 0..4 {
+            let z=std.f64.PI*j.to_f64()/0.071
+            let r=WALL[m*5]/radius
+            let hz=SOUND_SPEED*(z*z+r*r).sqrt()/std.f64.TAU
+            let gain=0.006*hz/(hz+2200.0)
+            if j%2==1 {
+                ring_velocity(mut wave.items.slice_mut(0,n),first,hz,1780.0,gain)
+            } else {
+                ring_velocity(mut wave.items.slice_mut(0,n),second,hz,1850.0,gain)
+            }
+        }
+    }
+    let breathing=(2.3e9f64/(1380.0*0.86)).sqrt()/(std.f64.TAU*radius)
+    ring_velocity(mut wave.items.slice_mut(0,n),second,breathing,2490.0,0.016)
+    let mic=Svf.new(3200.0,0.72)
+    for i in 0..n { add(mut dst,e,i,n,limit(5.7*mic.run(wave[i]).high)) }
+}
+
+pub fn Bronze.jingle() -> Bronze {
+    Bronze { radius:0.0195, crown:0.00029, edge:0.00025, bow:0.00065,
+        bell:0.0016, width:0.31, washer:0.104, strike:0.96, density:8500.0, young:103.0e9 }
+}
+
+@derive(Copy)
+struct DiscMode { hz: f64, gain: f64 }
+
+// Solve one thin dished disc, then allow small manufacturing variations
+// in the dimensions across the seven pairs on the frame.
+fn disc_modes(b: Bronze) -> Vec<DiscMode> {
+    let grid=quadrature(b,10)
+    let edge=probe_at(b,10,b.strike)
+    let types: Vec<DiscMode> = []
+    for m in 0..17 {
+        let e=bronze_modes(grid,m,b.poisson)
+        for j in 0..e.omega2.len() {
+            let hz=e.omega2[j].sqrt()/std.f64.TAU
+            if hz>16600.0 { break }
+            let v=probe_plate(e,j,edge,m)
+            let gain=v*v*hz/(hz+5300.0)
+            types.push(DiscMode { hz,gain })
+        }
+    }
+    types
+}
+
+fn jingles(t: Track, mut dst: [f32]) {
+    let model=disc_modes(t.bronze)
+    for e in t.notes {
+        let n=length(dst,e,0.31)
+        let rng=Noise { state:e.seed }
+        let frame=Noise { state:35728 }
+        let wave=Vec.filled<f64>(n,0.0)
+        for pair in 0..7 {
+            let first=Vec.filled<f64>(n,0.0)
+            let second=Vec.filled<f64>(n,0.0)
+            shake(e,true,mut rng,mut first.items.slice_mut(0,n),mut second.items.slice_mut(0,n))
+            let a=1.0+0.043*frame.next()
+            let b=1.0+0.043*frame.next()
+            for mode in model {
+                let loss=(54.0+0.006*mode.hz)*t.bronze.damping
+                let gain=0.0000016*mode.gain
+                ring_velocity(mut wave.items.slice_mut(0,n),first,mode.hz*a,loss,gain)
+                ring_velocity(mut wave.items.slice_mut(0,n),second,mode.hz*b,loss,gain)
+            }
+        }
+        let mic=Svf.new(3380.0,0.68)
+        for i in 0..n { add(mut dst,e,i,n,limit(5.7*mic.run(wave[i]).high)) }
+    }
+}

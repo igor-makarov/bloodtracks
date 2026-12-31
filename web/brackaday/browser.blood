@@ -2,7 +2,7 @@
 namespace demo
 
 @derive(std.Json)
-struct DisplayTrack { samples: u64, name: str, patch: str, hits: Vec<Hit> }
+struct DisplayTrack { samples: u64, name: str, patch: str, percussion: bool, hits: Vec<Hit> }
 @derive(std.Json)
 struct Hit { frame: u64, duration: u64, note: u64, phone: str, linked: bool }
 @derive(std.Json)
@@ -20,7 +20,8 @@ pub fn view_data(mut dst: [u8]) -> u32 {
     let v = View { title: s.title.clone(), credit: s.credit.clone(), bpm: s.bpm, beats: s.beats, bars: s.bars,
         frames: s.frames(), rate: bloodtracks.RATE.to_u64(), tracks: [], sections: [] }
     for t in s.tracks {
-        let row = DisplayTrack { samples: s.frames_on(v.tracks.len()), name: t.name.clone(), patch: std.text.show(t.patch), hits: [] }
+        let row = DisplayTrack { samples: s.frames_on(v.tracks.len()), name: t.name.clone(), patch: std.text.show(t.patch),
+            percussion: bloodtracks.percussion(t.patch), hits: [] }
         // Publish the audible timeline, including repeated takes. Skip
         // microphone cuts and respect the next syllable's actual onset.
         let offset: u64 = 0

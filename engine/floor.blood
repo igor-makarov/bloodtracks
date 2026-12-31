@@ -1,100 +1,50 @@
 namespace bloodtracks
 
-/// Felt on a short, low drum. The attack is a push on the skin and a
-/// brief sound from the beater. The air in the shell keeps moving after it.
-fn bass_drum(mut out: [f32], e: Event) {
-    let n = length(out,e,0.46)
-    let rng = Noise { state: e.seed }
-    let f = 79.0+1.2*rng.next()
-    let grain = Svf.new(1250.0+140.0*rng.next(),0.88)
-    let shell = Svf.new(305.0,2.47)
-    let drop = decay(0.018)
-    let fade = decay(0.069)
-    let damp = decay(0.041)
-    let hit = decay(0.0081)
-    let p: f64 = 0.0
-    let load: f64 = 1.0; let head: f64 = 1.0
-    let rim: f64 = 1.0; let felt: f64 = 1.0
-    for i in 0..n {
-        let x = rng.next()
-        p += f*(1.0+e.gain*(0.164*load+0.237*felt))/RATE
-        let boom = 0.86*sine(p)*head
-        let knock = 0.74*sine(p*1.63)+0.44*sine(p*2.18)+0.33*sine(p*2.71)
-        let tap = 2.46*grain.run(x).band+0.92*sine(p*4.62)
-        let y = boom+(knock+1.22*shell.run(x).band)*rim+tap*felt
-        add(mut out,e,i,n,limit((1.19+0.38*e.gain)*y))
-        load*=drop; head*=fade; rim*=damp; felt*=hit
-    }
+// The close microphones on Stomp and Slack share a small live room.
+// Lengths in metres. One image per face, no feedback. Later reverberation
+// remains on the score's existing send, separate from these early paths.
+fn separation(source: [f64;3], mic: [f64;3]) -> f64 {
+    let x=source[0]-mic[0]
+    let y=source[1]-mic[1]
+    let z=source[2]-mic[2]
+    (x*x+y*y+z*z).sqrt()
 }
 
-/// The stick excites the top head and hoop together. The wires on the
-/// opposite head start a few milliseconds later and outlast the skin.
-fn snare_drum(mut out: [f32], e: Event) {
-    let n = length(out,e,0.51)
-    let rng = Noise { state: e.seed }
-    let force = ramp((e.gain-0.46)/0.63)
-    let f = 192.0+4.4*rng.next()
-    let delay = (137.0+32.0*rng.next()-50.0*force).to_u64()
-    let rim = Svf.new(880.0+84.0*rng.next(),3.6)
-    let tip = Svf.new(3370.0,1.65)
-    let rasp = Svf.new(1520.0,1.79)
-    let hiss = Svf.new(5600.0,0.84)
-    let punch = decay(0.012)
-    let ring = decay(0.033)
-    let skin = decay(0.053)
-    let buzz = decay(0.092)
-    let strike: f64 = 1.0; let hoop: f64 = 1.0; let head: f64 = 1.0
-    let wires: f64 = 0.0; let p: f64 = 0.0
-    for i in 0..n {
-        let x = rng.next()
-        p += f*(1.0+strike*(0.071+0.054*force))/RATE
-        let base = sine(p)
-        let edge = 0.54*sine(p*1.61)+0.37*sine(p*2.21)+0.24*sine(p*2.77)
-        let tip_noise = tip.run(x).band
-        let snap = 0.76*sine(p*4.21)+1.47*rim.run(x).band+1.36*tip_noise
-        let shell = (0.53*base+0.35*sine(p*1.09))*head+edge*hoop
-        if i==delay { wires=1.0 }
-        let sand = 0.81*rasp.run(x).band+0.94*tip_noise+0.33*hiss.run(x).high
-        let snare = 1.29*sand*(1.0+0.42*base*head+0.30*edge*hoop)*wires
-        let y = shell+snare+snap*strike*(0.54+0.62*force)
-        add(mut out,e,i,n,limit(1.71*y))
-        strike*=punch; hoop*=ring; head*=skin; wires*=buzz
+fn drum_room(mut dry: [f32], bass: bool) {
+    let boundary: [f64;3]=[6.3,7.8,3.12]
+    let source: [f64;3]=if bass { [1.86,2.40,0.31] } else { [1.45,2.08,0.84] }
+    let mic: [f64;3]=if bass { [1.89,2.63,0.50] } else { [2.01,2.23,1.13] }
+    let direct=separation(source,mic)
+    // Pressure reflection at low and high frequencies, respectively.
+    // Side wall pair, end wall pair, rug and ceiling.
+    let low: [f64;6]=[0.82,0.73,0.69,0.81,0.39,0.74]
+    let high: [f64;6]=[0.55,0.27,0.31,0.58,0.054,0.37]
+    let early=Vec.filled<f64>(dry.len(),0.0)
+    for face in 0..6 {
+        let axis=face/2
+        let image=source
+        let wall=if face%2==0 { 0.0 } else { boundary[axis] }
+        image[axis]=2.0*wall-source[axis]
+        let distance=separation(image,mic)
+        let delay=(distance-direct)*RATE/SOUND_SPEED
+        let frames=delay.to_u64()
+        if frames>=dry.len() { continue }
+        let fraction=delay-frames.to_f64()
+        // First-order polar patterns aimed at the drum. The bass mic
+        // is cardioid and the snare mic accepts more of the room.
+        let axis_dot: f64=0.0
+        for k in 0..3 { axis_dot+=(source[k]-mic[k])*(image[k]-mic[k]) }
+        let polar=if bass { 0.5 } else { 0.22 }
+        let spread=direct/distance*(1.0-polar+polar*axis_dot/(direct*distance))
+        let memory: f64=0.0
+        let prev: f64=0.0
+        for i in 0..dry.len()-frames {
+            let x=dry[i].to_f64()
+            memory+=0.31*(x-memory)
+            let y=spread*(high[face]*x+(low[face]-high[face])*memory)
+            early[i+frames]+=y+fraction*(prev-y)
+            prev=y
+        }
     }
-}
-
-/// Several pairs of metal discs bounce against one another after the shake.
-fn jingle(mut out: [f32], e: Event) {
-    let rng = Noise { state: e.seed }
-    let n = length(out,e,0.39)
-    let metal = Svf.new(5960.0+340.0*rng.next(),6.5)
-    let top = Svf.new(7950.0+560.0*rng.next(),8.5)
-    let hat = Svf.new(9350.0,0.77)
-    let release = decay(if e.gate>0.20 { 0.075 } else { 0.038 })
-    let gap = 331+(130.0*(1.0+rng.next())).to_u64()
-    let env: f64 = 0.76
-    for i in 0..n {
-        if i==gap { env = 1.0 }
-        if i==gap*3 { env = 0.42 }
-        let noise = rng.next()
-        let disks = metal.run(noise).band+top.run(noise).band
-        let hiss = hat.run(noise).high
-        add(mut out,e,i,n,(0.54*disks+0.4*hiss)*env)
-        env *= release
-    }
-}
-
-/// A short, asymmetric room printed on the drum tape. Delays are distance
-/// differences in samples, summed from back to front to avoid feedback.
-fn live_room(mut dst: [f32]) {
-    let i = dst.len()
-    while i>0 {
-        i -= 1
-        let x = dst[i]
-        if i>=319 { x += 0.21*dst[i-319] }
-        if i>=557 { x -= 0.17*dst[i-557] }
-        if i>=921 { x += 0.145*dst[i-921] }
-        if i>=1517 { x += 0.11*dst[i-1517] }
-        if i>=2071 { x -= 0.084*dst[i-2071] }
-        dst[i] = x
-    }
+    for i in 0..dry.len() { dry[i]+=early[i].to_f32() }
 }

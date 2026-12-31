@@ -1,0 +1,157 @@
+namespace bloodtracks
+
+/// SI throughout. The two films have separate surface masses (kg/m²) and
+/// line tensions (N/m). Position is a fraction of the head radius.
+@derive(Copy)
+pub struct Drum {
+    radius: f64 = 0.1778
+    depth: f64 = 0.162
+    batter_mass: f64 = 0.309
+    bottom_mass: f64 = 0.110
+    batter_tension: f64 = 4820.0
+    bottom_tension: f64 = 1930.0
+    position: f64 = 0.29
+    striker_mass: f64 = 0.026
+    damping: f64 = 0.94
+    wires: u64 = 12
+    wire_speed: f64 = 34.0
+    wire_gap: f64 = 0.000018
+}
+
+pub fn Drum.bass() -> Drum {
+    Drum { radius:0.2794, depth:0.3556, batter_mass:0.430, bottom_mass:0.360,
+        batter_tension:2350.0, bottom_tension:1920.0, position:0.086,
+        striker_mass:0.048, damping:1.0, wires:0 }
+}
+
+fn kit_drum(p: Patch) -> Drum {
+    if p==.Stomp { return Drum.bass() }
+    if p==.Kick {
+        let d = Drum.bass()
+        d.batter_tension=1510.0; d.bottom_tension=1410.0
+        d.damping=1.28
+        return d
+    }
+    if p==.Tom {
+        return Drum { radius:0.1524, depth:0.229, batter_mass:0.354,
+            bottom_mass:0.265, batter_tension:1490.0, bottom_tension:1180.0,
+            position:0.22, damping:0.63, wires:0 }
+    }
+    if p==.Snare { return Drum { depth:0.1397, batter_tension:5550.0,
+        bottom_tension:2570.0, wires:16, position:0.35, damping:1.21 } }
+    Drum {}
+}
+
+// First five roots of J_m (pinned head) and J'_m (rigid wall) per angular
+// order m = 0..5. The uniform pressure component has radial wavenumber zero.
+const SKIN: [f64;30] = [
+    2.40482555770, 5.52007811029, 8.65372791291, 11.79153443901, 14.93091770849,
+    3.83170597021, 7.01558666982, 10.17346813506, 13.32369193631, 16.47063005088,
+    5.13562230184, 8.41724414040, 11.61984117215, 14.79595178235, 17.95981949499,
+    6.38016189592, 9.76102312998, 13.01520072170, 16.22346616032, 19.40941522644,
+    7.58834243450, 11.06470948850, 14.37253667162, 17.61596604980, 20.82693295696,
+    8.77148381596, 12.33860419747, 15.70017407971, 18.98013387518, 22.21779989656
+]
+const WALL: [f64;30] = [
+    0.00000000000, 3.83170597021, 7.01558666982, 10.17346813506, 13.32369193631,
+    1.84118378134, 5.33144277353, 8.53631636635, 11.70600490259, 14.86358863391,
+    3.05423692823, 6.70613319416, 9.96946782309, 13.17037085602, 16.34752231832,
+    4.20118894121, 8.01523659838, 11.34592431074, 14.58584828617, 17.78874786607,
+    5.31755312608, 9.28239628524, 12.68190844264, 15.96410703773, 19.19602880005,
+    6.41561637570, 10.51986087377, 13.98718863014, 17.31284248788, 20.57551452139
+]
+
+const AIR_DENSITY: f64 = 1.2
+const SOUND_SPEED: f64 = 343.0
+
+// Integral representation for integer-order J. The interval of use is
+// 0..48; midpoint quadrature avoids cancellation in a large power series.
+fn bessel(order: u64, x: f64) -> f64 {
+    let v: f64 = 0.0
+    for i in 0..48 {
+        let t = (i.to_f64()+0.5)*std.f64.PI/48.0
+        v += (t*order.to_f64()-x*t.sin()).cos()
+    }
+    v/48.0
+}
+
+/// Inertia of exterior air in a baffled half space. Project the
+/// inverse spatial wavenumber onto the membrane's Hankel transforms.
+/// Normalization is by mean square over the disk, like the film mass.
+fn outside_air(order: u64, radius: f64) -> [f64;25] {
+    let mass = [0.0f64;25]
+    let h = [0.0f64;5]
+    for bin in 0..192 {
+        let x = (bin.to_f64()+0.5)*0.25
+        let j = bessel(order,x)
+        for i in 0..5 {
+            let k = SKIN[order*5+i]
+            h[i] = j*k/(k*k-x*x)
+        }
+        for i in 0..5 {
+            for k in 0..5 {
+                mass[i*5+k] += 0.5*AIR_DENSITY*radius*h[i]*h[k]
+            }
+        }
+    }
+    mass
+}
+
+/// Five membrane shapes on each end of a cylindrical cavity. For every
+/// acoustic mode j, compression stores energy proportional to
+/// (C_j · head_motion - air_motion_j)². The zero mode has no air velocity.
+/// The two heads use the SAME world axis, hence the minus sign at z=depth.
+fn drum_modes(d: Drum, order: u64) -> Modes {
+    assert order<6 && d.radius>0.0 && d.depth>0.0
+    assert d.batter_mass>0.0 && d.bottom_mass>0.0
+    assert d.batter_tension>0.0 && d.bottom_tension>0.0
+    let n = if order==0 { 34u64 } else { 35u64 }
+    let mass = Vec.filled<f64>(n*n,0.0)
+    let springs = Vec.filled<f64>(n*n,0.0)
+    let exterior = outside_air(order,d.radius)
+    let pi = std.f64.PI
+    let omitted = 2.0*AIR_DENSITY*d.depth/(pi*pi*4.5)
+    for i in 0..5 {
+        let k = SKIN[5*order+i]/d.radius
+        for j in 0..5 {
+            mass[i*n+j] = exterior[i*5+j]
+            mass[(i+5)*n+j+5] = exterior[i*5+j]
+        }
+        mass[i*n+i] += d.batter_mass+omitted
+        mass[(i+5)*n+i+5] += d.bottom_mass+omitted
+        springs[i*n+i] = d.batter_tension*k*k
+        springs[(i+5)*n+i+5] = d.bottom_tension*k*k
+    }
+
+    let air = AIR_DENSITY*SOUND_SPEED*SOUND_SPEED/d.depth
+    let col = 10u64
+    let coupling = [0.0f64;10]
+    for z in 0..5 {
+        let axial = pi*z.to_f64()/d.depth
+        let norm = if z==0 { 1.0 } else { 2.0f64.sqrt() }
+        for r in 0..5 {
+            let chi = WALL[order*5+r]
+            let fraction = if order==0 { 0.0 } else { order.to_f64()/chi }
+            for i in 0..5 {
+                let a = SKIN[order*5+i]
+                // Integral of the fixed-edge shape against the rigid-wall mode.
+                let c = norm*2.0*a/((a*a-chi*chi)*(1.0-fraction*fraction).sqrt())
+                coupling[i] = c
+                coupling[i+5] = if z%2==0 { -c } else { c }
+            }
+            for i in 0..10 {
+                for j in 0..10 { springs[i*n+j] += air*coupling[i]*coupling[j] }
+            }
+            if chi==0.0 && z==0 { continue }
+            let radial = chi/d.radius
+            mass[col*n+col] = AIR_DENSITY/(d.depth*(radial*radial+axial*axial))
+            springs[col*n+col] = air
+            for i in 0..10 {
+                springs[i*n+col] = -air*coupling[i]
+                springs[col*n+i] = -air*coupling[i]
+            }
+            col+=1
+        }
+    }
+    modes(mut springs.items.slice_mut(0,n*n),mut mass.items.slice_mut(0,n*n),n)
+}

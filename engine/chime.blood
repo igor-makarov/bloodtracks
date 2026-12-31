@@ -1,0 +1,113 @@
+namespace bloodtracks
+
+// A freely suspended brass tube. The independent displacement w and
+// rotation theta in a Timoshenko beam account for shear and rotary
+// inertia. No end constraints. The first two solutions are rigid motions.
+fn tube_modes(length: f64, radius: f64, wall: f64) -> Modes {
+    assert length>0.0 && wall>0.0 && wall<radius
+    let cells=28u64
+    let n=cells+3
+    let size=n*2
+    let dx=length/cells.to_f64()
+    let inside=radius-wall
+    let area=std.f64.PI*(radius*radius-inside*inside)
+    let inertia=area*(radius*radius+inside*inside)/4.0
+    let young=103.0e9
+    let density=8500.0
+    let shear=0.53*area*young/(2.0*1.34)
+    let mass=Vec.filled<f64>(size*size,0.0)
+    let k=Vec.filled<f64>(size*size,0.0)
+    for span in 0..cells {
+        for z in 0..4 {
+            let b=splines(span.to_f64()+0.5*(1.0+NODES[z]),cells)
+            let wt=WEIGHTS[z]*0.5*dx
+            for i in 0..4 {
+                for j in 0..4 {
+                    let p=(span+i)*size+span+j
+                    let u=b.value[i]*b.value[j]*wt
+                    let d=b.first[i]*b.first[j]*wt/(dx*dx)
+                    // EI theta'² + kappa GA (w'-theta)².
+                    k[p]+=shear*d
+                    k[p+n]-=shear*b.first[i]*b.value[j]*wt/dx
+                    k[p+n*size]-=shear*b.value[i]*b.first[j]*wt/dx
+                    k[p+n*size+n]+=young*inertia*d+shear*u
+                    mass[p]+=density*area*u
+                    mass[p+n*size+n]+=density*inertia*u
+                }
+            }
+        }
+    }
+    modes(mut k.items.slice_mut(0,size*size),mut mass.items.slice_mut(0,size*size),size)
+}
+
+fn tube_point(e: Modes, mode: u64, x: f64) -> f64 {
+    let count=e.omega2.len()
+    let b=splines((count/2-3).to_f64()*x,count/2-3)
+    let v: f64=0.0
+    for k in 0..4 { v+=b.value[k]*e.shape[mode*count+b.cell+k] }
+    v
+}
+
+@derive(Copy)
+struct ChimeMode {
+    now: f64=0.0, prev: f64=0.0
+    a: f64, b: f64, tip: f64, mic: f64
+}
+
+fn chimes(t: Track, mut dst: [f32]) {
+    if t.notes.is_empty() { return }
+    let tube=tube_modes(1.32,0.025,0.002)
+    for e in t.notes {
+        // The perceived pitch is close to half the fourth flexural
+        // partial. Transpose the reference tube's whole mode family.
+        let ratio=1.99*pitch(e.midi)/tube.omega2[5].sqrt()
+        let rng=Noise { state:e.seed }
+        let pos=0.032+0.005*rng.next()
+        let scale=std.f64.clamp(ratio*std.f64.TAU,0.20,5.0)
+        // For unchanged incident speed, Hertz contact time scales with
+        // (mass/stiffness)^0.4. Scale the impact with the tube family.
+        let stiffness=1.7e8*scale*scale*scale.sqrt()
+        let bank: Vec<ChimeMode> = []
+        let inv_m=1.0/0.035
+        let mobility=inv_m
+        for j in 2..30 {
+            let f=ratio*tube.omega2[j].sqrt()
+            if f>=16300.0 { break }
+            let omega=std.f64.TAU*f/RATE
+            let damp=(-(0.61+0.00082*f)/RATE).exp()
+            let norm=(damp*omega.sin()/omega).sqrt()
+            let tip=norm*tube_point(tube,j,pos)
+            let radiation=f/(f+960.0*scale)
+            let mic=norm*tube_point(tube,j,0.691)*radiation*radiation
+            mobility+=tip*tip
+            bank.push(ChimeMode { a:2.0*damp*omega.cos(),b:damp*damp,tip,mic })
+        }
+        let duration=length(dst,e,e.gate+1.7)
+        let travel: f64=0.0
+        let speed=1.45+2.75*ramp(e.gain)
+        let felt=decay(0.17)
+        let last: f64=0.0
+        for i in 0..duration {
+            let seat: f64=0.0
+            let damper=if i.to_f64()<e.gate*RATE { 1.0 } else { felt }
+            for k in 0..bank.len() {
+                let m=bank[k]
+                let y=damper*(m.a*m.now-m.b*m.prev)
+                bank[k].prev=damper*m.now
+                bank[k].now=y
+                seat+=m.tip*y
+            }
+            travel+=speed/RATE
+            let f=hertz(travel-seat,stiffness,mobility/(RATE*RATE))
+            speed-=f*inv_m/RATE
+            travel-=f*inv_m/(RATE*RATE)
+            let sound: f64=0.0
+            for k in 0..bank.len() {
+                bank[k].now+=bank[k].tip*f/(RATE*RATE)
+                sound+=bank[k].mic*bank[k].now
+            }
+            add(mut dst,e,i,duration,limit(10.4*RATE*(sound-last)))
+            last=sound
+        }
+    }
+}

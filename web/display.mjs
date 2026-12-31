@@ -15,7 +15,7 @@ const icons={
   Hat:'M12 2v19M2 10l8-3h4l8 3ZM2 13h20M8 22l4-4 4 4',
   Default:'M3 10v4m4-9v14m5-12v10m5-13v16m4-10v4'
 };
-Object.assign(icons,{Piano:icons.Clav,DoubleBass:icons.Bass,Guitar:'M12 7l5-5 3 3-5 5c2 4-2 5-3 7s-2 5-6 4c-3-1-5-4-4-7s4-2 5-5c1-2 3-3 5-2Zm-3 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm-3 3 2 2m5-7 6-6',Speech:icons.Lead,Gang:icons.Choir,Stomp:icons.Kick,Slack:icons.Snare,Jingle:icons.Hat,Clap:"M3 14l5 6q5 5 10-1l4-5M6 16l-3-6q-1-3 2-2l4 5-3-7q0-3 3-1l4 7-1-6q1-2 3 0l2 7 2-3q3-1 2 3l-2 5M3 4l-1-1m15 0 1-2"});
+Object.assign(icons,{Piano:icons.Clav,DoubleBass:icons.Bass,Guitar:'M12 7l5-5 3 3-5 5c2 4-2 5-3 7s-2 5-6 4c-3-1-5-4-4-7s4-2 5-5c1-2 3-3 5-2Zm-3 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm-3 3 2 2m5-7 6-6',Speech:icons.Lead,Gang:icons.Choir,Stomp:icons.Kick,Slack:icons.Snare,Jingle:icons.Hat});
 function el(type,cls,text){
   const node=document.createElement(type);
   node.className=cls;

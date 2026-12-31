@@ -1,4 +1,4 @@
-# Brackaday! • Take 16
+# Brackaday! • Take 17
 
 [Play from the sales pitch](https://bloodtracks.thedarkchef.workers.dev/studio/#chrome) or jump to [the three bad gears](https://bloodtracks.thedarkchef.workers.dev/studio/#gears). Press Play. For the rhythm section alone, solo Bass, Stomp, Snare and Hi-hat, then bring in Guitar and Piano.
 
@@ -18,27 +18,29 @@ The car salesman has two minutes to sell a car that won't start. The band believ
 
 [Take 15](https://github.com/igor-makarov/bloodtracks/tree/47b5ae987f32f4b1ab98b381fb1e92048a8bb068) moved the offbeat between 62% and 51.5% of a beat. The bass added pickups while the snare kept announcing the next four bars. I could hear the parts, but it was hard to settle into the same step through a whole verse.
 
-In the [new score](brackaday.blood), the band shares a 58% offbeat. At 144 BPM the two halves last about 242 and 175 ms. The kick and the plucked note share an onset. In ordinary bars the snare lands about 3 ms after the beat and hands about 13 ms after it. The main fill is reserved for the run into a section. The mechanical interruptions have their own timing. In particular, the two knocks in the first two refrains follow the vowel onsets seven and ten sixteenths into the bar.
+In the [score](brackaday.blood), the band shares a 58% offbeat. At 144 BPM the two halves last about 242 and 175 ms. The kick and the plucked note share an onset. In ordinary bars the snare lands about 3 ms after the beat. The main fill is reserved for the run into a section. The mechanical interruptions have their own timing. In particular, the two knocks in the first two refrains follow the vowel onsets seven and ten sixteenths into the bar.
 
-The [kit](../../engine/floor.blood) has a short felt attack, a separate shell resonance and wires that arrive just after the snare strike. The [upright piano](../../engine/keys.blood) generates damped partials for a group of slightly mismatched strings per key. The upright bass gets a more distinct fingerboard impact and less pitch bend. The voice layers are unchanged. Blood fits the recorded syllables to the faster score at playback.
+[Solo the kit](https://bloodtracks.thedarkchef.workers.dev/studio/?solo=kit#chrome) to hear Take 17. A 20-wire snare carries the backbeat. The handclap part is gone. Listen for the different attacks of the felt beater and wooden stick, the wires stirring underneath the bottom head, and the hi-hat opening before the end of a phrase. The [instrument models](../../engine/ACOUSTICS.md) run in Blood on the listener's device.
 
-## How I compared takes
+Take 17 keeps the timing and all nine non-percussion parts from Take 16. The [upright piano](../../engine/keys.blood) generates damped partials for a group of slightly mismatched strings per key. The upright bass gets a more distinct fingerboard impact and less pitch bend. Blood fits the recorded syllables to the score at playback.
+
+## How takes 15 and 16 were compared
 
 I rendered variants of this score and auditioned excerpts of the contenders. The trials included four grooves at five tempos, 72 combinations of kit settings and tempo, 81 ways to divide the work between bass, piano and guitar over three chord maps, and 54 variations on the stops, lilt and tempo. I compared 40 keyboard and bass trials and another 27 piano variants in WebAssembly. I checked 27 mixes in mono and through a narrow frequency range.
 
 The straight eighths pushed the salesman along too quickly. The heavy triplet version kept answering him before the crowd could. The compromise has a little bounce in the eighths and a very square backbeat. I kept a drier mix with more bass and less brass. A louder snare could also make the beats stand out, but it obscured some consonants.
 
-### A check for small speakers
+## Comparing all three takes on small speakers
 
 How much louder is the start of each backbeat than the instant before it? Here are the results for the complete mixes, including the vocals.
 
-| Measurement | Take 15 | Take 16 |
-| --- | ---: | ---: |
-| Median change on two and four, full bandwidth | +5.98 dB | +7.63 dB |
-| Median change after filtering | +3.43 dB | +7.98 dB |
-| Filtered backbeats rising more than 1.5 dB | 59 of 88 | 88 of 88 |
+| Measurement | Take 15 | Take 16 | Take 17 |
+| --- | ---: | ---: | ---: |
+| Median change on two and four, full bandwidth | +5.98 dB | +7.63 dB | +7.88 dB |
+| Median change after filtering | +3.43 dB | +7.98 dB | +8.05 dB |
+| Filtered backbeats rising more than 1.5 dB | 59 of 88 | 88 of 88 | 88 of 88 |
 
-To repeat the check, render both versions with all lanes on. Average left and right, then average consecutive pairs of samples to get 24 kHz. For the filtered version use a third-order Butterworth bandpass at 285–5,800 Hz in a single forward pass. Compare the mean square of the 80 ms starting on the beat with the preceding 80 ms using 10 log₁₀ of the ratio. Take the median over beats two and four of these zero-based bars, including both ends of each range.
+To repeat the check, render each version with all lanes on. Average left and right, then average consecutive pairs of samples to get 24 kHz. For the filtered version use a third-order Butterworth bandpass at 285–5,800 Hz in a single forward pass. Compare the mean square of the 80 ms starting on the beat with the preceding 80 ms using 10 log₁₀ of the ratio. Take the median over beats two and four of these zero-based bars, including both ends of each range.
 
 - 4–14, 18–22, 28–34 and 36–39
 - 44–47, 50–54 and 60–67

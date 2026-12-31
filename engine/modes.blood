@@ -1,0 +1,214 @@
+namespace bloodtracks
+
+/// Generalized normal modes K u = omega² M u. Rows of shape are
+/// mass-normalized eigenvectors in physical coordinates. All eigensolves
+/// happen at instrument construction, outside the per-sample loops.
+struct Modes {
+    omega2: Vec<f64>
+    shape: Vec<f64>
+}
+
+fn cholesky(mut a: [f64], n: u64) {
+    for i in 0..n {
+        for j in 0..i+1 {
+            let v = a[i*n+j]
+            for k in 0..j { v -= a[i*n+k]*a[j*n+k] }
+            if i==j {
+                assert v>0.0
+                a[i*n+i] = v.sqrt()
+            } else {
+                a[i*n+j] = v/a[j*n+j]
+            }
+        }
+    }
+}
+
+/// Eliminate quasi-static in-plane stretching. The correction is B A⁻¹ Bᵀ
+/// for the coupling B between transverse and in-plane coordinates.
+fn condense(mut plate: [f64], mut plane: [f64], mut coupling: [f64], mut mass: [f64], n: u64) {
+    let d = n*2
+    cholesky(mut plane,d)
+    for i in 0..n {
+        for j in 0..d {
+            let b = coupling[i*d+j]
+            for k in 0..j { b -= plane[j*d+k]*coupling[i*d+k] }
+            coupling[i*d+j] = b/plane[j*d+j]
+        }
+        for j in 0..i+1 {
+            let x = plate[i*n+j]
+            for k in 0..d { x -= coupling[i*d+k]*coupling[j*d+k] }
+            plate[i*n+j] = x
+            plate[j*n+i] = x
+        }
+    }
+    // Guyan reduction. Recover X=A⁻¹ Bᵀ and retain the kinetic energy
+    // of both in-plane components, M_reduced = M + Xᵀ diag(M,M) X.
+    for i in 0..n {
+        let j=d
+        while j>0 {
+            j-=1
+            let v=coupling[i*d+j]
+            for k in j+1..d { v-=plane[k*d+j]*coupling[i*d+k] }
+            coupling[i*d+j]=v/plane[j*d+j]
+        }
+    }
+    // Reuse plane storage. Only M's seven central diagonals overlap.
+    for i in 0..n {
+        for j in 0..n {
+            let a: f64=0.0
+            let b: f64=0.0
+            for k in (if j>3 { j-3 } else { 0u64 })..std.num.min(j+4,n) {
+                a+=coupling[i*d+k]*mass[k*n+j]
+                b+=coupling[i*d+k+n]*mass[k*n+j]
+            }
+            plane[i*d+j]=a
+            plane[i*d+j+n]=b
+        }
+    }
+    for i in 0..n {
+        for j in 0..i+1 {
+            let v=mass[i*n+j]
+            for k in 0..d { v+=plane[i*d+k]*coupling[j*d+k] }
+            mass[i*n+j]=v
+            mass[j*n+i]=v
+        }
+    }
+}
+
+// Orthogonal Jacobi rotations on a real symmetric matrix. A relative
+// threshold preserves small flexural modes even with very stiff overtones.
+fn diagonalize(mut a: [f64], mut rows: [f64], n: u64) {
+    for i in 0..n { rows[i*n+i] = 1.0 }
+    for sweep in 0..32 {
+        let changed = false
+        for p in 0..n {
+            for q in p+1..n {
+                let b = a[p*n+q]
+                if b*b<=1.0e-24*(a[p*n+p]*a[q*n+q]).abs() { continue }
+                changed = true
+                let diff = a[q*n+q]-a[p*n+p]
+                let norm = (diff*diff+4.0*b*b).sqrt()
+                let t = 2.0*b/(if diff<0.0 { diff-norm } else { diff+norm })
+                let c = 1.0/(1.0+t*t).sqrt()
+                let s = t*c
+                a[p*n+p] -= t*b
+                a[q*n+q] += t*b
+                a[p*n+q] = 0.0
+                a[q*n+p] = 0.0
+                for i in 0..n {
+                    let u = rows[p*n+i]
+                    let v = rows[q*n+i]
+                    rows[p*n+i] = c*u-s*v
+                    rows[q*n+i] = c*v+s*u
+                    if i!=p && i!=q {
+                        let x = a[p*n+i]
+                        let y = a[q*n+i]
+                        a[p*n+i] = c*x-s*y
+                        a[q*n+i] = c*y+s*x
+                        a[i*n+p] = c*x-s*y
+                        a[i*n+q] = c*y+s*x
+                    }
+                }
+            }
+        }
+        if !changed { break }
+    }
+}
+
+fn modes(mut stiffness: [f64], mut mass: [f64], n: u64) -> Modes {
+    assert n*n==stiffness.len() && n*n==mass.len()
+    // M = L Lᵀ. Solve L A Lᵀ = K, then diagonalize A.
+    cholesky(mut mass,n)
+    for i in 0..n {
+        for j in 0..n {
+            let v = stiffness[i*n+j]
+            for k in 0..i { v -= mass[i*n+k]*stiffness[k*n+j] }
+            stiffness[i*n+j] = v/mass[i*n+i]
+        }
+    }
+    for i in 0..n {
+        for j in 0..n {
+            let v = stiffness[i*n+j]
+            for k in 0..j { v -= mass[j*n+k]*stiffness[i*n+k] }
+            stiffness[i*n+j] = v/mass[j*n+j]
+        }
+    }
+    let rows = Vec.filled<f64>(n*n,0.0)
+    diagonalize(mut stiffness,mut rows.items.slice_mut(0,n*n),n)
+    let values = Vec.filled<f64>(n,0.0)
+    for i in 0..n {
+        let best = i
+        for j in i+1..n {
+            if stiffness[j*n+j]<stiffness[best*n+best] { best=j }
+        }
+        values[i] = stiffness[best*n+best]
+        stiffness[best*n+best] = stiffness[i*n+i]
+        if best!=i {
+            for k in 0..n {
+                let t = rows[best*n+k]
+                rows[best*n+k] = rows[i*n+k]
+                rows[i*n+k] = t
+            }
+        }
+        // u = L⁻ᵀ v
+        let j = n
+        while j>0 {
+            j-=1
+            let v = rows[i*n+j]
+            for k in j+1..n { v -= mass[k*n+j]*rows[i*n+k] }
+            rows[i*n+j] = v/mass[j*n+j]
+        }
+    }
+    Modes { omega2: move values, shape: move rows }
+}
+
+const NODES: [f64;4] = [-0.861136311594053,-0.339981043584856,0.339981043584856,0.861136311594053]
+const WEIGHTS: [f64;4] = [0.347854845137454,0.652145154862546,0.652145154862546,0.347854845137454]
+
+// Cubic B-splines on a uniform open knot vector. Only four functions
+// overlap at a point. The tube uses every coefficient. The cymbal omits
+// the first two to clamp displacement and slope at the centre washer.
+@derive(Copy)
+struct Basis {
+    cell: u64
+    value: [f64;4] = [0.0f64;4]
+    first: [f64;4] = [0.0f64;4]
+    second: [f64;4] = [0.0f64;4]
+}
+
+fn knot(i: u64, cells: u64) -> f64 {
+    if i<3 { return 0.0 }
+    std.num.min(i-3,cells).to_f64()
+}
+
+fn splines(t: f64, cells: u64) -> Basis {
+    let cell=std.num.min(t.to_u64(),cells-1)
+    let b=Basis { cell }
+    b.value[3]=1.0
+    for p in 1..4 {
+        for i in 3-p..4 {
+            let k=cell+i
+            let v: f64=0.0
+            let d: f64=0.0
+            let dd: f64=0.0
+            let left=knot(k,cells)
+            let span=knot(k+p,cells)-left
+            if span>0.0 {
+                v=(t-left)*b.value[i]/span
+                d=((t-left)*b.first[i]+b.value[i])/span
+                dd=((t-left)*b.second[i]+2.0*b.first[i])/span
+            }
+            let right=knot(k+p+1,cells)
+            let other=right-knot(k+1,cells)
+            if i<3 && other>0.0 {
+                v+=(right-t)*b.value[i+1]/other
+                d+=((right-t)*b.first[i+1]-b.value[i+1])/other
+                dd+=((right-t)*b.second[i+1]-2.0*b.first[i+1])/other
+            }
+            b.value[i]=v
+            b.first[i]=d
+            b.second[i]=dd
+        }
+    }
+    b
+}

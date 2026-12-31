@@ -4,7 +4,7 @@ namespace bloodtracks
 /// Events carry their own synthesis seed, independent of render and insertion order.
 @derive(Copy, Eq, Show)
 pub enum Patch {
-    Kick, Snare, Clap, Hat, Shaker, Tom, Bass, Sub, Clav, Brass, Organ,
+    Kick, Snare, Hat, Shaker, Tom, Bass, Sub, Clav, Brass, Organ,
     Tine, Bell, Pluck, Lead, Choir, Stomp, Slack, Jingle, Speech, Gang, Piano, Guitar, Motor, DoubleBass, CarHorn, Tenor, Crash
 }
 
@@ -35,6 +35,10 @@ pub struct Track {
     gain: f64
     pan: f64
     send: f64
+    stream: u64 = 0
+    drum: Drum = Drum {}
+    bronze: Bronze = Bronze {}
+    lower: Bronze = Bronze {}
     notes: Vec<Event> = []
     period: u64 = 0
     cutoff: u64 = 0
@@ -77,7 +81,8 @@ pub fn Score.track(mut s: Score, name: str, patch: Patch, gain: f64, pan: f64, s
     assert pan >= -1.0 && pan <= 1.0 && gain >= 0.0 && send >= 0.0
     assert s.tracks.len() < 24
     let id = s.tracks.len()
-    s.tracks.push(Track { name: name.clone(), patch, gain, pan, send })
+    s.tracks.push(Track { name: name.clone(), patch, gain, pan, send, stream:id, drum:kit_drum(patch),
+        bronze:if patch==.Hat { Bronze.hat() } else if patch==.Jingle { Bronze.jingle() } else { Bronze {} },lower:Bronze.lower() })
     id
 }
 
@@ -89,7 +94,7 @@ pub fn Score.put(mut s: Score, lane: u64, at: f64, midi: u64, length: f64,
     let delay = (1.0 - (sub - 1.0).abs()) * s.swing
     let start = ((at + delay) * s.step() * RATE + 0.5).to_u64()
     assert start < s.frames_on(lane)
-    let seed = s.seed % 99991 + start * 17 + midi * 509 + lane * 1103
+    let seed = s.seed % 99991 + start * 17 + midi * 509 + s.tracks[lane].stream * 1103
     let gate = s.step() * length
     s.tracks[lane].notes.push(Event { start, midi, gain, gate, seed, syllable: syllable.clone() })
 }

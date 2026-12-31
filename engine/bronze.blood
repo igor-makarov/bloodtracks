@@ -1,0 +1,140 @@
+namespace bloodtracks
+
+/// Circular, tapered bronze shell. Lengths are in metres except the bell
+/// width, strike and washer radii (fractions of the outer radius).
+@derive(Copy)
+pub struct Bronze {
+    radius: f64 = 0.2286
+    crown: f64 = 0.00130
+    edge: f64 = 0.00061
+    bow: f64 = 0.026
+    bell: f64 = 0.019
+    width: f64 = 0.245
+    washer: f64 = 0.056
+    young: f64 = 112.0e9
+    poisson: f64 = 0.34
+    density: f64 = 8760.0
+    strike: f64 = 0.92
+    damping: f64 = 1.0
+}
+
+pub fn Bronze.hat() -> Bronze {
+    Bronze { radius:0.1778, crown:0.00110, edge:0.00086, bow:0.018,
+        bell:0.013, width:0.22, strike:0.88 }
+}
+
+pub fn Bronze.lower() -> Bronze {
+    let b = Bronze.hat()
+    b.crown=0.00132
+    b.edge=0.00105
+    b
+}
+
+@derive(Copy)
+struct ShellPoint {
+    basis: Basis, r: f64, cosine: f64, meridian: f64, hoop: f64,
+    extension: f64, flexion: f64, mass: f64
+}
+
+// Four-point Gauss quadrature on every radial span. Shell profile
+// z = bow*(1-x²) + bell*exp(-(x/width)²). Differentiate along the
+// meridian (ds=dr/cosine). The angular integral is done analytically.
+fn quadrature(b: Bronze, cells: u64) -> Vec<ShellPoint> {
+    assert b.radius>0.0 && b.washer>0.0 && b.washer<1.0 && b.width>0.0
+    assert b.crown>0.0 && b.edge>0.0 && b.young>0.0 && b.density>0.0
+    assert b.poisson> -1.0 && b.poisson<0.5 && b.damping>0.0
+    let grid: Vec<ShellPoint> = []
+    let dr=b.radius*(1.0-b.washer)/cells.to_f64()
+    for k in 0..cells {
+        for j in 0..4 {
+            let t=k.to_f64()+0.5*(1.0+NODES[j])
+            let r=b.radius*b.washer+t*dr
+            let x=r/b.radius
+            let y=x*x/(b.width*b.width)
+            let q=b.bell*(-y).exp()/(b.width*b.width)
+            let slope= -2.0*x*(b.bow+q)/b.radius
+            let c=1.0/(1.0+slope*slope).sqrt()
+            let meridian= -2.0*(b.bow+q*(1.0-2.0*y))*c*c*c/(b.radius*b.radius)
+            let h=b.crown+(b.edge-b.crown)*x*x
+            let area=0.5*WEIGHTS[j]*r*dr/c
+            let extension=area*b.young*h/(1.0-b.poisson*b.poisson)
+            let basis=splines(t,cells)
+            for i in 0..4 {
+                basis.first[i]*=c/dr
+                basis.second[i]=basis.second[i]*c*c/(dr*dr)-basis.first[i]*slope*meridian
+            }
+            grid.push(ShellPoint { basis,r,cosine:c,meridian,hoop:slope*c/r,
+                extension,flexion:extension*h*h/12.0,mass:area*h*b.density })
+        }
+    }
+    grid
+}
+
+@derive(Copy)
+struct Strain { rr: f64=0.0, tt: f64=0.0, shear: f64=0.0 }
+
+@inline fn stiffness(a: Strain, b: Strain, nu: f64) -> f64 {
+    a.rr*b.rr+a.tt*b.tt+nu*(a.rr*b.tt+a.tt*b.rr)+0.5*(1.0-nu)*a.shear*b.shear
+}
+
+// Fourier order m. Normal and meridional fields vary as cos(m*theta),
+// azimuthal field as sin(m*theta). Bending + membrane strain energy.
+fn bronze_modes(grid: [ShellPoint], order: u64, nu: f64) -> Modes {
+    let n=grid.len()/4+1
+    let m=order.to_f64()
+    let k=Vec.filled<f64>(n*n,0.0)
+    let mass=Vec.filled<f64>(n*n,0.0)
+    let plane=Vec.filled<f64>(4*n*n,0.0)
+    let coupling=Vec.filled<f64>(2*n*n,0.0)
+    for p in 0..grid.len() {
+        let g=grid[p]
+        let b=g.basis
+        let bend=[Strain {};4]
+        let normal=[Strain {};4]
+        let meridian=[Strain {};4]
+        let hoop=[Strain {};4]
+        for i in 0..4 {
+            let v=b.value[i]
+            let d=b.first[i]
+            let a=g.cosine*v/g.r
+            let h=m*v/g.r
+            bend[i]=Strain { rr:b.second[i], tt:(g.cosine*d-m*h)/g.r, shear: -2.0*m*(d-a)/g.r }
+            normal[i]=Strain { rr:g.meridian*v,tt:g.hoop*v }
+            meridian[i]=Strain { rr:d,tt:a,shear: -h }
+            hoop[i]=Strain { tt:h,shear:d-a }
+        }
+        for i in 0..4 {
+            if b.cell+i<2 { continue }
+            let row=b.cell+i-2
+            for j in 0..4 {
+                if b.cell+j<2 { continue }
+                let col=b.cell+j-2
+                let a=row*n+col
+                let z=row*2*n+col
+                mass[a]+=g.mass*b.value[i]*b.value[j]
+                k[a]+=g.flexion*stiffness(bend[i],bend[j],nu)+g.extension*stiffness(normal[i],normal[j],nu)
+                coupling[z]+=g.extension*stiffness(normal[i],meridian[j],nu)
+                coupling[z+n]+=g.extension*stiffness(normal[i],hoop[j],nu)
+                plane[z]+=g.extension*stiffness(meridian[i],meridian[j],nu)
+                plane[z+n]+=g.extension*stiffness(meridian[i],hoop[j],nu)
+                plane[z+2*n*n]+=g.extension*stiffness(hoop[i],meridian[j],nu)
+                plane[z+2*n*n+n]+=g.extension*stiffness(hoop[i],hoop[j],nu)
+            }
+        }
+    }
+    condense(mut k.items.slice_mut(0,n*n),mut plane.items.slice_mut(0,4*n*n),
+        mut coupling.items.slice_mut(0,2*n*n),mut mass.items.slice_mut(0,n*n),n)
+    modes(mut k.items.slice_mut(0,n*n),mut mass.items.slice_mut(0,n*n),n)
+}
+
+fn probe_plate(e: Modes, mode: u64, b: Basis, order: u64) -> f64 {
+    let value: f64=0.0
+    for i in 0..4 {
+        if b.cell+i>=2 { value+=e.shape[mode*e.omega2.len()+b.cell+i-2]*b.value[i] }
+    }
+    value/(if order==0 { std.f64.TAU } else { std.f64.PI }).sqrt()
+}
+
+fn probe_at(b: Bronze, cells: u64, x: f64) -> Basis {
+    splines(ramp((x-b.washer)/(1.0-b.washer))*cells.to_f64(),cells)
+}

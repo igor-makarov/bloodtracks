@@ -22,12 +22,29 @@ pub fn render_with_bank(s: Score, lane: u64, mut dst: [f32], bank: [u8]) {
     }
 }
 
+fn membrane_patch(p: Patch) -> bool {
+    p==.Stomp || p==.Slack || p==.Kick || p==.Snare || p==.Tom
+}
+
+pub fn percussion(p: Patch) -> bool {
+    membrane_patch(p) || p==.Hat || p==.Crash || p==.Shaker || p==.Jingle || p==.Bell
+}
+
 fn render_take(t: Track, mut dst: [f32], bank: [u8], words: [Reading]) {
     if t.patch==.Speech || t.patch==.Gang { speak(t,mut dst,bank,words); return }
     if t.patch==.Lead || t.patch==.Choir { perform(t,mut dst); return }
-    for event in t.notes { play_note(mut dst,event,t.patch) }
+    if membrane_patch(t.patch) {
+        drum_take(t,mut dst)
+    } else if t.patch==.Hat || t.patch==.Crash {
+        metal_take(t,mut dst)
+    } else if t.patch==.Jingle {
+        jingles(t,mut dst)
+    } else if t.patch==.Bell {
+        chimes(t,mut dst)
+    } else {
+        for event in t.notes { play_note(mut dst,event,t.patch) }
+    }
     if t.patch==.Guitar { combo(mut dst) }
-    if t.patch==.Slack || t.patch==.Stomp || t.patch==.Clap { live_room(mut dst) }
 }
 
 fn bar_frame(s: Score, bar: u64) -> u64 {

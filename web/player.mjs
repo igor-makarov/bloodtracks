@@ -439,7 +439,12 @@ function install(next,pcm,selection){
 follow({
   prepare(next){
     bindView(next);
-    mask=all;
+    // A direct link can start the viewer with the percussion soloed.
+    // Subsequent monitor changes and live takes follow the listener.
+    if(studio()&&new URLSearchParams(location.search).get('solo')==='kit'){
+      solo=score.tracks.reduce((bits,row,i)=>row.percussion?bits|(1<<i):bits,0);
+    }
+    mask=solo||all;
     if(location.hash&&location.hash!=='#how-it-works'){
       currentURL=null;
       route();

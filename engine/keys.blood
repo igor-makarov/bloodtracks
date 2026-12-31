@@ -62,18 +62,17 @@ fn horn(mut out: [f32], e: Event) {
 }
 
 fn keys(mut out: [f32], e: Event, patch: Patch) {
-    let bell = patch == .Bell
     let organ = patch == .Organ
-    let n = length(out, e, e.gate + (if bell { 1.7 } else { 0.18 }))
+    let n = length(out, e, e.gate + 0.18)
     let hz = pitch(e.midi)
-    let amp = Adsr { attack: 0.004, decay: 0.75, sustain: if organ { 0.81 } else { 0.21 }, release: if bell { 1.7 } else { 0.18 } }
+    let amp = Adsr { attack: 0.004, decay: 0.75, sustain: if organ { 0.81 } else { 0.21 }, release: 0.18 }
     for i in 0..n {
         let t = i.to_f64()/RATE
         let p = hz*t
         let x = if organ {
             (sine(p)+0.6*sine(p*2.003)+0.29*sine(p*3.0)+0.16*sine(4.0*p))*(0.4+0.056*sine(5.8*t))
         } else {
-            let ratio = if bell { 3.507 } else { 2.0 }
+            let ratio = 2.0
             let fm = 0.22*e.gain*fall(t,0.21)*sine(p*ratio)
             0.77*sine(p+fm) + 0.22*sine(p*5.01)*fall(t,0.13)
         }
@@ -83,17 +82,16 @@ fn keys(mut out: [f32], e: Event, patch: Patch) {
 
 fn play_note(mut out: [f32], e: Event, patch: Patch) {
     match patch {
-        Patch.Stomp => bass_drum(mut out,e),
-        Patch.Slack => snare_drum(mut out,e),
+        Patch.Stomp => {},
+        Patch.Slack => {},
         Patch.CarHorn => car_horn(mut out,e),
         Patch.Motor => motor(mut out,e),
-        Patch.Jingle => jingle(mut out,e),
-        Patch.Kick => kick(mut out,e,patch == .Tom),
-        Patch.Tom => kick(mut out,e,patch == .Tom),
-        Patch.Snare => backbeat(mut out,e,patch == .Clap),
-        Patch.Clap => backbeat(mut out,e,patch == .Clap),
-        Patch.Hat => cymbal(mut out,e,patch == .Shaker),
-        Patch.Shaker => cymbal(mut out,e,patch == .Shaker),
+        Patch.Jingle => {},
+        Patch.Kick => {},
+        Patch.Tom => {},
+        Patch.Snare => {},
+        Patch.Hat => {},
+        Patch.Shaker => shaker(mut out,e),
         Patch.Sub => sub_bass(mut out,e),
         Patch.DoubleBass => double_bass(mut out,e),
         Patch.Bass => string_note(mut out,e,patch),
@@ -101,12 +99,12 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
         Patch.Pluck => string_note(mut out,e,patch),
         Patch.Brass => horn(mut out,e),
         Patch.Tenor => tenor_note(mut out,e),
-        Patch.Crash => crash(mut out,e),
+        Patch.Crash => {},
         Patch.Organ => keys(mut out,e,patch),
         Patch.Guitar => six_string(mut out,e),
         Patch.Piano => upright(mut out,e),
         Patch.Tine => keys(mut out,e,patch),
-        Patch.Bell => keys(mut out,e,patch),
+        Patch.Bell => {},
         Patch.Speech => {},
         Patch.Gang => {},
         Patch.Lead => {},
