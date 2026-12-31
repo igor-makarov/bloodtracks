@@ -1,11 +1,18 @@
 const $=id=>document.getElementById(id);
-const files=['brackaday','diction','sampler','score','voice','kit','floor','keys','dsp','studio','viewer','browser','main'];
 const file=$('file'),listing=$('listing');
-for(const name of files) file.add(new Option(name+'.blood',name));
-let sources,highlight;
+let sources,highlight,composition;
 export function setSources(next){
   const y=listing.scrollTop, x=listing.scrollLeft;
+  const current=file.value;
   sources=next;
+  // The read-only file menu follows the same revision as the audio.
+  const names=Object.keys(next).sort();
+  composition=names.find(name=>next[name].includes('pub fn compose('))??names[0];
+  file.replaceChildren();
+  for(const name of [composition,...names.filter(name=>name!==composition)]){
+    file.add(new Option(name+'.blood',name));
+  }
+  file.value=names.includes(current)?current:composition;
   if(!$('source').hidden){
     show(highlight);
     listing.scrollTop=y;
@@ -47,7 +54,7 @@ export function viewCode(on,name){
   $('source').hidden=!on;
   $('arrange').setAttribute('aria-pressed',!on);
   $('code').setAttribute('aria-pressed',on);
-  if(name) file.value=files[0];
+  if(name) file.value=composition;
   if(on && (name||!listing.children.length)) show(name);
 }
 $('arrange').onclick=()=>viewCode(false);

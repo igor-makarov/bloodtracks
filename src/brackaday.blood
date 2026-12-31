@@ -4,10 +4,10 @@ namespace bloodtracks
 
 pub fn compose() -> Score {
     let s = Score {
-        title: "Brackaday!", credit: "Coupe de Voom · Take 09",
+        title: "Brackaday!", credit: "Coupe de Voom · Take 10",
         bpm: 125, bars: 72, seed: 6027, master: 1.05, warmth: 0.82
     }
-    let lead = s.track("Caller", .Speech,     0.587, 0.00, 0.26)
+    let lead = s.track("Caller", .Speech,     0.624, 0.00, 0.26)
     let mob = s.track("Crowd", .Gang,         0.51, -0.13, 0.33)
     let horns = s.track("Brass", .Brass,      0.21,  0.27, 0.31)
     let piano = s.track("Piano", .Piano,      0.236,-0.29, 0.18)

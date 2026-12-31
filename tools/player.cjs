@@ -56,6 +56,10 @@ async function run(){
     await shot('code');
     await $('#file').selectOption('voice');
     await page.waitForFunction(()=>document.querySelector('#listing').textContent.includes('fn sing('));
+    await $('#file').selectOption('tenor');
+    await page.waitForFunction(()=>document.querySelector('#listing').textContent.includes('fn tenor_note('));
+    await $('#file').selectOption('formants');
+    await page.waitForFunction(()=>document.querySelector('#listing').textContent.includes('fn shape_vowel('));
     await $('#arrange').click();
     await $('#start').click();
     await $('#help').click();

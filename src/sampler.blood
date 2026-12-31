@@ -308,6 +308,37 @@ fn join_bend(seq: [Articulation], i: u64, ahead: bool, fallback: f64) -> f64 {
 fn approach(n: f64) -> f64 { std.f64.min(0.38,2500.0/n) }
 fn departure(n: f64) -> f64 { std.f64.min(0.32,3200.0/n) }
 
+fn stop_sound(id: u64) -> bool {
+    id==phone_id("p") || id==phone_id("k") || id==phone_id("t") ||
+    id==phone_id("g") || id==phone_id("b") || id==phone_id("d")
+}
+
+fn sonorant(id: u64) -> bool {
+    id==phone_id("r") || id==phone_id("l") || id==phone_id("n") || id==phone_id("ng") ||
+    id==phone_id("m") || id==phone_id("w") || id==phone_id("y")
+}
+
+fn unvoiced(id: u64) -> bool {
+    id==phone_id("s") || id==phone_id("sh") || id==phone_id("th") || id==phone_id("hh") ||
+    id==phone_id("f") || id==phone_id("ch") || id==phone_id("p") || id==phone_id("k") || id==phone_id("t")
+}
+
+/// Carry a pitch through a consonant cluster. At either end of a word
+/// follow the only pitched neighbour. Never reach across a breath.
+fn consonant_pitch(seq: [Articulation], i: u64) -> f64 {
+    if seq[i].vowel || unvoiced(seq[i].id) || seq[i].rest { return 0.0 }
+    let left = i
+    while left>0 && !seq[left].rest && !seq[left].vowel { left-=1 }
+    let right = i
+    while right+1<seq.len() && !seq[right].rest && !seq[right].vowel { right+=1 }
+    if seq[left].vowel && seq[right].vowel {
+        return between(seq[left].semitones,seq[right].semitones,(i-left).to_f64()/(right-left).to_f64())
+    }
+    if seq[left].vowel { return seq[left].semitones }
+    if seq[right].vowel { return seq[right].semitones }
+    0.0
+}
+
 /// Average read speed between the two bends, before vibrato.
 fn middle_speed(n: f64, lift: f64, release: f64) -> f64 {
     1.0+(lift*approach(n)-release*departure(n))/3.0
@@ -338,6 +369,14 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
     let layer = register(bank,key,colour(crowd,who))
     let root = (read32(bank,layer+8)%256).to_f64()
     let seq = articulate(reading.sounds,e.shape,e.spans)
+    // Give /r/ and the other resonant sounds room inside their syllable.
+    // Leave the pickup and the written vowel attacks on the grid.
+    if !crowd {
+        for i in 0..seq.len() {
+            if sonorant(seq[i].id) { seq[i].weight*=1.36 }
+            if stop_sound(seq[i].id) { seq[i].weight*=1.16 }
+        }
+    }
     let question = reading.sounds.byte(reading.sounds.len()-1)=='?'
     let seconds = n.to_f64()/RATE
     let times = durations(seq,seconds,e.pickup)
@@ -348,7 +387,7 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
     let mic = Svf.new(2450.0,0.87)
     let air = Svf.new(2900.0,1.14)
     let hiss = Noise { state: e.seed+571*who }
-    let low = Svf.new(132.0,0.73)
+    let low = Svf.new(if crowd { 132.0 } else { 150.0 },0.73)
     let high = Svf.new(8500.0,0.71)
     let weight = if crowd { 0.41 } else { 1.0 }
     let level: f64 = 0.0
@@ -380,8 +419,10 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
             // The metadata names the pitch folder. Each sampled half of a
             // vowel also has a measured pitch, which can differ from it.
             let source = if a.vowel { 0.5*(previous.right+upcoming.left) } else { root }
-            let target = key.to_f64()+a.semitones+detune[who]+contour+0.078*rng.next()
-            let factor = std.f64.clamp((0.057762265*(target-source)).exp(),0.62,1.54)
+            let offset_pitch = if a.vowel { a.semitones } else { (if crowd { 0.75 } else { 0.85 })*consonant_pitch(seq,i) }
+            let target = key.to_f64()+offset_pitch+detune[who]+contour+0.078*rng.next()
+            let shift_amount = if crowd && unvoiced(a.id) { 0.38 } else { 1.0 }
+            let factor = std.f64.clamp((0.057762265*shift_amount*(target-source)).exp(),0.62,1.54)
             // A little rockabilly catch at the tail of the vowel. Let the
             // register jump a fifth between two brief glottal closures.
             // Reserve the extra cycles here to leave the rest in tune.
@@ -393,8 +434,11 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
             let m = std.num.max(2u64,(samples*0.5*factor*scale/centre+0.5).to_u64())
             let pcm = stitch(previous.pcm.items.slice(previous.pivot,previous.pcm.len()),
                              upcoming.pcm.items.slice(0,upcoming.pivot),m)
-            let emphasis = if !a.vowel { 1.21 } else if a.stress==2 { 1.24 } else if a.stress==1 { 1.0 } else { 0.77 }
-            let hard = a.id==phone_id("k") && !last && seq[i+1].vowel
+            if a.vowel && !crowd { pcm=shape_vowel(pcm.items.slice(0,m+1),source,factor) }
+            let emphasis = if !a.vowel {
+                if !crowd && stop_sound(a.id) { 1.40 } else { 1.21 }
+            } else if a.stress==2 { 1.24 } else if a.stress==1 { 1.0 } else if crowd { 0.77 } else { 0.86 }
+            let hard = crowd && a.id==phone_id("k") && !last && seq[i+1].vowel
             let buzz = a.id==phone_id("v")
             for j in 0..count {
                 let t = j.to_f64()/samples
@@ -412,10 +456,10 @@ fn actor(mut dst: [f32], e: Event, bank: [u8], reading: Reading, who: u64, crowd
                 let k = pos.to_u64()
                 let x = between(pcm[k].to_f64(),pcm[k+1].to_f64(),pos-k.to_f64())
                 // Reinforce a clipped initial /k/ with a short aspirated release.
-                let breath = if hard && t>=0.36 { 0.44*air.run(hiss.next()).band*ramp((1.0-t)*1.75) }
+                let breath = if hard && t>=0.36 { 0.06*air.run(hiss.next()).band*ramp((1.0-t)*1.75) }
                     else if buzz { 0.064*air.run(hiss.next()).band } else { 0.0 }
                 let dry = low.run(x+breath).high
-                let bright = dry+0.84*mic.run(dry).band
+                let bright = dry+(if crowd { 0.84 } else { 0.58 })*mic.run(dry).band
                 let signal = high.run(limit(1.78*bright)).low
                 let at = start+j
                 let rise = if i==0 || seq[i-1].rest { ramp(j.to_f64()/180.0) } else { 1.0 }

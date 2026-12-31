@@ -1,0 +1,91 @@
+namespace bloodtracks
+
+/// Voicebank samples are at 24 kHz. Find a strong pulse in the first
+/// period, giving extra weight to a sudden change in air pressure.
+fn first_pulse(wave: [f32], period: f64) -> u64 {
+    let best: u64 = 0
+    let peak = -1.0
+    let energy: f64 = 0.0
+    let prior: f64 = 0.0
+    for i in 0..period.to_u64() {
+        let x = wave[i].to_f64()
+        let change = x-prior
+        energy += 0.11*(0.39*x*x+change*change-energy)
+        let distance = i.to_f64()/period-0.5
+        let value = energy*(1.0-0.6*distance*distance)
+        if value>peak { best=i; peak=value }
+        prior=x
+    }
+    best
+}
+
+/// Follow the waveform one cycle at a time. Stay near the period
+/// measured in the original diphone to avoid latching onto a harmonic.
+fn next_pulse(wave: [f32], at: u64, period: f64) -> u64 {
+    let predicted = period.to_u64()
+    let margin = predicted/6
+    if at+predicted+margin>=wave.len() { return at+predicted }
+    let best = predicted
+    let peak = -1.0
+    let half = std.num.min(56u64,predicted/3)
+    let start = at-std.num.min(half,at)
+    let stop = std.num.min(wave.len()-predicted-margin,at+half)
+    let d = predicted-margin
+    while d<=predicted+margin {
+        let cross: f32 = 0.0
+        let power: f32 = 0.00001
+        let i = start
+        while i<stop {
+            let a = wave[i]
+            let b = wave[i+d]
+            cross+=a*b
+            power+=a*a+b*b
+            i+=3
+        }
+        let error = (d.to_f64()-period)/margin.to_f64()
+        let score = cross.to_f64()/power.to_f64()-0.056*error*error
+        if score>peak { best=d; peak=score }
+        d+=1
+    }
+    at+best
+}
+
+@inline fn vowel_sample(wave: [f32], position: f64) -> f64 {
+    let t = std.f64.clamp(position,0.0,(wave.len()-1).to_f64())
+    let k = std.num.min(t.to_u64(),wave.len()-2)
+    between(wave[k].to_f64(),wave[k+1].to_f64(),t-k.to_f64())
+}
+
+/// Resampling a whole vowel changes the apparent size of the mouth.
+/// Counter part of that shift inside each pulse. Pulse spacing still
+/// carries the note. Blend adjacent pulses where their energy is low,
+/// leaving the joins to the consonants untouched.
+fn shape_vowel(wave: [f32], source: f64, ratio: f64) -> Vec<f32> {
+    let n = wave.len()
+    let out = Vec.filled<f32>(n,0.0)
+    for i in 0..n { out[i]=wave[i] }
+    let period = std.f64.clamp(24000.0/(440.0*((source-69.0)*0.057762265).exp()),49.0,284.0)
+    if n.to_f64()<period*3.0 { return out }
+    let stretch = 0.72*(1.034/ratio-1.0)
+    let left = first_pulse(wave,period)
+    while left<n {
+        let right = next_pulse(wave,left,period)
+        if right>=n { break }
+        let width = (right-left).to_f64()
+        let edge = std.num.min(left,n-left).to_f64()
+        let shift = stretch*ramp((edge-period)/(1.5*period))
+        let makeup = 2.85*std.f64.min(0.41,shift.abs()*2.0)
+        if shift!=0.0 {
+            for i in left..right {
+                let offset = (i-left).to_f64()
+                let w = ramp(0.5+(offset/width-0.5)/0.445)
+                let mix = 0.5*w*(1.0+w*(3.0-2.0*w))
+                let a = vowel_sample(wave,i.to_f64()+shift*offset)
+                let b = vowel_sample(wave,i.to_f64()+shift*(offset-width))
+                out[i] = (between(a,b,mix)*(1.0+makeup*mix*(1.0-mix))).to_f32()
+            }
+        }
+        left=right
+    }
+    out
+}
