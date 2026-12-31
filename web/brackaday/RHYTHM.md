@@ -1,4 +1,4 @@
-# Brackaday! • Take 18
+# Brackaday! • Take 19
 
 [Play from the sales pitch](https://bloodtracks.thedarkchef.workers.dev/studio/#chrome) or jump to [the three bad gears](https://bloodtracks.thedarkchef.workers.dev/studio/#gears). Press Play. For the rhythm section alone, solo Bass, Stomp, Snare and Hi-hat, then bring in Guitar and Piano.
 
@@ -9,7 +9,7 @@ The car salesman has two minutes to sell a car that won't start. The band believ
 - **0:07 · Chrome** — Twelve bars in D. The bass walks in quarters. Kick and bass land together on one and three, then the bassist slaps the fingerboard. The snare and short guitar chords answer on two and four.
 - **0:27 · Rally** — The salesman revs. The band cuts out under the two sputters except for the kick and bass hitting each vowel with the starter. Beat four is open.
 - **0:40 · Hood** — The mechanic gets a short stab, then two, then three. That's a rehearsal for the breakdown.
-- **0:53 · Chase** — A crooked upright and a tenor sax take turns imagining the car in motion. Only the snare and motor accompany the two short sax honks.
+- **0:53 · Chase** — A studio spinet and a tenor sax take turns imagining the car in motion. Only the snare and motor accompany the two short sax honks.
 - **1:20 · Push** — This time the sax responds to the failed starts. The full rhythm section comes back under the stuttering sales jingle.
 - **1:33 · Gears** — The band repeats the one, two, three pattern from the mechanic’s questions. The salesman stalls on longer and longer words. The snare and the crowd take the last beat of each bar. Then the motor gets a bar to itself.
 - **1:40 · All lines** — The band plays straight through the two boasts. The salesman loses control of his own jingle. Listen to what he calls for at the end.
@@ -22,7 +22,9 @@ In the [score](brackaday.blood), the band shares a 58% offbeat. At 144 BPM the t
 
 [Solo the kit](https://bloodtracks.thedarkchef.workers.dev/studio/?solo=kit#chrome) to hear the percussion introduced in Take 17. A 20-wire snare carries the backbeat. The handclap part is gone. Listen for the different attacks of the felt beater and wooden stick, the wires stirring underneath the bottom head, and the hi-hat opening before the end of a phrase. The [instrument models](../../engine/ACOUSTICS.md) run in Blood on the listener's device.
 
-Take 17 keeps the timing and all nine non-percussion parts from Take 16. The [upright piano](../../engine/keys.blood) generates damped partials for a group of slightly mismatched strings per key. The upright bass gets a more distinct fingerboard impact and less pitch bend. Blood fits the recorded syllables to the score at playback.
+Take 17 keeps the timing and all nine non-percussion parts from Take 16. The earlier upright piano generated damped partials for a group of slightly mismatched strings per key. The upright bass gets a more distinct fingerboard impact and less pitch bend. Blood fits the recorded syllables to the score at playback.
+
+[Solo the piano in Chase](https://bloodtracks.thedarkchef.workers.dev/studio/?solo=piano#chase). Take 19 keeps the grace notes, staggered chords and descending slide from Take 18. Each now strikes the [acoustic spinet](../../engine/SPINET.md). The worn felt gives the accented notes a harder attack, and the upper strings keep ringing briefly when the hand comes off the keys.
 
 [Solo the guitar at Rally](https://bloodtracks.thedarkchef.workers.dev/studio/?solo=guitar#rally). Take 18 changes only the guitar sound. Both single coils feed one [twin-twelve amp](../../engine/ELECTRIC.md). The bent double stops drive the output valves together. Listen for the spring decay after each chord and the muted strokes that follow. All twelve other stems match Take 17 sample for sample.
 

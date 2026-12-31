@@ -4,7 +4,7 @@ namespace demo
 
 pub fn compose() -> bloodtracks.Score {
     let s = bloodtracks.Score {
-        title: "Brackaday!", credit: "Coupe de Voom · Take 18",
+        title: "Brackaday!", credit: "Coupe de Voom · Take 19",
         bpm: 144, bars: 72, seed: 6027, master: 0.955, warmth: 0.78
     }
     // The caller stands between the piano and the guitar. The crowd
@@ -22,6 +22,12 @@ pub fn compose() -> bloodtracks.Score {
     let cab = s.track("Car horn", .CarHorn,    0.180, -0.540, 0.426)
     let sax = s.track("Tenor sax", .Tenor,     0.590,  0.540, 0.142)
     let cymbal = s.track("Crash", .Crash,      0.327, -0.570, 0.214)
+
+    // A small studio spinet with played-in felt. Keep the dampers down
+    // between backbeats so the tenor gets the whole gap for its answer.
+    s.tracks[piano].piano = bloodtracks.Spinet {
+        hardness:1.53, spread:4.7, dampers:0.62, level:0.77
+    }
 
     // Both coils in parallel. The tape slap and spring tail carry
     // the two bent double stops over the gaps in the first rally.

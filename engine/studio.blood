@@ -33,6 +33,7 @@ pub fn percussion(p: Patch) -> bool {
 fn render_take(t: Track, mut dst: [f32], bank: [u8], words: [Reading]) {
     if t.patch==.Speech || t.patch==.Gang { speak(t,mut dst,bank,words); return }
     if t.patch==.Lead || t.patch==.Choir { perform(t,mut dst); return }
+    if t.patch==.Piano { piano_take(t,mut dst); return }
     if t.patch==.Guitar { electric_take(t,mut dst); return }
     if membrane_patch(t.patch) {
         drum_take(t,mut dst)

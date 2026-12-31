@@ -1,0 +1,111 @@
+namespace bloodtracks
+
+test "spinet scale shortens across the breaks and the wires stretch their overtones" {
+    let p=Spinet {}
+    let previous: f64=2.0
+    for key in 21..109 {
+        let c=piano_scale(p,key)
+        assert c.span<previous && c.mass>0.0
+        assert c.tension>300.0 && c.tension<850.0
+        let modes=piano_modes(c)
+        assert modes[0].hz==c.hz && modes[1].hz>2.0*c.hz
+        assert modes[modes.len()-1].hz<17500.0
+        previous=c.span
+    }
+    assert piano_scale(p,21).wires==1 && piano_scale(p,36).wires==2
+    let mid=piano_scale(p,60)
+    assert mid.wires==3 && mid.low<1.0 && mid.high>1.0
+    assert (mid.span-0.56).abs()<0.00001
+    assert (mid.tension-531.644).abs()<0.01
+    assert (mid.inharmonicity-0.000587956).abs()<0.00000001
+    assert piano_scale(p,96).inharmonicity>mid.inharmonicity
+}
+
+test "felt always pushes and the hammer rebounds with less momentum" {
+    for key in 21..109 {
+        for speed in [0.35f64,3.0,5.5] {
+            let c=piano_scale(Spinet { hardness:if speed>4.0 { 2.5 } else { 0.62 } },key)
+            let modes=piano_modes(c)
+            let f=hammer_pulse(c,mut modes,speed)
+            let impulse: f64=0.0
+            for sample in f {
+                assert sample>=0.0 && sample.is_finite()
+                impulse+=sample/(2.0*RATE)
+            }
+            let momentum=speed*c.hammer
+            assert impulse>momentum && impulse<2.0*momentum
+        }
+    }
+}
+
+fn last_contact(key: u64, speed: f64) -> u64 {
+    let c=piano_scale(Spinet {},key)
+    let modes=piano_modes(c)
+    let f=hammer_pulse(c,mut modes,speed)
+    let last=0u64
+    for i in 0..f.len() { if f[i]>0.001 { last=i } }
+    last
+}
+
+test "harder strikes shorten contact and treble hammers separate first" {
+    let c4=last_contact(60,3.2)
+    assert c4>100 && c4<230
+    assert last_contact(60,0.5)>c4
+    assert last_contact(36,3.2)>c4
+    assert last_contact(96,3.2)<c4
+}
+
+test "spruce and rib modes match a separate generalized eigensolve" {
+    // Same plate and rib integrals evaluated with scipy.linalg.eigh.
+    let board=soundboard()
+    assert board.len()==55
+    assert (board[0].hz-53.5519327).abs()<0.00001
+    assert (board[1].hz-66.5645783).abs()<0.00001
+    let weight: f64=0.0
+    for m in board {
+        assert m.sigma>0.0 && m.weight>0.0
+        weight+=m.weight
+    }
+    assert (weight-1.25297071).abs()<0.00001
+    assert (mobility(board,440.0)-0.000233878118).abs()<1.0e-9
+    assert (mobility(board,785.0)-0.001135565).abs()<1.0e-9
+}
+
+fn piano_energy(pcm: [f32], start: u64, end: u64) -> f64 {
+    let total: f64=0.0
+    for i in start..end { total+=pcm[i].to_f64()*pcm[i].to_f64() }
+    total
+}
+
+test "the pad stops a short note while the same note can ring with dampers lifted" {
+    let board=soundboard()
+    let p=Spinet {}
+    let c=piano_scale(p,60)
+    let down=Vec.filled<f32>(18000,0.0)
+    let up=Vec.filled<f32>(18000,0.0)
+    piano_stroke(c,p,board,3.0,2300,true,mut down)
+    piano_stroke(c,p,board,3.0,2300,false,mut up)
+    for i in 0..2300 { assert down[i]==up[i] }
+    let held=piano_energy(up,14000,18000)
+    assert held>0.1 && piano_energy(down,14000,18000)<held*0.01
+}
+
+test "the piano cache preserves velocity, release, silence and clipped takes" {
+    let s=Score { title:"Check",bars:1,bpm:120 }
+    let id=s.track("Spinet",.Piano,1.0,0.0,0.0)
+    s.put(id,0.0,60,0.32,0.0)
+    s.put(id,1.0,60,0.32,0.3)
+    s.put(id,5.0,60,0.32,1.0)
+    s.put(id,9.0,60,2.4,1.0)
+    s.put(id,12.0,60,0.32,1.0)
+    s.put(id,15.0,97,0.5,0.8)
+    let a=Vec.filled<f32>(74200,0.0)
+    let b=Vec.filled<f32>(74200,0.0)
+    piano_take(s.tracks[id],mut a)
+    piano_take(s.tracks[id],mut b)
+    for i in 0..a.len() { assert a[i]==b[i] && a[i].to_f64().is_finite() }
+    assert piano_energy(a,0,6000)==0.0
+    assert piano_energy(a,30000,31100)>4.0*piano_energy(a,6000,7100)
+    assert piano_energy(a,63000,66500)>8.0*piano_energy(a,39000,42500)
+    assert piano_energy(a,72000,74200)>1.0
+}

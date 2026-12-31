@@ -102,7 +102,7 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
         Patch.Crash => {},
         Patch.Organ => keys(mut out,e,patch),
         Patch.Guitar => {},
-        Patch.Piano => upright(mut out,e),
+        Patch.Piano => {},
         Patch.Tine => keys(mut out,e,patch),
         Patch.Bell => {},
         Patch.Speech => {},
@@ -112,65 +112,6 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
     }
 }
 
-/// The unison strings start together and drift apart. The quick, bright
-/// attack and the fainter sustained sound have different decay rates.
-/// Use a damped sinusoid recurrence so no trig is needed per sample.
-fn piano_partial(mut sound: [f32], hz: f64, level: f64, seconds: f64, phase: f64) {
-    let d = decay(seconds)
-    let step = hz/RATE
-    let twice = 2.0*d*sine(step+0.25)
-    let loss = d*d
-    let last = level*sine(phase-step)
-    let now = level*sine(phase)
-    for i in 0..sound.len() {
-        sound[i]+=now.to_f32()
-        let next = twice*now-loss*last
-        last=now
-        now=next
-    }
-}
-
-/// A worn upright. Each key keeps its tuning across strikes, but hard
-/// hits excite more high partials. Strike position suppresses some modes.
-fn upright(mut out: [f32], e: Event) {
-    let hz = pitch(e.midi)
-    let n = length(out,e,e.gate+0.186)
-    let sound = Vec.filled<f32>(n,0.0)
-    let key = Noise { state: 63532+e.midi*5537 }
-    let rng = Noise { state: e.seed }
-    let spread = 0.0037*(1.0+0.21*key.next())
-    let stiffness = 0.00019+hz*hz*0.00000000045
-    let position = 0.127+key.next()*0.009+0.0015*rng.next()
-    let hardness = 1.25*(0.49+0.68*ramp(e.gain-0.20))
-    let life = 0.64+115.0/hz
-    for k in 1..18 {
-        let j = k.to_f64()
-        let f = hz*j*(1.0+stiffness*(j*j-1.0)).sqrt()
-        if f>11900.0 { break }
-        let shape = sine(0.5*j*position)/(j*(1.0+j*j/(24.0*hardness)))
-        let power = shape*(1.0+0.17*key.next())*(if k==1 { 1.0 } else { hardness })
-        let phase = 0.133*key.next()
-        let ring = life/(1.0+0.10*j*j)
-        piano_partial(mut sound,f,power*1.22,0.219*ring,phase)
-        piano_partial(mut sound,f*(1.0+spread),power*0.63,0.91*ring,phase+0.021)
-        if k<5 { piano_partial(mut sound,f*(1.0-0.78*spread),power*0.53,0.77*ring,phase-0.044) }
-    }
-    let wood = Svf.new(611.0+32.0*rng.next(),1.98)
-    let felt = Svf.new(2710.0+172.0*rng.next(),1.45)
-    let knock = decay(0.011)
-    let damper = decay(0.047)
-    let attack: f64 = 1.0
-    let tail: f64 = 1.0
-    for i in 0..n {
-        let t = i.to_f64()/RATE
-        let grain = rng.next()
-        let hammer = (0.74*wood.run(grain).band+0.37*felt.run(grain).band)*attack
-        let y = sound[i].to_f64()*ramp(t*342.0)+hammer
-        add(mut out,e,i,n,1.36*limit(0.87*y)*tail)
-        attack*=knock
-        if t>e.gate { tail*=damper }
-    }
-}
 /// The cylinders share a crankshaft. Alternating banks send a slightly
 /// different pulse down the exhaust. Short notes cough, long ones rev.
 fn motor(mut out: [f32], e: Event) {

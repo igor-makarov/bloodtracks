@@ -439,11 +439,12 @@ function install(next,pcm,selection){
 follow({
   prepare(next){
     bindView(next);
-    // A direct link can start the viewer with the kit or guitar soloed.
+    // A direct link can start the viewer with an instrument soloed.
     // Subsequent monitor changes and live takes follow the listener.
     const listenFor=new URLSearchParams(location.search).get('solo');
-    if(studio()&&(listenFor==='kit'||listenFor==='guitar')){
-      const match=row=>listenFor==='kit'?row.percussion:row.patch==='Patch.Guitar';
+    const instrument=listenFor==='piano'?'Patch.Piano':listenFor==='guitar'?'Patch.Guitar':null;
+    if(studio()&&(listenFor==='kit'||instrument)){
+      const match=row=>instrument?row.patch===instrument:row.percussion;
       solo=score.tracks.reduce((bits,row,i)=>match(row)?bits|(1<<i):bits,0);
     }
     mask=solo||all;

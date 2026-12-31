@@ -10,7 +10,7 @@ const {tracks,frames,bars,rate}=engine.score;
 const digest=row=>createHash('sha256').update(row).digest('hex');
 const reference=new Map();
 const changing=process.argv[4]||'percussion';
-assert(['percussion','guitar'].includes(changing),'Choose percussion or guitar');
+assert(['percussion','guitar','piano'].includes(changing),'Choose percussion, guitar or piano');
 console.log(engine.score.title,frames,rate,bars);
 for (let i=0;i<tracks.length;i++){
   const peaks=engine.track(i);
@@ -23,12 +23,13 @@ for (let i=0;i<tracks.length;i++){
   }
   assert(active>0 && Number.isFinite(energy));
   const hash=digest(engine.row(i));
-  const electric=tracks[i].patch==='Patch.Guitar';
-  if(tracks[i].percussion||electric){
+  const group=tracks[i].percussion?'percussion':
+    tracks[i].patch==='Patch.Guitar'?'guitar':tracks[i].patch==='Patch.Piano'?'piano':null;
+  if(group){
     engine.track(i);
     assert.equal(digest(engine.row(i)),hash,'instrument rerender drifted on '+tracks[i].name);
   }
-  if(!(changing==='guitar'?electric:tracks[i].percussion))reference.set(tracks[i].name,hash);
+  if(group!==changing)reference.set(tracks[i].name,hash);
   console.log(tracks[i].name,tracks[i].hits.length,'events, peak',peak.toFixed(3),'RMS',Math.sqrt(energy/active).toFixed(4));
 }
 const all=(1<<tracks.length)-1;

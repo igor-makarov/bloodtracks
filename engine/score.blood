@@ -37,6 +37,7 @@ pub struct Track {
     pan: f64
     send: f64
     stream: u64 = 0
+    piano: Spinet = Spinet {}
     guitar: Tele = Tele {}
     amp: TwinTwelve = TwinTwelve {}
     drum: Drum = Drum {}

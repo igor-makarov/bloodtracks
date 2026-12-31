@@ -2,7 +2,11 @@
 const {chromium,webkit}=require('playwright');
 const assert=require('node:assert/strict');
 const loops=Number(process.env.KIT_LOOPS||0);
-const guitar=process.env.SOLO_GUITAR==='1';
+const demo=process.env.SOLO_PIANO==='1'?
+  {name:'Piano',path:'piano#chase',bar:32,tracks:['Solo Piano']}:
+  process.env.SOLO_GUITAR==='1'?
+  {name:'Guitar',path:'guitar#rally',bar:16,tracks:['Solo Guitar']}:
+  {name:'Kit',path:'kit#chrome',bar:4,tracks:['Solo Stomp','Solo Snare','Solo Hi-hat','Solo Crash']};
 
 // Compare the signal at the destination with the playing buffer. An
 // advancing Web Audio clock alone cannot detect a silent disconnect.
@@ -70,19 +74,19 @@ async function run(){
         return start.call(this,when,offset,...args);
       };
     },loops);
-    const url=new URL(guitar?'/studio/?solo=guitar#rally':'/studio/?solo=kit#chrome',process.argv[2]||'http://127.0.0.1:8776');
+    const url=new URL('/studio/?solo='+demo.path,process.argv[2]||'http://127.0.0.1:8776');
     await tab.goto(url.href);
     const $=s=>tab.locator(s);
     await tab.waitForSelector('#wav:enabled');
     assert.equal(await $('.track').count(),13);
     const selected=()=>$('.solo[aria-pressed="true"]').evaluateAll(nodes=>nodes.map(n=>n.title));
-    assert.deepEqual(await selected(),guitar?['Solo Guitar']:['Solo Stomp','Solo Snare','Solo Hi-hat','Solo Crash']);
+    assert.deepEqual(await selected(),demo.tracks);
     if(loops) await $('#loop').tap();
     await $('#toggle').tap();
     await tab.waitForFunction(()=>window.starts.length>0);
     const leadIn=await tab.evaluate(()=>starts[0].offset);
-    assert(Math.abs(leadIn-120*(guitar?16:4)/72)<.02);
-    // The first bar has no drums. The sales pitch has clear transients.
+    assert(Math.abs(leadIn-120*demo.bar/72)<.02);
+    // These instruments sit out the first bar and play in the sales pitch.
     const levels=()=>tab.evaluate(()=>{
       const buf=source.buffer;
       const pcm=buf.getChannelData(0);
@@ -97,7 +101,7 @@ async function run(){
     const isolated=await levels();
     assert.equal(isolated[0],0);
     assert(isolated[1]>.001);
-    await observe(tab,guitar?'Isolated guitar':'Isolated kit');
+    await observe(tab,'Isolated '+demo.name);
     await $('#reset').tap();
     await tab.waitForFunction(()=>starts.length>1);
     assert.deepEqual(await selected(),[]);
@@ -109,7 +113,7 @@ async function run(){
     assert.equal(await $('#toggle').getAttribute('aria-label'),'Pause');
     await observe(tab,'Full band');
     assert.deepEqual(errors,[]);
-    console.log(guitar?'Guitar':'Kit','solo link, section seek and full mix recovery passed in',engine.name());
+    console.log(demo.name,'solo link, section seek and full mix recovery passed in',engine.name());
   }finally{await browser.close()}
 }
 run().catch(error=>{console.error(error);process.exitCode=1});

@@ -1,0 +1,331 @@
+namespace bloodtracks
+
+/// Acoustic studio spinet. Hardness scales felt stiffness, spread is the
+/// nominal detuning of each outer wire in cents, dampers scales pad losses.
+@derive(Copy)
+pub struct Spinet {
+    hardness: f64 = 1.0
+    spread: f64 = 1.5
+    dampers: f64 = 1.0
+    level: f64 = 1.0
+}
+
+@derive(Copy)
+struct Course {
+    wires: u64, hz: f64, span: f64, mass: f64, tension: f64, inharmonicity: f64
+    low: f64, high: f64, hammer: f64, position: f64, stiffness: f64
+}
+
+// A short overstrung scale. Match total linear density with winding in
+// the bass, but only the steel core resists bending. All units are SI.
+fn piano_scale(p: Spinet, midi: u64) -> Course {
+    let k=std.num.min(108u64,std.num.max(21u64,midi))
+    let x=k.to_f64()
+    let wires=if k<33 { 1u64 } else if k<52 { 2u64 } else { 3u64 }
+    let key=Noise { state:7213+k*16633 }
+    let oct=(x-69.0)/12.0
+    let cents=1.05*oct+0.39*oct*oct*oct+0.81*key.next()
+    let hz=pitch(k)*(0.0005776226504666211*cents).exp()
+    let span=if k<52 { 1.045-0.0105*(x-21.0) }
+        else if k<60 { 0.72-0.020*(x-52.0) }
+        else { 0.56*(-0.0577622650466621*(x-60.0)+0.068*ramp((x-60.0)/12.0)).exp() }
+    let diameter=if k<52 { 0.00103+0.000012*(51.0-x) }
+        else { 0.001055-0.00028*ramp((x-52.0)/43.0) }
+    let area=std.f64.PI*diameter*diameter/4.0
+    let bending=std.f64.PI*std.f64.PI*2.0e11*area*diameter*diameter/(16.0*span*span)
+    let speed=2.0*span*hz
+    let density=if k<57 { (if k<33 { 780.0 } else { 552.0 })/(speed*speed) }
+        else { 7850.0*area }
+    let tension=density*speed*speed-bending
+    let spread=std.f64.clamp(p.spread,0.0,12.0)*0.0005776226504666211
+    let offset=if wires==2 { 0.38 } else { 1.0 }
+    // A slightly wandering outer wire against a closer pair avoids
+    // locking every beat envelope to the same symmetric pattern.
+    let loose=spread*offset*(0.98+0.25*key.next())
+    let close=spread*offset*(0.29+0.21*key.next())
+    let left=key.next()<0.0
+    let low=(-(if wires==2 || left { loose } else { close })).exp()
+    let high=(if wires==2 || !left { loose } else { close }).exp()
+    let hammer=0.0098-0.0066*(x-21.0)/87.0
+    let position=0.126+0.006*key.next()-0.058*ramp((x-48.0)/44.0)
+    let stiffness=18.0e9*(0.032*(x-60.0)).exp()*std.f64.clamp(p.hardness,0.45,2.5)
+    Course { wires,hz,span,mass:density*span,tension,inharmonicity:bending/tension,
+        low,high,hammer,position,stiffness }
+}
+
+@derive(Copy)
+struct PianoMode {
+    hz: f64, shape: f64, push: f64, bridge: f64, twice: f64
+    now: f64 = 0.0, prev: f64 = 0.0
+}
+
+fn piano_modes(c: Course) -> Vec<PianoMode> {
+    let modes: Vec<PianoMode>=[]
+    let inertia=0.5*c.mass*c.wires.to_f64()
+    for i in 1..129 {
+        let j=i.to_f64()
+        let b=c.inharmonicity
+        let hz=c.hz*j*((1.0+b*j*j)/(1.0+b)).sqrt()
+        if hz>=17500.0 { break }
+        let w=std.f64.TAU*hz/(2.0*RATE)
+        // Average the mode over a 6 mm wide felt crown.
+        let a=std.f64.PI*j*0.003/c.span
+        let shape=sine(0.5*j*c.position)*a.sin()/a
+        let push=shape*w.sin()/(std.f64.TAU*hz*2.0*RATE*inertia)
+        let sign=if i%2==1 { 1.0 } else { -1.0 }
+        let bridge=sign*std.f64.PI*j*c.tension*(1.0+b*j*j)/c.span
+        modes.push(PianoMode { hz,shape,push,bridge,twice:2.0*sine(hz/(2.0*RATE)+0.25) })
+    }
+    modes
+}
+
+// Integrate the hammer and the motion under its crown at 96 kHz. Felt
+// relaxes under load. Force is nonnegative, including on a second contact.
+fn hammer_pulse(c: Course, mut modes: [PianoMode], velocity: f64) -> Vec<f64> {
+    let force: Vec<f64>=[0.0]
+    let dt=1.0/(2.0*RATE)
+    let speed=velocity
+    let head=velocity*dt
+    let wire: f64=0.0
+    let memory: f64=0.0
+    let relax=1.0-(-dt/0.00016).exp()
+    for i in 0..960 {
+        let crush=std.f64.max(0.0,head-wire)
+        let elastic=c.stiffness*crush*crush*crush.sqrt()
+        let load=std.f64.max(0.0,elastic-0.53*memory)
+        memory+=relax*(elastic-memory)
+        force.push(load)
+        speed-=load*dt/c.hammer
+        head+=speed*dt
+        if head < -0.001 && speed<0.0 { break }
+        wire=0.0
+        for j in 0..modes.len() {
+            let m=modes[j]
+            let next=m.twice*m.now-m.prev+load*m.push
+            modes[j].prev=m.now
+            modes[j].now=next
+            wire+=m.shape*next
+        }
+    }
+    force.push(0.0)
+    force
+}
+
+// Orthotropic spruce panel with discrete transverse ribs. For each
+// vertical half-wave solve the horizontal sine basis including the rib
+// line masses and their bending energy. Sample the resulting modes at
+// a representative point on the bridge.
+@derive(Copy)
+struct BoardMode { hz: f64, weight: f64, sigma: f64 }
+
+fn soundboard() -> Vec<BoardMode> {
+    let bank: Vec<BoardMode>=[]
+    let width=1.24
+    let height=0.69
+    let h=0.0078
+    let n=12u64
+    let d=h*h*h/12.0
+    let area=width*height/4.0
+    let ribs=[0.091f64,0.194,0.303,0.408,0.513,0.637,0.766,0.892]
+    let line=Vec.filled<f64>(n*n,0.0)
+    for i in 0..n {
+        for j in 0..n {
+            for r in ribs {
+                line[i*n+j]+=height*0.5*sine(0.5*r*(i+1).to_f64())*sine(0.5*r*(j+1).to_f64())
+            }
+        }
+    }
+    for vertical in 1..9 {
+        let ky=std.f64.PI*vertical.to_f64()/height
+        let stiffness=Vec.filled<f64>(n*n,0.0)
+        let m=Vec.filled<f64>(n*n,0.0)
+        for i in 0..n {
+            let kx=std.f64.PI*(i+1).to_f64()/width
+            for j in 0..n {
+                m[i*n+j]=0.156*line[i*n+j]
+                stiffness[i*n+j]=186.0*ky*ky*ky*ky*line[i*n+j]
+            }
+            // The bridge and finish contribute distributed mass as well.
+            m[i*n+i]+=(440.0*h+0.86)*area
+            stiffness[i*n+i]+=d*area*(11.4e9*kx*kx*kx*kx+3.29e9*kx*kx*ky*ky+0.84e9*ky*ky*ky*ky)
+        }
+        let eig=modes(mut stiffness,mut m,n)
+        for i in 0..n {
+            let hz=eig.omega2[i].sqrt()/std.f64.TAU
+            if hz>1600.0 { continue }
+            let shape: f64=0.0
+            for j in 0..n { shape+=eig.shape[i*n+j]*sine(0.5*0.563*(j+1).to_f64()) }
+            shape*=sine(0.5*0.367*vertical.to_f64())
+            // Effective participation under a finite bridge footprint.
+            let weight=0.057*shape*shape
+            if weight>0.0015 { bank.push(BoardMode { hz,weight,sigma:15.0+0.091*hz }) }
+        }
+    }
+    bank
+}
+
+// Real part of bridge velocity / force. A local mobility floor stands
+// in for the higher, rib-confined modes outside the global mode bank.
+fn mobility(board: [BoardMode], hz: f64) -> f64 {
+    let y=0.00019+0.00029*ramp((hz-750.0)/850.0)
+    for mode in board {
+        let v=std.f64.TAU*(mode.hz*mode.hz-hz*hz)/hz
+        let r=2.0*mode.sigma
+        y+=mode.weight*r/(v*v+r*r)
+    }
+    y
+}
+
+// Impulse response from force to velocity, with a centred difference
+// for the bridge velocity. Contributions sum into a single moving board.
+fn board_ring(mut motion: [f32], force: [f32], hz: f64, sigma: f64, weight: f64) {
+    let a=(-sigma/RATE).exp()
+    let b=2.0*a*sine(hz/RATE+0.25)
+    let g=weight/(2.0*RATE)
+    let x: f64=0.0
+    let y: f64=0.0
+    for i in 0..force.len() {
+        let next=b*x-a*a*y+g*force[i].to_f64()
+        motion[i]+=(next-y).to_f32()
+        y=x
+        x=next
+    }
+}
+
+fn radiate(mut out: [f32], board: [BoardMode], p: Spinet) {
+    let motion=Vec.filled<f32>(out.len(),0.0)
+    for m in board {
+        board_ring(mut motion,out,m.hz,m.sigma,m.weight)
+    }
+    // The highest strings have no dampers. Approximate one round trip
+    // through the bridge, retaining the fundamental of each open course.
+    let local=Svf.new(2430.0,0.68)
+    for i in 0..out.len() {
+        let drive=out[i].to_f64()
+        motion[i]+=(0.00034*drive+0.0021*local.run(drive).band).to_f32()
+        out[i]=0.0
+    }
+    for key in 89..109 {
+        let c=piano_scale(p,key)
+        let rate=3.0*mobility(board,c.hz)*c.tension/c.span
+        board_ring(mut out,motion,c.hz,4.0+rate,-0.48*rate)
+    }
+    let case_low=Svf.new(150.0,0.77)
+    let case_high=Svf.new(7600.0,0.72)
+    for i in 0..out.len() {
+        let air=motion[i].to_f64()+out[i].to_f64()
+        let sound=case_high.run(case_low.run(air).high).low
+        // Short reflected paths off the front panel, lid and floor.
+        motion[i]=sound.to_f32()
+        let mic=sound
+        if i>=39 { mic-=0.24*motion[i-39].to_f64() }
+        if i>=89 { mic+=0.29*motion[i-89].to_f64() }
+        if i>=157 { mic-=0.19*motion[i-157].to_f64() }
+        if i>=246 { mic+=0.16*motion[i-246].to_f64() }
+        out[i]=(p.level*52.0*mic).to_f32()
+    }
+}
+
+// Apply bridge damping to the SUM of wire velocities only. Solving the
+// rank-one velocity term together lets out-of-phase motion outlive the
+// initial loud, common vibration. Each coordinate is in bridge newtons.
+fn ring_course(mut out: [f32], c: Course, m: PianoMode, board: [BoardMode],
+               pulse: [f64], gate: u64, pad: f64) {
+    let hz=m.hz
+    let w=hz/RATE
+    let a=2.0*sine(w*(if c.wires==1 { 1.0 } else { c.low })+0.25)
+    let b=2.0*sine(w*c.high+0.25)
+    let d=2.0*sine(w+0.25)
+    let intrinsic=0.52+0.00068*hz+0.00000041*hz*hz
+    let loss=(-intrinsic/RATE).exp()
+    let g=mobility(board,hz)*c.tension/(c.span*RATE)
+    let shared=g/(1.0+c.wires.to_f64()*g)
+    let x: f64=0.0; let y: f64=0.0; let z: f64=0.0
+    let u: f64=0.0; let v: f64=0.0; let r: f64=0.0
+    let tap=m.push*m.bridge
+    let pair=if c.wires>=2 { 1.0 } else { 0.0 }
+    let triple=if c.wires==3 { 1.0 } else { 0.0 }
+    let stop=std.num.min(out.len(),(9.0*RATE/intrinsic).to_u64())
+    for i in 0..stop {
+        // Project both half steps of the contact solution onto the
+        // 48 kHz recurrence. No decimation of a clipped audio signal.
+        let force=if i*2+1<pulse.len() {
+            let before=if i==0 { 0.0 } else { pulse[2*i-1] }
+            tap*(m.twice*pulse[2*i]+before+pulse[2*i+1])
+        } else { 0.0 }
+        if i==gate { loss*=(-pad/RATE).exp() }
+        let l=loss*(a*x-loss*u)+force
+        let right=loss*(b*y-loss*v)+force*pair
+        let center=loss*(d*z-loss*r)+force*triple
+        let common=shared*((l-u)+(right-v)+(center-r))
+        u=x; v=y; r=z
+        x=l-common; y=right-pair*common; z=center-triple*common
+        out[i]+=(x+y+z).to_f32()
+    }
+}
+
+struct KeyStroke { midi: u64, gate: u64, speed: f64, sound: Vec<f32> }
+
+fn piano_stroke(c: Course, p: Spinet, board: [BoardMode], speed: f64, gate: u64,
+                damped: bool, mut sound: [f32]) {
+    let bank=piano_modes(c)
+    let pulse=hammer_pulse(c,mut bank,speed)
+    for j in 0..bank.len() {
+        let node=sine(0.5*0.216*(j+1).to_f64())
+        let pad=if damped { (11.0+18.0*node*node)*p.dampers } else { 0.0 }
+        ring_course(mut sound,c,bank[j],board,pulse,gate,pad)
+    }
+}
+
+// Bottoming the key compresses the front-rail felt. A softer, later
+// impulse follows as the action checks. The pad drops back at note-off.
+fn key_action(mut dst: [f32], e: Event, hit: KeyStroke, damped: bool) {
+    let rng=Noise { state:e.seed }
+    let variation=1.0+0.021*rng.next()
+    let action=Svf.new(635.0+88.0*rng.next(),1.44)
+    let knock=decay(0.0095)
+    let level=hit.speed*4.95
+    let at=(82.0+51.0*rng.next()).to_u64()
+    let width=0.00136*RATE/hit.speed.sqrt()
+    let n=std.num.min(dst.len()-e.start,hit.sound.len())
+    for i in 0..n {
+        if damped && i==hit.gate { level+=1.15*hit.speed.sqrt() }
+        let end=ramp((hit.sound.len()-i).to_f64()/1800.0)
+        let thud=if level>0.00001 { action.run(rng.next()).band*level } else { 0.0 }
+        let t=(i.to_f64()-at.to_f64())/width
+        if t>0.0 && t<1.0 { thud+=hit.speed*8.8*sine(0.5*t) }
+        if t>6.0 && t<8.0 { thud-=hit.speed*1.7*sine(0.25*(t-6.0)) }
+        dst[e.start+i]+=((hit.sound[i].to_f64()*variation+thud)*end).to_f32()
+        level*=knock
+    }
+}
+
+fn piano_take(t: Track, mut dst: [f32]) {
+    // Cache mechanical responses for this take only, before adding key
+    // noise or driving the shared board. Bound storage for dense scores.
+    let p=t.piano
+    let board=soundboard()
+    let hits: Vec<KeyStroke>=[]
+    let frames=0u64
+    for e in t.notes {
+        if e.start>=dst.len() || e.gain==0.0 { continue }
+        let damped=e.midi<89 && p.dampers>0.0
+        let speed=std.f64.min(5.5,3.72*e.gain)
+        let gate=std.num.min(dst.len(),(e.gate*RATE).to_u64())
+        let tail=if damped { std.f64.clamp(0.28/p.dampers,0.30,1.85) } else { 1.85 }
+        let size=std.num.min(dst.len(),gate+(tail*RATE).to_u64())
+        let hit=hits.len()
+        for i in 0..hit {
+            if hits[i].midi==e.midi && hits[i].gate==gate && hits[i].speed==speed { hit=i; break }
+        }
+        if hit==hits.len() {
+            if frames+size>2400000 { hits.clear(); frames=0; hit=0 }
+            let sound=Vec.filled<f32>(size,0.0)
+            piano_stroke(piano_scale(p,e.midi),p,board,speed,gate,damped,mut sound)
+            hits.push(KeyStroke { midi:e.midi,gate,speed,sound:move sound })
+            frames+=size
+        }
+        key_action(mut dst,e,hits[hit],damped)
+    }
+    radiate(mut dst,board,p)
+}
