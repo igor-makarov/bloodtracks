@@ -1,6 +1,6 @@
 import {display} from './display.mjs';
 import {viewCode,setSources} from './source.mjs';
-import {graph,nextBlock,retire,preload} from './rt-graph.mjs';
+import {graph,nextBlock,retire,preload,atTempo} from './rt-graph.mjs';
 import {follow} from './live.mjs';
 import {watchOutput} from './output.mjs';
 import {cue,advance,setMix} from './compact.mjs';
@@ -17,6 +17,13 @@ let mixing=false,saving=false,volume=0.8,quiet=false,frame=0;
 // A second drag, pause, or failed build can discard it without touching
 // the sound already reaching the speakers.
 let pending,upcoming,loopTimer,seekTimer,seeking=false,change=0,handoverLead=1.5;
+let tuning,tempoTimer,tempoLead=.27;
+function cancelTempo(){
+  clearTimeout(tempoTimer);
+  tuning?.graph?.dispose();
+  tuning=null;
+  $('tempo-controls').removeAttribute('aria-busy');
+}
 function contextForPlayback(){
   if(!ctx||ctx.state==='closed'){
     // Leave the device enough scheduling margin for playback under load.
@@ -27,6 +34,7 @@ function contextForPlayback(){
   return ctx;
 }
 function cancelPending(){
+  cancelTempo();
   change++;
   clearTimeout(seekTimer);
   pending?.dispose();
@@ -48,10 +56,12 @@ function graphError(g,e){
 function ended(g){
   if(g!==playing)return;
   if(loop&&upcoming?.scheduled){
+    cancelTempo();
     playing=upcoming;
     upcoming=null;
     g.dispose();
     scheduleLoop();
+    if(playing.release.bpm!==tempoFor(session))requestTempo();
     paint();
     return;
   }
@@ -75,13 +85,13 @@ function scheduleLoop(){
   const end=old.endTime();
   loopTimer=setTimeout(async()=>{
     if(!loop||playing!==old)return;
-    const g=upcoming=graph(ctx,session.rt,0,mask,ended,graphError);
+    const g=upcoming=graph(ctx,atTempo(session,tempoFor(session)),0,mask,ended,graphError);
     try{
       await g.ready;
       if(upcoming!==g||playing!==old)return;
       const when=old.endTime();
       if(when<ctx.currentTime){cancelLoop();return}
-      g.play(output,when,mask,false,tempoFor(session),old.clock);
+      g.play(output,when,mask,false,old.clock);
       g.scheduled=true;
     }catch(e){if(g===upcoming){cancelLoop();console.warn(e)}}
   },Math.max(0,(end-ctx.currentTime-3)*1000));
@@ -91,8 +101,8 @@ function activate(g,when){
   const old=playing;
   pending=null;
   queued=seeking=false;
-  offset=g.origin/48000;
-  g.play(output,when,mask,true,tempoFor(session));
+  offset=g.origin*score.bpm/g.release.bpm/48000;
+  g.play(output,when,mask);
   if(old?.release)old.finish(when);
   else if(old)release(when);
   playing=g;
@@ -101,8 +111,9 @@ function activate(g,when){
 }
 function prime(t){
   cancelPending();
-  const target=Math.round(t*48000);
-  const g=pending=graph(contextForPlayback(),session.rt,target>=score.frames?0:target,mask,ended,graphError);
+  const release=atTempo(session,tempoFor(session));
+  const target=Math.round(t*48000*score.bpm/release.bpm);
+  const g=pending=graph(contextForPlayback(),release,target>=release.layout.length?0:target,mask,ended,graphError);
   seeking=!!playing;
   if(seeking)paint();
   g.ready.then(()=>{
@@ -146,14 +157,15 @@ async function installRealtime(next){
     paint();
     return;
   }
-  if(seeking||queued)throw Error('Transport is moving');
+  if(seeking||queued||tuning)throw Error('Transport is moving');
   const id=change,old=playing,selection=maskFor(next);
-  const oldMask=mask,rate=score.bpm/next.score.bpm;
+  const replacement=atTempo(next,tempoFor(next));
+  const oldMask=mask,rate=score.bpm/replacement.bpm;
   const when=old?nextBlock(ctx.currentTime+handoverLead):0;
-  const elapsed=old?.release?old.scoreAt(when):old?when-origin:offset;
+  const elapsed=old?.release?old.scoreAt(when)*score.bpm/old.release.bpm:old?when-origin:offset;
   if(old&&elapsed>=duration)throw Error('Waiting for the next pass');
-  const at=Math.round(elapsed*rate*48000)%next.score.frames;
-  const g=graph(contextForPlayback(),next.rt,at,selection.mask,ended,graphError);
+  const at=Math.round(elapsed*rate*48000)%replacement.layout.length;
+  const g=graph(contextForPlayback(),replacement,at,selection.mask,ended,graphError);
   try{
     await g.ready;
     // Device callbacks can consume many 128-frame blocks at once. Send
@@ -169,14 +181,14 @@ async function installRealtime(next){
     // highlighting can hold the UI thread past the scheduled beat.
     if(old){
       cancelLoop();
-      g.play(output,when,selection.mask,true,tempoFor(next));
+      g.play(output,when,selection.mask);
       if(old.release)old.finish(when);
       else release(when);
       playing=g;
     }else {pending=g;document.documentElement.dataset.audioReady='true'}
     assignRealtime(next,selection);
     handoverLead=1.5;
-    offset=at/48000;
+    offset=at*score.bpm/replacement.bpm/48000;
     scheduleLoop();
     paint();
   }catch(e){retire(next.rt);g.dispose();throw e}
@@ -186,7 +198,7 @@ function exportRealtime(){
   const finish=()=>w.terminate();
   w.onerror=e=>{finish();fail(Error(e.message||'WAV export failed'))};
   w.onmessage=({data})=>{finish();accept(data)};
-  w.postMessage({type:'export',bytes:session.rt.bytes,voices:session.rt.bank,mask,bpm:tempoFor(session)});
+  w.postMessage({type:'export',bytes:session.rt.bytes,voices:session.rt.bank,mask,bpm:tempoFor(session),edited:tempoFor(session)!==score.bpm});
 }
 
 // Positions, section markers and captions always use the original score
@@ -195,7 +207,7 @@ let override=0;
 const dial=$('tempo'),number=$('bpm'),restore=$('tempo-reset');
 function tempoFor(take){
   const base=take.score.bpm;
-  if(!take.rt||!take.x.bt_tempo_block)return base;
+  if(!take.rt||!take.x.bt_tempo_partition)return base;
   return Math.max(Math.ceil(base/2),Math.min(Math.floor(base*1.5),override||base));
 }
 function clock(t){
@@ -204,7 +216,7 @@ function clock(t){
 }
 function showTempo(){
   const base=score.bpm,bpm=tempoFor(session);
-  const enabled=!!(session.rt&&session.x.bt_tempo_block);
+  const enabled=!!(session.rt&&session.x.bt_tempo_partition);
   $('tempo-controls').hidden=$('tempo-help').hidden=!enabled;
   dial.min=number.min=Math.ceil(base/2);
   dial.max=number.max=Math.floor(base*1.5);
@@ -227,9 +239,92 @@ function setTempo(value){
   showTempo();
   if(before===bpm)return;
   change++;
-  playing?.tempo(bpm);
-  if(upcoming?.scheduled)upcoming.tempo(bpm);
+  requestTempo();
   paint();
+}
+// Set the next graph's origin in beats on the outgoing audio clock. A
+// slow device can miss the proposed handoff. Keep playing and retry from
+// a later beat with the already prepared instrument prototypes.
+function requestTempo(){
+  cancelTempo();
+  const old=playing;
+  if(!old||seeking){
+    const at=offset;
+    cancelPending();
+    seeking=!!old;
+    seekTimer=setTimeout(()=>prime(at),75);
+    return;
+  }
+  if(old.release.bpm===tempoFor(session)){
+    if(upcoming&&upcoming.release!==old.release)scheduleLoop();
+    return;
+  }
+  const request=tuning={};
+  $('tempo-controls').setAttribute('aria-busy','true');
+  tempoTimer=setTimeout(async()=>{
+    try{
+      const release=atTempo(session,tempoFor(session));
+      await release.preparing;
+      while(request===tuning&&playing===old){
+        let when,wrap;
+        const g=request.graph=graph(ctx,release,0,mask,ended,graphError,(start,limit)=>{
+          if(start!==undefined){
+            const ratio=old.release.bpm/release.bpm;
+            // Keep the switch on the same beat to within half a sample.
+            const shift=Math.ceil((ctx.currentTime+.15-when)*48000*ratio/128)*128;
+            for(let n=shift;n>0&&n<=limit;n+=128){
+              const at=start+n;
+              const time=Math.round(old.when*48000+at/ratio-old.origin)/48000;
+              if(time+.08>=old.endTime())break;
+              if(Math.abs(old.scoreAt(time)*48000*ratio-at)>.5)continue;
+              when=time;
+              return at;
+            }
+            return start;
+          }
+          when=nextBlock(ctx.currentTime+tempoLead);
+          wrap=when+.08>=old.endTime();
+          return wrap?0:Math.round(old.scoreAt(when)*old.release.bpm/release.bpm*48000);
+        });
+        await g.ready;
+        if(request!==tuning||playing!==old)return;
+        const margin=Math.max(.045,ctx.baseLatency||0);
+        if(wrap){
+          // Preserve an armed loop if there is no time left to replace it.
+          if(loop&&old.endTime()>ctx.currentTime+margin){
+            cancelLoop();
+            g.play(output,old.endTime(),mask,false,old.clock);
+            upcoming=g;
+            g.scheduled=true;
+            request.graph=null;
+          }
+          cancelTempo();
+          return;
+        }
+        const wait=when-ctx.currentTime-margin-.065;
+        if(wait>0)await new Promise(r=>setTimeout(r,wait*1000));
+        if(request!==tuning||playing!==old)return;
+        if(ctx.currentTime+margin>when){
+          g.dispose();
+          tempoLead=Math.min(4,Math.max(tempoLead*1.5,ctx.currentTime-when+tempoLead+.1));
+          continue;
+        }
+        tuning=null;
+        $('tempo-controls').removeAttribute('aria-busy');
+        tempoLead=Math.max(.23,tempoLead*.75);
+        g.followBeat=true;
+        activate(g,when);
+        return;
+      }
+    }catch(e){
+      if(request!==tuning)return;
+      cancelTempo();
+      override=old.release.bpm===score.bpm?0:old.release.bpm;
+      showTempo();
+      state('Could not change tempo · retry');
+      console.warn(e);
+    }
+  },turning||holding?130:48);
 }
 dial.oninput=()=>setTempo(dial.valueAsNumber);
 number.onfocus=()=>number.select();
@@ -239,6 +334,23 @@ number.oninput=()=>{
 number.onblur=()=>setTempo(number.value?number.valueAsNumber:tempoFor(session));
 number.onkeydown=e=>{if(e.key==='Enter')number.blur()};
 restore.onclick=dial.ondblclick=()=>setTempo(score.bpm);
+let holding=false;
+for(const [button,step] of [[$('slower'),-1],[$('faster'),1]]){
+  let hold,repeated=false;
+  const nudge=()=>setTempo(dial.valueAsNumber+step);
+  button.onpointerdown=e=>{
+    if(e.button!==0)return;
+    button.setPointerCapture(e.pointerId);
+    repeated=false;
+    hold=setTimeout(function repeat(){
+      holding=repeated=true;
+      nudge();
+      hold=setTimeout(repeat,100);
+    },380);
+  };
+  button.onlostpointercapture=()=>{clearTimeout(hold);holding=false};
+  button.onclick=e=>{if(!repeated||!e.detail)nudge();repeated=false};
+}
 let turning;
 dial.onpointerdown=e=>{
   if(e.button!==0||turning)return;
@@ -280,7 +392,11 @@ function status(){
 }
 function position(){
   if(!playing||seeking) return offset;
-  if(playing.release)return Math.min(duration,playing.frame/48000);
+  if(playing.release){
+    // Timelines and captions are indexed in the authored take's frames.
+    const at=playing.followBeat&&ctx.currentTime<playing.when?playing.scoreAt(ctx.currentTime):playing.frame/48000;
+    return Math.min(duration,Math.max(0,at*score.bpm/playing.release.bpm));
+  }
   const t=Math.max(0,ctx.currentTime-origin);
   return loop?t%duration:Math.min(duration,t);
 }
@@ -464,6 +580,7 @@ function monitor(action,bit){
     change++;
     playing?.monitor(mask);
     upcoming?.monitor(mask);
+    tuning?.graph?.monitor(mask);
     if(pending?.origin)prime(offset);
     paint();
     return;

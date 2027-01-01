@@ -5,6 +5,13 @@ import {fillHistory,historyPlan,replay} from './rt-time.mjs';
 
 export async function history(release,frame,selection,live=false){
   const {layout,load}=release;
+  if(release.tempo){
+    // The edited score has its own notes and circuit history. Rebuild a
+    // short lead-in at the new tempo, independently of the original take.
+    const count=Math.min(frame,12000);
+    const inputs=new Float32Array(new SharedArrayBuffer(count*release.layout.tracks.length*4));
+    return {base:frame-count,count,inputs,selection,fresh:true};
+  }
   const plan=historyPlan({layout,frame,selection,live});
   const interval=layout.seek.interval;
   const nearest=Math.floor(frame/interval)*interval;

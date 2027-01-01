@@ -20,9 +20,11 @@
       <div class="dial" title="Drag up or down to change tempo. Double-click to reset.">
         <input type="range" id="tempo" step="1" aria-label="Tempo in beats per minute">
       </div>
-      <label><input type="number" id="bpm" step="1" inputmode="numeric" aria-label="Set tempo in beats per minute"> BPM</label>
+      <button class="tempo-step" id="slower" aria-label="Decrease tempo by one BPM">−</button>
+      <label><input type="number" enterkeyhint="done" id="bpm" step="1" inputmode="numeric" aria-label="Set tempo in beats per minute"> BPM</label>
+      <button class="tempo-step" id="faster" aria-label="Increase tempo by one BPM">+</button>
       <button id="tempo-reset" aria-label="Reset tempo">
-        <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg><span>Reset</span>
       </button>
     </div>
     <div class="output">
@@ -73,7 +75,7 @@
     <dt>Show shortcuts</dt><dd>?</dd>
   </dl>
   <p>Select a track name to see its Blood code. M and S mute or solo tracks for playback and WAV export. The score stays read-only.</p>
-  <p id="tempo-help" hidden>Drag the dial up or down, use its arrow keys, or type a BPM. The curved arrow restores the original tempo. WAV export uses the tempo you choose.</p>
+  <p id="tempo-help" hidden>Drag the dial or type a BPM. On a phone, tap − or + for one beat per minute, or hold to keep adjusting. Reset restores the original tempo. The instruments play and export at the selected tempo.</p>
   <p>New scores load automatically during playback. The player keeps your place in beats.</p>
   <p>Vocals by <a href="https://github.com/AlexFloareaVT/Alex_Floarea_DS" target="_blank" rel="noopener">Alex Floarea</a> and <a href="https://chiaki.ch/en/character/chiaki" target="_blank" rel="noopener">CHiAKi</a> (DiffSinger) · <a href="/Voicebank.txt" target="_blank" rel="noopener">Credits</a></p>
 </dialog>

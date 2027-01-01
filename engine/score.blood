@@ -125,8 +125,9 @@ pub fn Score.tape(mut s: Score, lane: u64, bars: u64) {
     assert bars>0 && bars<=s.bars && s.tracks[lane].notes.is_empty()
     let exact = s.step()*(bars*s.beats*4).to_f64()*RATE
     let frames = (exact+0.5).to_u64()
-    // No drift at wrap points. Use a longer cycle for fractional bar lengths.
-    assert (frames.to_f64()-exact).abs()<0.00001
+    // Round the complete take once. A bar need not occupy a whole number
+    // of samples at an arbitrary live tempo.
+    assert frames>0
     s.tracks[lane].period = frames
 }
 

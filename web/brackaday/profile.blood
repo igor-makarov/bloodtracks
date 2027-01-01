@@ -12,21 +12,48 @@ pub fn mix_lanes(s: bloodtracks.Score, stems: [f32], mask: u32, mut bus: [f32]) 
     bloodtracks.mix_legacy(s,stems,mask,mut bus)
 }
 
-@export("bt_tempo_block")
-pub fn tempo_block(mut buf:[f32],target:u32,phase:u32,mode:u32)->u32 {
-    if buf.len()!=16642 || target>=8192 || phase>=1024 { return 0 }
-    bloodtracks.tempo_block(mut buf,target.to_u64(),phase.to_u64(),mode.to_u64())
-    1
+/// Changing tempo constructs the same score the native renderer would
+/// get from editing bpm in compose(). No state from a different BPM fits.
+@export("bt_tempo_frames")
+pub fn tempo_frames(bpm:u32)->u32 {
+    if bpm==0 { return 0 }
+    compose(bpm.to_u64()).frames().to_u32()
 }
 
-@export("bt_tempo_wav")
-pub fn tempo_wav(src:[f32],bpm:u32,mut dst:[u8])->u32 {
-    let s=render_score()
-    let tempo=bpm.to_u64()
-    if src.len()!=s.frames()*2 || tempo==0 || tempo*2<s.bpm || tempo*2>s.bpm*3 { return 0 }
-    let size=44+4*((s.frames()*s.bpm+tempo/2)/tempo)
-    if dst.len()!=size { return 0 }
-    let bytes=bloodtracks.tempo_wav(src,s.bpm,tempo)
-    for i in 0..size { dst[i]=bytes[i] }
-    size.to_u32()
+@export("bt_tempo_partition")
+pub fn tempo_partition(bpm:u32,mask:u32,external:u32,bank:[u8],seed:[f64],worker:u32)->u64 {
+    if bpm==0 { return 0 }
+    make_partition(compose(bpm.to_u64()),mask,external,bank,seed,worker)
+}
+
+@export("bt_tempo_checkpoint")
+pub fn tempo_checkpoint(bpm:u32,bank:[u8],mut dst:[f64])->u32 {
+    if bpm==0 { return 0 }
+    let seed=bloodtracks.realtime_checkpoint(compose(bpm.to_u64()),bank)
+    if seed.len()<=dst.len() {
+        for i in 0..seed.len() { dst[i]=seed[i] }
+    }
+    seed.len().to_u32()
+}
+
+@export("bt_score_wav")
+pub fn score_wav(bpm:u32,mask:u32,bank:[u8],mut dst:[u8])->u32 {
+    if bpm==0 { return 0 }
+    let s=compose(bpm.to_u64())
+    let n=s.frames()
+    if dst.len()!=44+n*4 { return 0 }
+    let rows=Vec.filled<f32>(s.storage(),0.0)
+    let start=0u64
+    for id in 0..s.tracks.len() {
+        let end=start+s.frames_on(id)
+        if mask & (1u32<<id.to_u32())!=0 {
+            render_lane(s,id,mut rows.items.slice_mut(start,end),bank)
+        }
+        start=end
+    }
+    let bus=Vec.filled<f32>(3*n,0.0)
+    mix_lanes(s,rows,mask,mut bus)
+    let bytes=bloodtracks.wav(bus,n)
+    for i in 0..bytes.len() { dst[i]=bytes[i] }
+    bytes.len().to_u32()
 }

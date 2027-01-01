@@ -35,7 +35,11 @@ pub fn rt_due(mask:u32)->u32 { bloodtracks.realtime_due(render_score(),mask).to_
 
 @export("bt_rt_partition")
 pub fn rt_partition(mask:u32,external:u32,bank:[u8],seed:[f64],worker:u32)->u64 {
-    let .Some(engine)=bloodtracks.Realtime.partition(render_score(),mask,external,bank,seed,worker!=0) else { return 0 }
+    make_partition(render_score(),mask,external,bank,seed,worker)
+}
+
+fn make_partition(s:bloodtracks.Score,mask:u32,external:u32,bank:[u8],seed:[f64],worker:u32)->u64 {
+    let .Some(engine)=bloodtracks.Realtime.partition(s,mask,external,bank,seed,worker!=0) else { return 0 }
     let holder:Vec<bloodtracks.Realtime>=Vec.with_capacity(1)
     holder.push(move engine)
     let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
@@ -140,12 +144,12 @@ pub fn rt_snapshot(handle:u64,mut dst:[f64])->u32 {
 }
 
 @export("bt_rt_locate")
-pub fn rt_locate(handle:u64,at:u32,data:[f64])->u32 {
+pub fn rt_locate(handle:u64,at:u32,data:[f64],fresh:u32=0)->u32 {
     let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
     match std.hot.try_box_lease<Vec<bloodtracks.Realtime>>(handle,key) {
         .Claimed { value } => {
             let (lease,holder)=move value
-            let ok=holder[0].locate(at.to_u64(),data)
+            let ok=holder[0].locate(at.to_u64(),data,fresh!=0)
             std.hot.box_restore<Vec<bloodtracks.Realtime>>(move lease,move holder)
             if ok { 1 } else { 0 }
         }

@@ -1,4 +1,3 @@
-import {tempoSize} from './tempo.mjs';
 import {fillHistory,locate} from './rt-time.mjs';
 // A single producer per instrument group. The audio thread never waits, takes
 // locks, or allocates packet objects. The cursor is in absolute frames, so
@@ -22,6 +21,9 @@ export function makeStream({mask,due},slots=SLOTS,origin=0){
 }
 // The user interface can read the consumer position without periodically
 // interrupting the audio thread with status requests and object creation.
+export function bufferedFrames(stream){
+  return Atomics.load(new Int32Array(stream.buffer,0,HEADER/4),WRITTEN)-stream.start;
+}
 export function streamClock(stream){
   const control=new Int32Array(stream.buffer,0,HEADER/4);
   return ()=>Atomics.load(control,READ);
@@ -40,7 +42,7 @@ export function closeStream(stream){
   Atomics.notify(c,READ);
 }
 
-export function openEngine(module,mask,external,bank,seed,worker=false){
+export function openEngine(module,mask,external,bank,seed,worker=false,tempo=0){
   const x=new WebAssembly.Instance(module).exports;
   x.__wasm_call_ctors();
   const copy=bytes=>{
@@ -51,23 +53,25 @@ export function openEngine(module,mask,external,bank,seed,worker=false){
     return p;
   };
   const bp=copy(bank),sp=copy(seed);
-  const handle=x.bt_rt_partition(mask,external,bp,bank?.byteLength||0,sp,(seed?.byteLength||0)/8,Number(worker));
+  const handle=tempo
+    ?x.bt_tempo_partition(tempo,mask,external,bp,bank?.byteLength||0,sp,(seed?.byteLength||0)/8,Number(worker))
+    :x.bt_rt_partition(mask,external,bp,bank?.byteLength||0,sp,(seed?.byteLength||0)/8,Number(worker));
   if(bp)x.blood_free(bp,bank.byteLength);
   if(sp)x.blood_free(sp,seed.byteLength);
   if(!handle)throw Error('Unsupported instrument selection');
   return {x,handle};
 }
 
-export function produce({module,stream,length,seed,bank,history,state,instrument},ready,prepared=()=>{}){
+export function produce({module,stream,length,seed,bank,history,state,instrument,tempo},ready,prepared=()=>{}){
   const {mask,buffer,start,ids,slots}=stream;
   const ctrl=new Int32Array(buffer,0,HEADER/4);
   try{
-    const {x,handle}=instrument||openEngine(module,mask,0,bank,seed,true);
+    const {x,handle}=instrument||openEngine(module,mask,0,bank,seed,true,tempo);
     const size=ids.length*QUANTUM,ptr=x.blood_alloc(size*4,16);
     if(!ptr)throw Error('Cannot allocate instrument scratch space');
     // A cold jump can land directly on the busiest beat. Fill the
     // bounded input ring before switching off the outgoing graph.
-    const required=Math.min(history?SLOTS:96,slots);
+    const required=Math.min(history&&!history.fresh?SLOTS:96,slots);
     if(history){
       fillHistory({x,handle},ids,ptr,history,state);
       prepared();
@@ -138,10 +142,10 @@ export class StreamInput {
 }
 
 export class LiveMix {
-  constructor({module,mask,bank,seed,length,streams=[],origin=0,bus,bpm}){
+  constructor({module,mask,bank,seed,length,streams=[],origin=0,bus,tempo}){
     this.inputs=streams.map(stream=>new StreamInput(stream,length));
     const outside=streams.reduce((m,s)=>m|s.mask,0);
-    const {x,handle}=openEngine(module,mask,outside,outside===mask?null:bank,outside===mask?null:seed);
+    const {x,handle}=openEngine(module,mask,outside,outside===mask?null:bank,outside===mask?null:seed,false,tempo);
     this.x=x;this.handle=handle;
     if(origin)locate(this,origin,bus);
     this.capacity=1024;
@@ -150,11 +154,6 @@ export class LiveMix {
     this.size=channels(mask).length*QUANTUM;
     this.pIn=x.blood_alloc(this.size*4,16);
     if(!this.pL||!this.pR||!this.pIn)throw Error('Output scratch allocation failed');
-    // Reserve the tempo window before binding any views of WASM memory.
-    if(bpm&&x.bt_tempo_block){
-      this.tempoPtr=x.blood_alloc(tempoSize*4,16);
-      if(!this.tempoPtr)throw Error('Tempo window allocation failed');
-    }
     this.memory=x.memory.buffer;
     this.input=new Float32Array(this.memory,this.pIn,this.size);
     this.input.fill(0);

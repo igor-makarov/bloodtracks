@@ -1,6 +1,7 @@
 // Freeze the physical initial conditions and lightweight transport metadata
 // with this exact build. Repeated strikes are cached independently of the score.
 import {readFileSync,writeFileSync} from 'node:fs';
+import {prepareTempos} from './prepare-tempos.mjs';
 import {prepareStrikes} from './prepare-strikes.mjs';
 import {prepareSeeks} from './prepare-seeks.mjs';
 import assert from 'node:assert/strict';
@@ -43,6 +44,7 @@ assert(count<=capacity);
 writeFileSync(dst+'/rt-state.bin',new Uint8Array(x.memory.buffer,seed,count*8));
 const layout={mask,length,tracks,groups};
 const bundle={dst,module,seed:readFileSync(dst+'/rt-state.bin'),bank,layout,score};
+if(x.bt_tempo_checkpoint&&process.env.BLOODTRACKS_TEMPO_CACHE==='1')await prepareTempos(bundle);
 prepareStrikes(bundle);
 layout.seek=prepareSeeks(bundle);
 writeFileSync(dst+'/rt-score.json',JSON.stringify(layout)+'\n');

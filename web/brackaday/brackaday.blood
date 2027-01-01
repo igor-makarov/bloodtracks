@@ -2,11 +2,13 @@
 /// Bars are zero-based. The beat named in chant() is the vowel, not the breath.
 namespace demo
 
-pub fn compose() -> bloodtracks.Score {
+pub fn compose(bpm: u64 = 0) -> bloodtracks.Score {
     let s = bloodtracks.Score {
         title: "Brackaday!", credit: "Coupe de Voom · Take 19",
         bpm: 144, bars: 72, seed: 6027, master: 0.955, warmth: 0.78
     }
+    // Resolve the transport override before scheduling even the first hit.
+    if bpm!=0 { s.bpm=bpm }
     // The caller stands between the piano and the guitar. The crowd
     // answers from the left and the failing engine coughs on the right.
     let lead = s.track("Caller", .Speech,      0.860,  0.000, 0.189)

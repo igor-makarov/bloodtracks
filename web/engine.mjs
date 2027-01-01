@@ -26,10 +26,10 @@ export async function openStudio(bytes,voices) {
     if(!x.bt_mix(rows,samples,mask,bus,3*n)) throw Error('Invalid output buffer');
     return new Float32Array(memory(),bus,2*n);
   }
-  function wav(bpm=score.bpm) {
-    const size=Math.round(n*score.bpm/bpm)*4+44, p=alloc(size);
+  function wav() {
+    const size=n*4+44, p=alloc(size);
     try {
-      const written=bpm===score.bpm?x.bt_wav(bus,n*2,p,size):x.bt_tempo_wav(bus,n*2,bpm,p,size);
+      const written=x.bt_wav(bus,n*2,p,size);
       if(written!==size) throw Error('WAV encoding failed.');
       return new Uint8Array(memory(),p,size).slice();
     } finally { x.blood_free(p,size) }
@@ -48,4 +48,17 @@ export function readScore(x){
       capacity=len;
     }finally{x.blood_free(info,size)}
   }
+}
+
+// The export worker receives the selected BPM at click time. Blood
+// schedules, synthesizes and mixes the whole score at that tempo.
+export async function scoreWav(bytes,voices,bpm,mask){
+  const {instance:{exports:x}}=await WebAssembly.instantiate(bytes);
+  x.__wasm_call_ctors();
+  const size=x.bt_tempo_frames(bpm)*4+44;
+  const bank=x.blood_alloc(voices.byteLength,16),dst=x.blood_alloc(size,16);
+  if(!bank||!dst)throw Error('Not enough memory for WAV export');
+  new Uint8Array(x.memory.buffer,bank,voices.byteLength).set(new Uint8Array(voices));
+  if(x.bt_score_wav(bpm,mask,bank,voices.byteLength,dst,size)!==size)throw Error('WAV export failed');
+  return new Uint8Array(x.memory.buffer,dst,size).slice();
 }

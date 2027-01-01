@@ -1,5 +1,4 @@
 import {LiveMix} from './rt-stream.mjs';
-import {Tempo} from './tempo.mjs';
 
 class BloodRealtime extends AudioWorkletProcessor {
   constructor({processorOptions:options}){
@@ -13,19 +12,14 @@ class BloodRealtime extends AudioWorkletProcessor {
     try{
       if(sampleRate!==48000)throw Error('The direct engine requires 48 kHz');
       this.mix=new LiveMix(options);
-      this.tempo=new Tempo(this.mix,options.length,options.bpm||1);
+      this.bpm=options.bpm;
       this.clock=options.clock;
       this.port.onmessage=({data})=>{
         if(data.type==='play'){
           this.start=data.at||0;
           this.previous=data.previous;
-          this.tempo.set(data.bpm);
           this.playing=true;
           this.notify=!!data.notify;
-        }
-        if(data.type==='tempo'&&!this.draining){
-          this.tempo.set(data.bpm);
-          this.changed=true;
         }
         if(data.type==='pause')this.playing=false;
         if(data.type==='mask')this.mask=data.mask&options.mask;
@@ -37,29 +31,28 @@ class BloodRealtime extends AudioWorkletProcessor {
   }
   report(){
     const m=this.mix;
-    this.port.postMessage({type:'status',frame:Math.round(this.tempo.frame),playing:this.playing,
+    this.port.postMessage({type:'status',frame:Math.min(this.length,m.frame),playing:this.playing,
       allocations:m.allocations(),minimumSpareMs:m.minimumSpareMs(),underruns:m.underruns,fault:m.fault});
   }
   process(inputs,outputs){
     if(this.disposed)return false;
     const output=outputs[0],n=output[0].length;
     if(!this.playing)return true;
-    // A dial move can retime an already armed loop. Follow its live
-    // deadline on the audio thread until the very first sample.
+    // Follow the outgoing graph until the exact loop boundary.
     if(this.previous)this.start=Atomics.load(this.previous,1)||this.start;
     if(currentFrame+n<=this.start)return true;
-    const t=this.tempo;
-    if(this.notify||this.changed){
-      if(this.notify)this.delay=Math.max(0,this.start-currentFrame);
+    const m=this.mix;
+    const remaining=Math.max(0,this.length-m.frame);
+    if(this.notify){
+      this.delay=Math.max(0,this.start-currentFrame);
       const at=currentFrame+this.delay;
-      if(this.clock)Atomics.store(this.clock,1,at+t.remaining);
-      this.port.postMessage({type:this.notify?'started':'timing',at,frame:t.frame,bpm:t.bpm});
-      this.notify=this.changed=false;
+      if(this.clock)Atomics.store(this.clock,1,at+remaining);
+      this.port.postMessage({type:'started',at,frame:m.frame,bpm:this.bpm});
+      this.notify=false;
       this.previous=null;
     }
-    const remaining=t.remaining;
-    const ok=!remaining||t.pull(this.mask,output[0],output[1]);
-    if(this.clock)Atomics.store(this.clock,0,Math.round(t.frame));
+    const ok=!remaining||m.pull(this.mask,output[0],output[1]);
+    if(this.clock)Atomics.store(this.clock,0,Math.min(this.length,m.frame));
     if(this.delay){
       // Shift by a fixed fraction of a block. Save the tail in a circular
       // delay so the next processor begins exactly after the final sample.

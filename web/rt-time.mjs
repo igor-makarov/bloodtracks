@@ -13,12 +13,12 @@ export function snapshot({x,handle}){
     }finally{x.blood_free(p,size)}
   }
 }
-export function locate({x,handle},at,state){
+export function locate({x,handle},at,state,fresh=false){
   const n=state?.length||0,p=n?x.blood_alloc(n*8,16):0;
   if(n&&!p)throw Error('Cannot allocate checkpoint');
   try{
     if(n)new Float64Array(x.memory.buffer,p,n).set(state);
-    if(!x.bt_rt_locate(handle,at,p,n))throw Error('Checkpoint does not match the instrument');
+    if(!x.bt_rt_locate(handle,at,p,n,Number(fresh)))throw Error('Checkpoint does not match the instrument');
   }finally{if(p)x.blood_free(p,n*8)}
 }
 
@@ -53,7 +53,7 @@ export function historyPlan({layout,frame,selection,live=true}){
 export function fillHistory(engine,ids,p,plan,state){
   const {x,handle}=engine;
   const {base,count,inputs}=plan;
-  if(base)locate(engine,base,state);
+  if(base)locate(engine,base,state,plan.fresh);
   for(let pos=0;pos<count;pos+=128){
     const n=Math.min(128,count-pos);
     if(!x.bt_rt_sources(handle,p,ids.length*n,n))throw Error('Cannot reconstruct instrument history');

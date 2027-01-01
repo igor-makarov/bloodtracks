@@ -64,12 +64,17 @@ fn CircuitState.lane(mut c:CircuitState,mut lane:DirectLane,frame:u64) {
     let at=frame.to_i64()
     for t in mut lane.guitar.takes {
         if at<=t.start || at>=t.end || frame<=t.from_frame { continue }
-        c.circuit(mut t.voice)
+        if c.load && c.data.is_empty() {
+            // Keep the free-running tremolo on the same phase even when
+            // the edited take has no saved amplifier at this position.
+            let turns=(at-t.start).to_f64()*t.voice.amp.amp.speed/RATE
+            t.voice.amp.flutter.phase=turns-turns.floor()
+        } else { c.circuit(mut t.voice) }
         if c.load { t.voice.notes.locate((at-t.start).to_u64(),std.num.max(0i64,-t.start).to_u64()) }
     }
     for t in mut lane.piano.takes {
         if at<=t.start || at>=t.end { continue }
-        c.board(mut t.voice.board)
+        if !c.load || !c.data.is_empty() { c.board(mut t.voice.board) }
         if c.load { t.voice.keys.locate((at-t.start).to_u64(),std.num.max(0i64,-t.start).to_u64()) }
     }
     if !c.load { return }
@@ -103,14 +108,21 @@ pub fn Realtime.snapshot(mut s:Realtime,mut dst:[f64])->u64 {
 
 /// Restore only onto a pristine partition of the same release. A mixer with
 /// no saved history is used when reconstructing a different monitoring mask.
-pub fn Realtime.locate(mut s:Realtime,at:u64,data:[f64])->bool {
+pub fn Realtime.locate(mut s:Realtime,at:u64,data:[f64],fresh:bool=false)->bool {
     if s.frame!=0 || at>=s.frames { return false }
     if !data.is_empty() {
         if data.len()<3 || data[0]!=at.to_f64() || data[1]!=s.enabled.to_f64() || data[2]!=s.external.to_f64() { return false }
         let c=CircuitState { data:data.to_vec(),load:true,pos:3 }
         c.walk(mut s,at)
         if c.pos!=data.len() { return false }
-    } else if s.external!=s.enabled { return false }
+    } else if s.external!=s.enabled {
+        // A live tempo has no precomputed circuit snapshots. Locate active
+        // notes by age, then let the producer run the recent audio through
+        // its own board, amp and room before the fader opens.
+        if !fresh { return false }
+        let c=CircuitState { load:true }
+        c.walk(mut s,at)
+    }
     s.frame=at
     while s.frame>=s.ends[s.bar] { s.bar+=1 }
     true
