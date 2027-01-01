@@ -1,0 +1,175 @@
+/// Opt-in adapter between Bloodtracks' absolute-frame lanes and blood-sound.
+/// The workbench retains its fixed-rate dry mono stems and legacy mixer.
+namespace bloodtracks
+
+pub struct SoundLane {
+    id: str = ""
+    tuning_cents: f32 = 0.0
+    warm: f32 = 0.65
+    grit: f32 = 0.25
+    bright: f32 = 0.55
+    room: f32 = 0.0
+    dry: bool = true
+    drums: sounds.DrumKitSpec = sounds.DrumKitSpec { room: 0.0 }
+    piece: sounds.DrumPiece = .Kick
+    foley: sounds.SfxRenderOptions = sounds.SfxRenderOptions {}
+    pedals: Vec<sounds.PedalEvent> = []
+    // Optional complete expressive timeline (catalog instruments, not Score-only synths).
+    timeline: Option<sounds.Timeline> = .None
+}
+
+/// All catalog instruments, including virtual analog, FM and Score synths.
+pub fn Score.sound_track(mut s: Score, name: str, id: str, gain: f64, pan: f64 = 0.0, send: f64 = 0.0) -> u64 {
+    assert sounds.is_known_instrument(id)
+    let lane = s.track(name,.Sound,gain,pan,send)
+    s.tracks[lane].sound.id = id.clone()
+    lane
+}
+
+/// One named procedural Foley preset. Each note is one cue; its gate is the duration.
+pub fn Score.foley_track(mut s: Score, name: str, id: str, gain: f64, pan: f64 = 0.0, send: f64 = 0.0) -> u64 {
+    assert sounds.sfx_catalog_find(id).is_some()
+    let lane = s.track(name,.SoundFoley,gain,pan,send)
+    s.tracks[lane].sound.id = id.clone()
+    lane
+}
+
+/// One drum piece per lane, with all upstream styles available. Use the existing grid/put API.
+pub fn Score.drum_track(mut s: Score, name: str, style: sounds.DrumKitStyle, piece: sounds.DrumPiece, gain: f64, pan: f64 = 0.0, send: f64 = 0.0) -> u64 {
+    let lane = s.track(name,.SoundDrum,gain,pan,send)
+    s.tracks[lane].sound.drums.style = style
+    s.tracks[lane].sound.piece = piece
+    s.tracks[lane].sound.id = piece.name()
+    lane
+}
+
+/// Sustain in sixteenth-note positions, stored as seconds for the upstream timeline.
+pub fn Score.pedal(mut s: Score, lane: u64, at: f64, to: f32) {
+    assert s.tracks[lane].patch==.Sound && at>=0.0 && to>=0.0 && to<=1.0
+    s.tracks[lane].sound.pedals.push(sounds.PedalEvent { at_s: at*s.step(), to })
+}
+
+pub fn patch_label(t: Track) -> str {
+    if t.patch==.Sound || t.patch==.SoundFoley || t.patch==.SoundDrum { t.sound.id.clone() }
+    else { std.text.show(t.patch) }
+}
+
+/// Keep the authoritative mono stem ABI; upstream instruments are stereo.
+priv fn sound_mono(buf: sounds.AudioBuffer, mut dst: [f32]) {
+    assert buf.sample_rate==48000u32 && buf.frames()==dst.len()
+    for i in 0..dst.len() {
+        dst[i]=0.5*(buf.samples[2*i]+buf.samples[2*i+1])
+    }
+}
+
+priv fn sound_velocity(e: Event) -> f32 { std.f32.clamp(e.gain.to_f32(),0.0,1.0) }
+
+priv fn sound_take(t: Track, mut dst: [f32], bpm: u64, seed: u64) {
+    let rate = sounds.SampleRate.studio()
+    let dur = dst.len().to_f64()/RATE
+    let lane_seed = seed+t.stream*1103
+    if t.patch==.Sound {
+        if t.sound.timeline is .Some(timeline) {
+            let spec=sounds.CatalogRenderSpec { rate, bpm:bpm.to_f32(), seed:lane_seed,
+                tuning_cents:t.sound.tuning_cents, dry:t.sound.dry }
+            let buf=sounds.catalog_render(t.sound.id,timeline,dur,spec) catch { _ => { assert false; return } }
+            sound_mono(buf,mut dst)
+            return
+        }
+        let notes: Vec<sounds.SynthNote> = []
+        for e in t.notes {
+            notes.push(sounds.SynthNote { at_s: e.start.to_f64()/RATE, dur_s: e.gate,
+                midi: e.midi.to_f32(), vel: sound_velocity(e) })
+        }
+        let spec = sounds.SynthRenderSpec { rate, bpm: bpm.to_f32(), seed: lane_seed,
+            tuning_cents: t.sound.tuning_cents, warm: t.sound.warm, grit: t.sound.grit,
+            bright: t.sound.bright, room: t.sound.room, dry: t.sound.dry }
+        let buf = sounds.render_instrument_notes(t.sound.id,notes,t.sound.pedals,dur,spec) catch {
+            _ => { assert false; return }
+        }
+        sound_mono(buf,mut dst)
+    } else if t.patch==.SoundDrum {
+        let hits: Vec<sounds.DrumHit> = []
+        for e in t.notes {
+            hits.push(sounds.DrumHit { at_s: e.start.to_f64()/RATE, vel: sound_velocity(e), piece: t.sound.piece,
+                pan: 0.0, openness: if e.gate>0.14 { 1.0 } else { -1.0 } })
+        }
+        let spec = t.sound.drums
+        spec.seed = lane_seed
+        sound_mono(sounds.render_drum_kit(hits,dur,rate,spec),mut dst)
+    } else {
+        for e in t.notes {
+            if e.start>=dst.len() { continue }
+            let opts=t.sound.foley
+            opts.vel = sound_velocity(e)
+            opts.seed = e.seed
+            opts.dur_s = e.gate.to_f32()
+            if sounds.render_sfx_by_id(t.sound.id,opts,rate) is .Some(buf) {
+                let count = std.num.min(buf.frames(),dst.len()-e.start)
+                for i in 0..count { dst[e.start+i] += 0.5*(buf.samples[2*i]+buf.samples[2*i+1]) }
+            } else { assert false }
+        }
+    }
+}
+
+/// Effect chains use the same zero-allocation 64-frame kernel as the upstream DAW plugins.
+/// Compensate declared latency and trim to the authored song/stem length.
+priv fn sound_fx(fx: sounds.ChainSpec, mut audio: sounds.AudioBuffer, bpm: u64, seed: u64) {
+    let chain = sounds.Chain.from_spec(fx)
+    chain.prepare(sounds.StreamSpec { seed })
+    let n=audio.frames()
+    let delay=chain.latency().to_u64()
+    let end=n+delay
+    chain.prepare_duration(end)
+    let block=sounds.StereoBlock {}
+    let key=sounds.StereoBlock {}
+    let frame: u64=0
+    while frame<end {
+        let count=std.num.min(64u64,end-frame)
+        block.clear()
+        for i in 0..count {
+            if frame+i<n {
+                block.l[i]=audio.samples[2*(frame+i)]
+                block.r[i]=audio.samples[2*(frame+i)+1]
+            }
+        }
+        chain.process(sounds.ProcessContext { frame, hi:count, bpm:bpm.to_f32() },key,mut block)
+        for i in 0..count {
+            if frame+i>=delay {
+                let dest=frame+i-delay
+                audio.samples[2*dest]=block.l[i]
+                audio.samples[2*dest+1]=block.r[i]
+            }
+        }
+        frame+=count
+    }
+}
+
+priv fn sound_mono_fx(mut dst: [f32], fx: sounds.ChainSpec, bpm: u64, seed: u64) {
+    let buf=sounds.AudioBuffer.silent(48000u32,dst.len())
+    for i in 0..dst.len() { buf.samples[2*i]=dst[i]; buf.samples[2*i+1]=dst[i] }
+    sound_fx(fx,mut buf,bpm,seed)
+    sound_mono(buf,mut dst)
+}
+
+priv fn sound_master_fx(mut bus: [f32], n: u64, fx: sounds.ChainSpec, bpm: u64, seed: u64) {
+    let buf=sounds.AudioBuffer.silent(48000u32,n)
+    for i in 0..n { buf.samples[2*i]=bus[i]; buf.samples[2*i+1]=bus[n+i] }
+    sound_fx(fx,mut buf,bpm,seed)
+    // The WAV and browser contracts require finite, bounded output even with a hot FX rack.
+    for i in 0..n {
+        let l=buf.samples[2*i]; let r=buf.samples[2*i+1]
+        bus[i]=if l.is_finite() { std.f32.clamp(l,-0.999,0.999) } else { 0.0 }
+        bus[n+i]=if r.is_finite() { std.f32.clamp(r,-0.999,0.999) } else { 0.0 }
+    }
+}
+
+/// True if a composition needs the extended renderer. The lean player rejects
+/// it instead of silently substituting a patch or ignoring an effect.
+pub fn Score.uses_sound(s: Score) -> bool {
+    if !s.effects.stages.is_empty() || s.sound_room.is_some() { return true }
+    for t in s.tracks {
+        if t.patch==.Sound || t.patch==.SoundDrum || t.patch==.SoundFoley || !t.effects.stages.is_empty() { return true }
+    }
+    false
+}

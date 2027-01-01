@@ -56,7 +56,7 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
     let n = s.frames()
     std.sys.Stdio.write_out("${s.title} / ${s.bpm} BPM / ${s.bars} bars / ${n} frames at 48000 Hz\n")?
     for t in s.tracks {
-        let voice = std.text.show(t.patch)
+        let voice = bloodtracks.patch_label(t)
         std.sys.Stdio.write_out("${t.name}  ${voice}  ${t.notes.len()} events\n")?
     }
     if name == "inspect" { return 0u8 }
@@ -69,7 +69,7 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
     let start: u64 = 0
     for id in 0..s.tracks.len() {
         let end = start+s.frames_on(id)
-        bloodtracks.render_with_bank(s,id,mut rows.items.slice_mut(start,end),bank)
+        render_lane(s,id,mut rows.items.slice_mut(start,end),bank)
         let peak: f32 = 0.0
         for j in start..end {
             let x = rows[j]
@@ -83,7 +83,7 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
         }
     }
     let bus = Vec.filled<f32>(3*n,0.0)
-    bloodtracks.mix(s,rows,0xffffffffu32,mut bus)
+    mix_lanes(s,rows,0xffffffffu32,mut bus)
     let peak: f32 = 0.0
     let power: f64 = 0.0
     for j in 0..n*2 {

@@ -6,7 +6,7 @@ work=$(mktemp -d)
 other="$work/project"
 trap 'rm -rf "$work"' EXIT
 mkdir "$other"
-cp -R engine licenses tools web workspace.blood "$other"
+cp -R engine licenses tools web workspace.blood package.lock "$other"
 (
   cd "$other"
   python3 - <<'PY'

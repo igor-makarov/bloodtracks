@@ -1,5 +1,8 @@
 Package {
     name: "bloodtracks"
-    version: "0.15.0"
+    version: "0.16.0"
     caps: []
+    deps: [
+        Dep { name: "sounds", source: .Git { url: "https://github.com/anomalyco/blood-sound.git", rev: "df22d7e08b260a617e4376d73faba67f88d277b0", path: "pkg/sounds" } }
+    ]
 }

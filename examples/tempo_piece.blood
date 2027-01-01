@@ -1,0 +1,34 @@
+/// Standalone upstream Piece example: changing meter and tempo, authored
+/// expression and automation. Render with tools/render-piece.sh.
+namespace piece_demo
+
+pub fn main() -> u8 fails { sounds.SoundError, std.sys.IoError } {
+    provide { std.sys.Host } {
+        let clock=sounds.BeatClock.new(108.0,3)
+        clock.tempo_ease(1,2.0,84.0,.InOutSine)
+        clock.meter(2,3u8,4u8)
+        let keys=sounds.PartBuilder.new("Keys","rhodes_mk1")
+        keys.motif(0.0,sounds.Motif.chord([50u8,57u8,64u8],3.1,0.64).chord_roll(0.02,-0.03))
+        keys.motif(4.0,sounds.Motif.chord([53u8,60u8,67u8],2.5,0.61))
+        keys.motif(8.0,sounds.Motif.chord([55u8,62u8,69u8],2.1,0.56))
+        let pedal=sounds.PianoRig.new()
+        pedal.pedal_change(0.0,0.1,0.7)
+        pedal.sustain.set(10.5,0.0)
+        keys.piano_rig(pedal)
+        keys.mix.pan.set(0.0,-0.25)
+        keys.mix.gain_db.set(0.0,-5.0)
+        let bass=sounds.PartBuilder.mono_part("Bass","upright_bass")
+        bass.note(0.0,2.0,38u8,0.6)
+        bass.note(4.0,2.0,41u8,0.6)
+        bass.note(8.0,1.8,43u8,0.55)
+        let piece=sounds.Piece.new("Tempo study",move clock)
+        piece.tail_s=1.0
+        piece.add_part(move keys)
+        piece.add_part(move bass)
+        let buf=piece.render(sounds.SampleRate.studio())?
+        let args=std.os.args()
+        let output=if args.is_empty() { "piece.wav" } else { args[0].clone() }
+        std.sys.Fs.write(output,sounds.encode_wav_i24(buf))?
+        0u8
+    }
+}

@@ -1,0 +1,45 @@
+/// Optional shared acoustic stage. Original stereo mix is left exactly alone at mix zero.
+namespace bloodtracks
+
+pub struct SoundRoom {
+    spec: sounds.Room3dSpec
+    sources: Vec<sounds.StageSource>
+    mics: Vec<sounds.StageMic>
+    mix: f32 = 0.35
+    measured: Option<sounds.MeasuredIr> = .None
+    measured_mix: f32 = 0.35
+}
+
+/// Authored sources correspond to lane indices, not to the current audible subset.
+/// This preserves source placement when auditioning another set of lanes.
+priv fn sound_room_mix(s: Score, stems: [f32], mask: u32, mut bus: [f32], config: SoundRoom) {
+    assert config.sources.len()==s.tracks.len() && !config.mics.is_empty()
+    let wet=std.f32.clamp(config.mix,0.0,1.0)
+    if wet==0.0 { return }
+    let room=sounds.Room3d.new(config.spec)
+    room.prepare(sounds.SampleRate.studio(),config.sources,config.mics)
+    if config.measured is .Some(ir) { room.set_measured_ir(ir,config.measured_mix,0.0) }
+    let offsets: Vec<u64> = []
+    let offset: u64=0
+    for lane in 0..s.tracks.len() { offsets.push(offset); offset+=s.frames_on(lane) }
+    let input=Vec.filled<f32>(s.tracks.len(),0.0)
+    let n=s.frames()
+    for bar in 0..s.bars {
+        let start=bar_frame(s,bar)
+        let end=bar_frame(s,bar+1)
+        for i in start..end {
+            for lane in 0..s.tracks.len() {
+                if mask & (1u32 << lane.to_u32())==0u32 { input[lane]=0.0; continue }
+                let t=s.tracks[lane]
+                let now=t.level_at(bar)
+                let next=if bar+1<s.bars { t.level_at(bar+1) } else { now }
+                input[lane]=stems[offsets[lane]+i%s.frames_on(lane)]*t.gain.to_f32()
+                    *channel_gain(now,next,end-i)*tail_gain(t.cutoff,i)
+            }
+            let (l,r)=room.process_frame(input)
+            let fade=std.f32.min(1.0,(n-i-1).to_f32()/2400.0)
+            bus[i]=std.f32.clamp(bus[i]*(1.0-wet)+master(l*s.master.to_f32())*fade*wet,-0.999,0.999)
+            bus[n+i]=std.f32.clamp(bus[n+i]*(1.0-wet)+master(r*s.master.to_f32())*fade*wet,-0.999,0.999)
+        }
+    }
+}
