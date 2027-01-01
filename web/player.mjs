@@ -69,16 +69,19 @@ function scheduleLoop(){
   cancelLoop();
   if(!loop||!playing?.release)return;
   const old=playing;
-  const end=old.when+(score.frames-old.origin)/48000;
+  old.onTiming=()=>{
+    if(loop&&playing===old&&!upcoming)scheduleLoop();
+  };
+  const end=old.endTime();
   loopTimer=setTimeout(async()=>{
     if(!loop||playing!==old)return;
     const g=upcoming=graph(ctx,session.rt,0,mask,ended,graphError);
     try{
       await g.ready;
       if(upcoming!==g||playing!==old)return;
-      const when=old.when+(score.frames-old.origin)/48000;
+      const when=old.endTime();
       if(when<ctx.currentTime){cancelLoop();return}
-      g.play(output,when,mask,false);
+      g.play(output,when,mask,false,tempoFor(session),old.clock);
       g.scheduled=true;
     }catch(e){if(g===upcoming){cancelLoop();console.warn(e)}}
   },Math.max(0,(end-ctx.currentTime-3)*1000));
@@ -89,7 +92,7 @@ function activate(g,when){
   pending=null;
   queued=seeking=false;
   offset=g.origin/48000;
-  g.play(output,when,mask);
+  g.play(output,when,mask,true,tempoFor(session));
   if(old?.release)old.finish(when);
   else if(old)release(when);
   playing=g;
@@ -147,7 +150,7 @@ async function installRealtime(next){
   const id=change,old=playing,selection=maskFor(next);
   const oldMask=mask,rate=score.bpm/next.score.bpm;
   const when=old?nextBlock(ctx.currentTime+handoverLead):0;
-  const elapsed=old?.release?old.origin/48000+when-old.when:old?when-origin:offset;
+  const elapsed=old?.release?old.scoreAt(when):old?when-origin:offset;
   if(old&&elapsed>=duration)throw Error('Waiting for the next pass');
   const at=Math.round(elapsed*rate*48000)%next.score.frames;
   const g=graph(contextForPlayback(),next.rt,at,selection.mask,ended,graphError);
@@ -166,7 +169,7 @@ async function installRealtime(next){
     // highlighting can hold the UI thread past the scheduled beat.
     if(old){
       cancelLoop();
-      g.play(output,when,selection.mask);
+      g.play(output,when,selection.mask,true,tempoFor(next));
       if(old.release)old.finish(when);
       else release(when);
       playing=g;
@@ -183,10 +186,78 @@ function exportRealtime(){
   const finish=()=>w.terminate();
   w.onerror=e=>{finish();fail(Error(e.message||'WAV export failed'))};
   w.onmessage=({data})=>{finish();accept(data)};
-  w.postMessage({type:'export',bytes:session.rt.bytes,voices:session.rt.bank,mask});
+  w.postMessage({type:'export',bytes:session.rt.bytes,voices:session.rt.bank,mask,bpm:tempoFor(session)});
 }
 
-const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t)%60).padStart(2,'0');
+// Positions, section markers and captions always use the original score
+// clock. Only the time labels show seconds at the selected tempo.
+let override=0;
+const dial=$('tempo'),number=$('bpm'),restore=$('tempo-reset');
+function tempoFor(take){
+  const base=take.score.bpm;
+  if(!take.rt||!take.x.bt_tempo_block)return base;
+  return Math.max(Math.ceil(base/2),Math.min(Math.floor(base*1.5),override||base));
+}
+function clock(t){
+  const seconds=Math.floor(t*score.bpm/tempoFor(session));
+  return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+}
+function showTempo(){
+  const base=score.bpm,bpm=tempoFor(session);
+  const enabled=!!(session.rt&&session.x.bt_tempo_block);
+  $('tempo-controls').hidden=$('tempo-help').hidden=!enabled;
+  dial.min=number.min=Math.ceil(base/2);
+  dial.max=number.max=Math.floor(base*1.5);
+  dial.value=bpm;
+  dial.setAttribute('aria-valuetext',bpm+' BPM');
+  dial.parentElement.style.setProperty('--arc',270*(bpm-dial.min)/(dial.max-dial.min)+'deg');
+  if(number.valueAsNumber!==bpm)number.value=bpm;
+  restore.disabled=bpm===base;
+  restore.title='Reset tempo to '+base+' BPM';
+  restore.setAttribute('aria-label',restore.title);
+  if(screen)$('meta').firstElementChild.textContent=bpm+' BPM';
+  $('total').textContent=$('end').textContent=clock(duration);
+  $('scrub').removeAttribute('aria-valuetext');
+}
+function setTempo(value){
+  if(!session?.rt)return;
+  const before=tempoFor(session);
+  const bpm=Math.max(+dial.min,Math.min(+dial.max,Math.round(value)));
+  override=bpm===score.bpm?0:bpm;
+  showTempo();
+  if(before===bpm)return;
+  change++;
+  playing?.tempo(bpm);
+  if(upcoming?.scheduled)upcoming.tempo(bpm);
+  paint();
+}
+dial.oninput=()=>setTempo(dial.valueAsNumber);
+number.onfocus=()=>number.select();
+number.oninput=()=>{
+  if(number.value&&number.validity.valid)setTempo(number.valueAsNumber);
+};
+number.onblur=()=>setTempo(number.value?number.valueAsNumber:tempoFor(session));
+number.onkeydown=e=>{if(e.key==='Enter')number.blur()};
+restore.onclick=dial.ondblclick=()=>setTempo(score.bpm);
+let turning;
+dial.onpointerdown=e=>{
+  if(e.button!==0||turning)return;
+  e.preventDefault();
+  dial.focus({preventScroll:true});
+  dial.setPointerCapture(e.pointerId);
+  turning={id:e.pointerId,x:e.clientX,y:e.clientY,bpm:dial.valueAsNumber};
+};
+dial.onpointermove=e=>{
+  if(turning?.id!==e.pointerId)return;
+  const dx=e.clientX-turning.x,dy=turning.y-e.clientY;
+  setTempo(turning.bpm+(Math.abs(dx)>Math.abs(dy)?dx:dy)/(e.shiftKey?6:2));
+};
+dial.onlostpointercapture=()=>{turning=null};
+dial.onwheel=e=>{
+  if(e.ctrlKey||!e.deltaY||document.activeElement!==dial)return;
+  e.preventDefault();
+  setTempo(dial.valueAsNumber-Math.sign(e.deltaY));
+};
 function controls(){
   const active=!!playing||queued;
   const label=playing?'Pause':queued?'Cancel playback':'Play';
@@ -442,7 +513,8 @@ function save(data){
   const url=URL.createObjectURL(new Blob([data.bytes],{type:'audio/wav'}));
   const a=document.createElement('a');
   a.href=url;
-  a.download=score.title+(data.mask===all?'':'-selection')+'.wav';
+  const suffix=data.bpm&&data.bpm!==score.bpm?'-'+data.bpm+'bpm':'';
+  a.download=score.title+(data.mask===all?'':'-selection')+suffix+'.wav';
   a.click();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
   saving=false; status();
@@ -575,6 +647,7 @@ route();
 function openViewer(){
   if(!session||screen) return;
   screen=session.screen=display(session.x,score,monitor,name=>viewCode(true,name));
+  showTempo();
   setSources(session.sources);
   session.peaks.forEach((data,i)=>screen.peaks(i,data));
   if(buffer) screen.monitor(all,muted,solo);
@@ -588,7 +661,7 @@ function bindView(next){
   duration=score.frames/score.rate;
   $('song').textContent=score.title;
   $('scrub').max=duration;
-  $('total').textContent=$('end').textContent=clock(duration);
+  showTempo();
   all=(1<<score.tracks.length)-1;
   if(studio()){
     document.title=score.title+(document.body.dataset.variant==='comparison'?' · Blood Sound':'')+' · Bloodtracks';

@@ -1,0 +1,97 @@
+/// Playback tempo in the stereo domain (waveform similarity overlap-add).
+/// A 1024-frame hop moves along the score clock. Within each hop the
+/// samples advance one at a time, so pitch is independent of that clock.
+/// Both channels always move together, even on out-of-phase material.
+namespace bloodtracks
+
+fn similarity(ring:[f32],a:u64,b:u64)->f32 {
+    let dot=0.0f32
+    let power=0.000000001f32
+    let i=0u64
+    while i<768 {
+        let p=(a+i)%8192
+        let q=(b+i)%8192
+        let l=ring[p]
+        let r=ring[p+8192]
+        let x=ring[q]
+        let y=ring[q+8192]
+        dot+=l*x+r*y
+        power+=l*l+r*r+x*x+y*y
+        i+=8
+    }
+    2.0*dot/power
+}
+
+/// Search +/- 8 ms, then refine to a single sample. A small cost for
+/// distance from the beat prevents periodic sounds from drifting away.
+fn aligned(ring:[f32],old:u64,target:u64)->u64 {
+    let best=384u64
+    let quality=-2.0f32
+    for pass in 0..2 {
+        let i=if pass==0 { 0u64 } else { best-std.num.min(best,4u64) }
+        let end=if pass==0 { 768u64 } else { std.num.min(768u64,best+4) }
+        while i<=end {
+            let candidate=(target+8192-384+i)%8192
+            let d=(i.to_f32()-384.0)/384.0
+            let score=similarity(ring,old,candidate)-0.08*d*d
+            if score>quality { quality=score;best=i }
+            i+=if pass==0 { 4u64 } else { 1u64 }
+        }
+    }
+    (target+8192-384+best)%8192
+}
+
+/// Caller-owned planar input ring, one stereo output block, then two
+/// read heads. The first hop starts exactly at the requested seek point.
+/// mode 0 starts a run, 1 follows the dial, 2 returns to the score grid.
+pub fn tempo_block(mut buf:[f32],target:u64,phase:u64,mode:u64) {
+    let at=buf[16640].to_u64()
+    let old=buf[16641].to_u64()
+    if phase==0 {
+        old=at
+        at=if mode==1 { aligned(buf,old,target) } else { target }
+        if mode==0 { old=at }
+    }
+    for i in 0..128 {
+        let p=(at+i)%8192
+        let q=(old+i)%8192
+        let l=buf[p]
+        let r=buf[p+8192]
+        if phase+i<768 && at!=old {
+            let t=(phase+i).to_f32()/768.0
+            let w=t*t*(3.0-2.0*t)
+            l=buf[q]+w*(l-buf[q])
+            r=buf[q+8192]+w*(r-buf[q+8192])
+        }
+        buf[16384+i]=l
+        buf[16512+i]=r
+    }
+    buf[16640]=((at+128)%8192).to_f32()
+    buf[16641]=((old+128)%8192).to_f32()
+}
+
+/// Use the same joins as continuous playback, before PCM quantization.
+pub fn tempo_wav(src:[f32],base:u64,bpm:u64)->Vec<u8> {
+    let n=src.len()/2
+    let frames=(n*base+bpm/2)/bpm
+    let buf=Vec.filled<f32>(16642,0.0)
+    let bus=Vec.filled<f32>(frames*2,0.0)
+    let written=0u64
+    let out=0u64
+    while out<frames {
+        let target=(out*bpm+base/2)/base
+        while written<target+1792 {
+            let p=written%8192
+            buf[p]=if written<n { src[written] } else { 0.0 }
+            buf[p+8192]=if written<n { src[written+n] } else { 0.0 }
+            written+=1
+        }
+        tempo_block(mut buf,target%8192,out%1024,if out==0 { 0 } else { 1 })
+        for i in 0..std.num.min(128u64,frames-out) {
+            bus[out+i]=buf[16384+i]
+            bus[frames+out+i]=buf[16512+i]
+        }
+        out+=128
+    }
+    wav(bus,frames)
+}

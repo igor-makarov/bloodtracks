@@ -26,10 +26,11 @@ export async function openStudio(bytes,voices) {
     if(!x.bt_mix(rows,samples,mask,bus,3*n)) throw Error('Invalid output buffer');
     return new Float32Array(memory(),bus,2*n);
   }
-  function wav() {
-    const size=n*4+44, p=alloc(size);
+  function wav(bpm=score.bpm) {
+    const size=Math.round(n*score.bpm/bpm)*4+44, p=alloc(size);
     try {
-      if(x.bt_wav(bus,n*2,p,size)!==size) throw Error('WAV encoding failed.');
+      const written=bpm===score.bpm?x.bt_wav(bus,n*2,p,size):x.bt_tempo_wav(bus,n*2,bpm,p,size);
+      if(written!==size) throw Error('WAV encoding failed.');
       return new Uint8Array(memory(),p,size).slice();
     } finally { x.blood_free(p,size) }
   }

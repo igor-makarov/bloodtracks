@@ -53,7 +53,7 @@ function realTime(next,bytes,voices,module,[meta,seed,bins,hits],drums){
   const responses=layout.groups.map(g=>g.responses==='rt-strikes.bin'?shared(hits):null);
   const kit=layout.groups.findIndex(g=>g.responses==='rt-drums.bin');
   if(kit!==-1)drums.then(table=>{responses[kit]=table});
-  next.rt={layout,module,bank:voices,seed,peaks,bytes,responses,async load(index){
+  next.rt={layout,module,bpm:score.bpm,bank:voices,seed,peaks,bytes,responses,async load(index){
     const hash=layout.seek.hashes[index];
     const data=await asset('rt-seek/'+hash+'.bin',hash);
     const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));

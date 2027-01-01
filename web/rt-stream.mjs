@@ -1,3 +1,4 @@
+import {tempoSize} from './tempo.mjs';
 import {fillHistory,locate} from './rt-time.mjs';
 // A single producer per instrument group. The audio thread never waits, takes
 // locks, or allocates packet objects. The cursor is in absolute frames, so
@@ -137,7 +138,7 @@ export class StreamInput {
 }
 
 export class LiveMix {
-  constructor({module,mask,bank,seed,length,streams=[],origin=0,bus}){
+  constructor({module,mask,bank,seed,length,streams=[],origin=0,bus,bpm}){
     this.inputs=streams.map(stream=>new StreamInput(stream,length));
     const outside=streams.reduce((m,s)=>m|s.mask,0);
     const {x,handle}=openEngine(module,mask,outside,outside===mask?null:bank,outside===mask?null:seed);
@@ -149,6 +150,11 @@ export class LiveMix {
     this.size=channels(mask).length*QUANTUM;
     this.pIn=x.blood_alloc(this.size*4,16);
     if(!this.pL||!this.pR||!this.pIn)throw Error('Output scratch allocation failed');
+    // Reserve the tempo window before binding any views of WASM memory.
+    if(bpm&&x.bt_tempo_block){
+      this.tempoPtr=x.blood_alloc(tempoSize*4,16);
+      if(!this.tempoPtr)throw Error('Tempo window allocation failed');
+    }
     this.memory=x.memory.buffer;
     this.input=new Float32Array(this.memory,this.pIn,this.size);
     this.input.fill(0);

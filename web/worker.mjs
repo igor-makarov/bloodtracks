@@ -20,15 +20,15 @@ onmessage=({data})=>{
       openStudio(data.bytes,data.voices).then(session=>{
         session.score.tracks.forEach((_,i)=>{if(data.mask&(1<<i))session.track(i)});
         session.mix(data.mask);
-        const bytes=session.wav();
-        postMessage({type:'wav',bytes,mask:data.mask},[bytes.buffer]);
+        const bytes=session.wav(data.bpm);
+        postMessage({type:'wav',bytes,mask:data.mask,bpm:data.bpm},[bytes.buffer]);
       }).catch(fail);
     }
     if(data.type==='init') render(data.bytes,data.voices).catch(fail);
     if(data.type==='mix') sendMix(data.mask);
     if(data.type==='wav'){
       const bytes=studio.wav();
-      postMessage({type:'wav',bytes,mask:data.mask},[bytes.buffer]);
+      postMessage({type:'wav',bytes,mask:data.mask,bpm:data.bpm},[bytes.buffer]);
     }
   }catch(e){fail(e)}
 };

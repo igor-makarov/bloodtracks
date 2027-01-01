@@ -1,6 +1,6 @@
 // A graph owns one generation of producers. Prepare a replacement while
 // the old clock keeps playing. Never run seek reconstruction in process().
-import {makeStream,runStream,closeStream,streamClock,SLOTS} from './rt-stream.mjs';
+import {makeStream,runStream,closeStream,SLOTS} from './rt-stream.mjs';
 import {history} from './rt-slice.mjs';
 
 const processors=new WeakMap();
@@ -63,7 +63,10 @@ export function graph(context,release,origin,selection,onEnd,onError){
   // room to get further ahead without increasing the startup requirement.
   const streams=groups.map(g=>makeStream(g,g.responses==='rt-drums.bin'?2*SLOTS:SLOTS,origin));
   const workers=[];
-  const clock=streamClock(streams[0]);
+  const clock=new Int32Array(new SharedArrayBuffer(8));
+  clock[0]=origin;
+  const base=release.bpm;
+  let anchorTime=0,anchorFrame=origin,bpm=base;
   const fader=context.createGain();
   let node,closed=false,started=false,resolve,reject;
   const ready=new Promise((res,rej)=>{resolve=res;reject=rej});
@@ -141,14 +144,20 @@ export function graph(context,release,origin,selection,onEnd,onError){
     if(closed)return;
     node=new AudioWorkletNode(context,'blood-realtime',{
       numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],
-      processorOptions:{module,mask,length,streams,origin,bus}
+      processorOptions:{module,mask,length,streams,origin,bus,clock,bpm:base}
     });
     node.onprocessorerror=()=>fail(Error('Audio processor failed'));
     required.push(new Promise(res=>{
       node.port.onmessage=({data})=>{
         if(closed)return;
         if(data.type==='ready')res();
-        if(data.type==='started')api.when=data.at/rate;
+        if(data.type==='started'||data.type==='timing'){
+          anchorTime=data.at/rate;
+          anchorFrame=data.frame;
+          bpm=data.bpm;
+          if(data.type==='started')api.when=anchorTime;
+          api.onTiming?.();
+        }
         if(data.type==='error'||data.fault)fail(Error(data.message||data.fault));
         else if(data.type==='status'&&data.frame>=length)onEnd(api);
       };
@@ -163,15 +172,20 @@ export function graph(context,release,origin,selection,onEnd,onError){
   }
   const api={
     ready,dispose,context,origin,selection,release,initialized:false,when:0,
-    get frame(){return Math.min(length,clock())},
+    clock,
+    get frame(){return Atomics.load(clock,0)},
+    scoreAt(time){return anchorFrame/rate+(time-anchorTime)*bpm/base},
+    endTime(){return anchorTime+(length-anchorFrame)*base/bpm/rate},
+    tempo(value){node.port.postMessage({type:'tempo',bpm:value})},
     reconnect(output){node.connect(fader);fader.connect(output)},
     monitor(value){node?.port.postMessage({type:'mask',mask:value})},
-    play(output,when,value,fade=true){
+    play(output,when,value,fade=true,tempo=base,previous){
       if(closed||!api.initialized)throw Error('Playback is no longer available');
       started=true;
       clearTimeout(release.warmTimer);
       release.warmTimer=setTimeout(()=>warm(release),2200);
-      api.when=when;
+      api.when=anchorTime=when;
+      bpm=tempo;
       fader.connect(output);
       if(fade){
         fader.gain.setValueAtTime(0,when);
@@ -179,7 +193,7 @@ export function graph(context,release,origin,selection,onEnd,onError){
       }
       for(const s of streams)runStream(s,true);
       api.monitor(value);
-      node.port.postMessage({type:'play',at:Math.round(when*rate),notify:true});
+      node.port.postMessage({type:'play',at:Math.round(when*rate),notify:true,bpm,previous});
     },
     finish(when){
       if(closed)return;

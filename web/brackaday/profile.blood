@@ -11,3 +11,22 @@ pub fn mix_lanes(s: bloodtracks.Score, stems: [f32], mask: u32, mut bus: [f32]) 
     assert !s.uses_sound()
     bloodtracks.mix_legacy(s,stems,mask,mut bus)
 }
+
+@export("bt_tempo_block")
+pub fn tempo_block(mut buf:[f32],target:u32,phase:u32,mode:u32)->u32 {
+    if buf.len()!=16642 || target>=8192 || phase>=1024 { return 0 }
+    bloodtracks.tempo_block(mut buf,target.to_u64(),phase.to_u64(),mode.to_u64())
+    1
+}
+
+@export("bt_tempo_wav")
+pub fn tempo_wav(src:[f32],bpm:u32,mut dst:[u8])->u32 {
+    let s=render_score()
+    let tempo=bpm.to_u64()
+    if src.len()!=s.frames()*2 || tempo==0 || tempo*2<s.bpm || tempo*2>s.bpm*3 { return 0 }
+    let size=44+4*((s.frames()*s.bpm+tempo/2)/tempo)
+    if dst.len()!=size { return 0 }
+    let bytes=bloodtracks.tempo_wav(src,s.bpm,tempo)
+    for i in 0..size { dst[i]=bytes[i] }
+    size.to_u32()
+}
