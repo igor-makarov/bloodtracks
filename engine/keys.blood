@@ -109,6 +109,9 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
         Patch.Gang => {},
         Patch.Lead => {},
         Patch.Choir => {},
+        Patch.Sound => {},
+        Patch.SoundDrum => {},
+        Patch.SoundFoley => {},
     }
 }
 

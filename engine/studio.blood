@@ -11,14 +11,32 @@ pub fn render_with_bank(s: Score, lane: u64, mut dst: [f32], bank: [u8]) {
     if t.period>0 {
         // Wrap releases and room reflections onto the next pass of the tape.
         let tmp = Vec.filled<f32>(t.period+96000,0.0)
-        render_take(t,mut tmp,bank,s.readings)
+        render_take(t,mut tmp,bank,s.readings,s.bpm,s.seed)
         for i in 0..dst.len() { dst[i] = tmp[i] }
         for i in t.period..tmp.len() { dst[i%t.period] += tmp[i] }
     } else {
         for i in 0..dst.len() { dst[i] = 0.0 }
-        render_take(t,mut dst,bank,s.readings)
+        render_take(t,mut dst,bank,s.readings,s.bpm,s.seed)
         let tail = std.num.min(1440u64,dst.len())
         for i in 0..tail { dst[dst.len()-1-i] *= i.to_f32()/tail.to_f32() }
+    }
+}
+
+/// Lean legacy renderer for an unchanged composition. It deliberately cannot
+/// reach the upstream DSP kernel, so old web clients do not download its catalog.
+pub fn render_legacy_with_bank(s: Score, lane: u64, mut dst: [f32], bank: [u8]) {
+    assert !s.uses_sound() && dst.len()==s.frames_on(lane)
+    let t=s.tracks[lane]
+    if t.period>0 {
+        let tmp=Vec.filled<f32>(t.period+96000,0.0)
+        render_legacy_take(t,mut tmp,bank,s.readings)
+        for i in 0..dst.len() { dst[i]=tmp[i] }
+        for i in t.period..tmp.len() { dst[i%t.period]+=tmp[i] }
+    } else {
+        for i in 0..dst.len() { dst[i]=0.0 }
+        render_legacy_take(t,mut dst,bank,s.readings)
+        let tail=std.num.min(1440u64,dst.len())
+        for i in 0..tail { dst[dst.len()-1-i]*=i.to_f32()/tail.to_f32() }
     }
 }
 
@@ -27,10 +45,20 @@ fn membrane_patch(p: Patch) -> bool {
 }
 
 pub fn percussion(p: Patch) -> bool {
-    membrane_patch(p) || p==.Hat || p==.Crash || p==.Shaker || p==.Jingle || p==.Bell
+    membrane_patch(p) || p==.Hat || p==.Crash || p==.Shaker || p==.Jingle || p==.Bell || p==.SoundDrum
 }
 
-fn render_take(t: Track, mut dst: [f32], bank: [u8], words: [Reading]) {
+fn render_take(t: Track, mut dst: [f32], bank: [u8], words: [Reading], bpm: u64, seed: u64) {
+    render_dry_take(t,mut dst,bank,words,bpm,seed)
+    if !t.effects.stages.is_empty() { sound_mono_fx(mut dst,t.effects,bpm,seed) }
+}
+
+fn render_dry_take(t: Track, mut dst: [f32], bank: [u8], words: [Reading], bpm: u64, seed: u64) {
+    if t.patch==.Sound || t.patch==.SoundDrum || t.patch==.SoundFoley { sound_take(t,mut dst,bpm,seed); return }
+    render_legacy_take(t,mut dst,bank,words)
+}
+
+fn render_legacy_take(t: Track, mut dst: [f32], bank: [u8], words: [Reading]) {
     if t.patch==.Speech || t.patch==.Gang { speak(t,mut dst,bank,words); return }
     if t.patch==.Lead || t.patch==.Choir { perform(t,mut dst); return }
     if t.patch==.Piano { piano_take(t,mut dst); return }
@@ -84,7 +112,7 @@ pub fn timeline_peaks(s: Score, lane: u64, src: [f32], mut dst: [f32]) {
 
 /// Two planar output channels plus a send scratch channel. The mask is an
 /// audition control. Neither it nor the playhead is ever stored in a score.
-pub fn mix(s: Score, stems: [f32], mask: u32, mut bus: [f32]) {
+pub fn mix_legacy(s: Score, stems: [f32], mask: u32, mut bus: [f32]) {
     let n = s.frames()
     assert bus.len() == 3*n && stems.len() == s.storage()
     for i in 0..bus.len() { bus[i] = 0.0 }
@@ -148,6 +176,16 @@ pub fn mix(s: Score, stems: [f32], mask: u32, mut bus: [f32]) {
         bus[i] = master((l-dc_l)*drive)*fade
         bus[i+n] = master((r-dc_r)*drive)*fade
     }
+}
+
+/// The extended mix passes through the unchanged legacy mixer first.
+pub fn mix(s: Score, stems: [f32], mask: u32, mut bus: [f32]) {
+    mix_legacy(s,stems,mask,mut bus)
+    let n=s.frames()
+    if mask!=0u32 {
+        if s.sound_room is .Some(config) { sound_room_mix(s,stems,mask,mut bus,config) }
+    }
+    if mask!=0u32 && !s.effects.stages.is_empty() { sound_master_fx(mut bus,n,s.effects,s.bpm,s.seed) }
 }
 
 @inline fn master(x: f32) -> f32 { 0.974*x / (1.0 + x*x).sqrt() }

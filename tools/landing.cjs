@@ -10,7 +10,7 @@ async function run(){
   const browser=await engine.launch({executablePath:engine===webkit?webkit.executablePath():process.env.CHROMIUM});
   try{
     const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
-    page.setDefaultTimeout(60000);
+    page.setDefaultTimeout(Number(process.env.BLOODTRACKS_TEST_TIMEOUT_MS||60000));
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     let release,alternate=false,banks=0;

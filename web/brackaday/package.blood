@@ -1,7 +1,10 @@
 Package {
     name: "demo"
     entry: "demo.main"
-    deps: [Dep { name: "bloodtracks" }]
+    deps: [
+        Dep { name: "bloodtracks" },
+        Dep { name: "sounds", source: .Git { url: "https://github.com/anomalyco/blood-sound.git", rev: "df22d7e08b260a617e4376d73faba67f88d277b0", path: "pkg/sounds" } }
+    ]
     caps: [.Env, .Fs, .Stdio]
     ffi: Ffi { symbols: ["bt_*"] }
 }

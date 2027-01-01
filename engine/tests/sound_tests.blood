@@ -1,0 +1,91 @@
+namespace bloodtracks
+
+priv fn bs_test_score() -> Score {
+    let s=Score { title:"Sound adapter", bpm:240, bars:1, seed:42 }
+    let legacy=s.track("Legacy",.Sub,0.25,0.0,0.0)
+    s.put(legacy,0.0,36,2.0,0.8)
+    let synth=s.sound_track("Analog", "analog_sub",0.4,-0.25,0.0)
+    s.put(synth,0.0,45,3.0,0.7)
+    let drum=s.drum_track("Drum",.StudioTight,.Kick,0.25,0.0,0.0)
+    s.grid(drum,0.0,"X.......x.......")
+    let foley=s.foley_track("Foley","wood_tap",0.3,0.3,0.0)
+    s.put(foley,8.0,60,2.0,0.8)
+    s
+}
+
+priv fn bs_test_energy(a: [f32]) -> f64 {
+    let e: f64=0.0
+    for x in a { assert x.is_finite(); e+=x.to_f64()*x.to_f64() }
+    e
+}
+
+test "sound lanes: catalog, kit and foley deterministic across rerenders" {
+    let s=bs_test_score()
+    assert s.tracks.len()==4 && percussion(s.tracks[2].patch)
+    for lane in 0..s.tracks.len() {
+        let n=s.frames_on(lane)
+        let a=Vec.filled<f32>(n,0.0)
+        let b=Vec.filled<f32>(n,0.0)
+        render_track(s,lane,mut a)
+        render_track(s,lane,mut b)
+        assert bs_test_energy(a)>0.000001
+        for i in 0..n { assert a[i]==b[i] }
+    }
+}
+
+test "sound lanes: mask and stem isolation, zero mask silent with effects" {
+    let s=bs_test_score()
+    let stems=Vec.filled<f32>(s.storage(),0.0)
+    let base: u64=0
+    for lane in 0..s.tracks.len() {
+        let end=base+s.frames_on(lane)
+        render_track(s,lane,mut stems.items.slice_mut(base,end))
+        base=end
+    }
+    let a=Vec.filled<f32>(s.frames()*3,0.0)
+    let b=Vec.filled<f32>(s.frames()*3,0.0)
+    mix(s,stems,1u32,mut a)
+    let legacy=s.frames_on(0)
+    for i in legacy..stems.len() { stems[i]=0.0 }
+    mix(s,stems,1u32,mut b)
+    for i in 0..a.len() { assert a[i]==b[i] }
+    s.effects.then(.Eq(sounds.EqSpec { hp_hz:500.0 }))
+    mix(s,stems,0u32,mut a)
+    assert bs_test_energy(a)==0.0
+    mix(s,stems,1u32,mut a)
+    assert bs_test_energy(a)>0.0 && bs_test_energy(a)!=bs_test_energy(b)
+}
+
+test "sound chain on a legacy lane is opt-in and length preserving" {
+    let s=Score { title:"FX", bpm:240, bars:1 }
+    let lane=s.track("Bass",.Sub,0.4,0.0,0.0)
+    s.put(lane,0.0,38,5.0,0.9)
+    let a=Vec.filled<f32>(s.frames(),0.0)
+    let b=Vec.filled<f32>(s.frames(),0.0)
+    render_track(s,lane,mut a)
+    s.tracks[lane].effects.then(.Eq(sounds.EqSpec { hp_hz:600.0 }))
+    render_track(s,lane,mut b)
+    assert bs_test_energy(b)>0.0 && bs_test_energy(b)<bs_test_energy(a)
+}
+
+test "sound catalog and stage use upstream typed APIs" {
+    assert sounds.all_instrument_entries().len()>89
+    assert sounds.drum_pieces_all().len()>=41
+    assert sounds.sfx_catalog().len()>=143
+    let s=Score { title:"Room", bpm:240, bars:1 }
+    let lane=s.track("Legacy",.Sub,0.4,0.0,0.0)
+    s.put(lane,0.0,48,4.0,0.8)
+    let stems=Vec.filled<f32>(s.storage(),0.0)
+    render_track(s,lane,mut stems)
+    let bus=Vec.filled<f32>(s.frames()*3,0.0)
+    mix(s,stems,1u32,mut bus)
+    let dry=bs_test_energy(bus)
+    s.sound_room=.Some(SoundRoom { spec:sounds.Room3dSpec.dry_booth(),
+        sources:[sounds.StageSource { pos:sounds.Vec3 { x:0.0,y:0.5,z:1.2 } }],
+        mics:[sounds.StageMic { is_room:true, room_pickup:1.0 }], mix:0.7 })
+    mix(s,stems,1u32,mut bus)
+    let wet=bs_test_energy(bus)
+    assert wet>0.0 && wet!=dry
+    mix(s,stems,0u32,mut bus)
+    assert bs_test_energy(bus)==0.0
+}

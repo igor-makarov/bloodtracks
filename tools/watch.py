@@ -6,7 +6,7 @@ import time
 
 os.chdir(Path(__file__).resolve().parents[1])
 def inputs():
-    paths = [Path('workspace.blood'), *Path('engine').rglob('*.blood'),
+    paths = [Path('workspace.blood'), Path('package.lock'), *Path('engine').rglob('*.blood'),
              *Path('web').rglob('*.blood'), *Path('web/brackaday/assets').glob('*.btv'),
              Path('web/brackaday/roadster.svg')]
     paths += [p for p in Path('web').iterdir() if p.is_file()]

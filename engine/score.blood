@@ -5,7 +5,7 @@ namespace bloodtracks
 @derive(Copy, Eq, Show)
 pub enum Patch {
     Kick, Snare, Hat, Shaker, Tom, Bass, Sub, Clav, Brass, Organ,
-    Tine, Bell, Pluck, Lead, Choir, Stomp, Slack, Jingle, Speech, Gang, Piano, Guitar, Motor, DoubleBass, CarHorn, Tenor, Crash
+    Tine, Bell, Pluck, Lead, Choir, Stomp, Slack, Jingle, Speech, Gang, Piano, Guitar, Motor, DoubleBass, CarHorn, Tenor, Crash, Sound, SoundDrum, SoundFoley
 }
 
 @derive(Copy, Eq, Show)
@@ -47,6 +47,9 @@ pub struct Track {
     period: u64 = 0
     cutoff: u64 = 0
     levels: Vec<f32> = []
+    // The upstream engine is opt-in. Empty settings leave the legacy take untouched.
+    sound: SoundLane = SoundLane {}
+    effects: sounds.ChainSpec = sounds.ChainSpec.new()
 }
 
 pub struct Section { bar: u64, name: str }
@@ -66,6 +69,8 @@ pub struct Score {
     master: f64 = 1.0
     warmth: f64 = 0.0
     tracks: Vec<Track> = []
+    effects: sounds.ChainSpec = sounds.ChainSpec.new()
+    sound_room: Option<SoundRoom> = .None
     sections: Vec<Section> = []
 }
 

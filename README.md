@@ -31,10 +31,11 @@ If the browser loses audio during playback, the player checks the master signal 
 
 ## Build
 
-Tested on Linux with [Blood 0.0.23](https://github.com/anomalyco/blood/tree/f3fc22cb0beab5bef698feaf274a7d472deb61af), Clang 19, `wasm-ld` 19 and Python 3.12. Ordinary builds use the Python standard library. Have `blood` and the LLVM tools on your path. If the linker is versioned, set `BLOOD_WASM_LD` to its absolute path.
+Requires [Blood 0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29) (pinned in `workspace.blood` and paired with the locked blood-sound revision), Clang 19, `wasm-ld` 19 and Python 3.12. Ordinary builds use the Python standard library. Have `blood` and the LLVM tools on your path. If the linker is versioned, set `BLOOD_WASM_LD` to its absolute path.
 
 ```sh
-blood test --release
+blood pkg fetch
+blood --frozen test bloodtracks --release
 ./tools/build.sh
 ./build/bloodtracks inspect
 ./build/bloodtracks check
@@ -51,6 +52,10 @@ Run `python3 tools/watch.py` in a second terminal alongside the static server. S
 The player checks a release manifest, reuses unchanged files and verifies the new Wasm, source and voice layers by SHA-256. A second worker renders the next take while the current audio plays. A 15 ms crossfade hands over at the same musical beat, even after a tempo change. Pause, loop, output volume, code view and mute/solo selections survive. The Code menu follows the source files in each build, keeping the selected file open if it still exists. Give tracks unique names so selections survive reordering. An incomplete release leaves the previous audio running and is retried automatically.
 
 The live boundary covers compositions and their render assets. Reload for changes to the HTML or JavaScript player itself.
+
+## Blood Sound
+
+The [Blood Sound integration guide](engine/SOUND.md) describes the optional extended renderer: all upstream catalog instruments, drum kits, procedural Foley, effect chains, shared 3D rooms and measured impulse responses. Bloodtracks retains the original synthesis and the code-first multitrack player. The default Brackaday build uses the lean compatibility profile; run `./tools/set-sound-profile.sh extended` for new compositions using the extended API. The pinned native tool suite is available via `./tools/sound.sh`, including audio QA, calibration, live piano and DAW plugins.
 
 ## Write a piece
 

@@ -1,0 +1,10 @@
+/// Extended player profile: all blood-sound engines, same host/stem ABI.
+namespace demo
+
+pub fn render_lane(s: bloodtracks.Score, lane: u64, mut dst: [f32], bank: [u8]) {
+    bloodtracks.render_with_bank(s,lane,mut dst,bank)
+}
+
+pub fn mix_lanes(s: bloodtracks.Score, stems: [f32], mask: u32, mut bus: [f32]) {
+    bloodtracks.mix(s,stems,mask,mut bus)
+}

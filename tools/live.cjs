@@ -10,7 +10,7 @@ async function run(){
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM});
   try{
     const tab=await browser.newPage();
-    tab.setDefaultTimeout(45000);
+    tab.setDefaultTimeout(Number(process.env.BLOODTRACKS_TEST_TIMEOUT_MS||45000));
     // Log the real Web Audio clock, rather than inferring continuity from an icon.
     await tab.addInitScript(()=>{
       window.starts=[];

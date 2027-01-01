@@ -1,0 +1,12 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "sounds"
+      url: "https://github.com/anomalyco/blood-sound.git"
+      version: "0.1.0"
+      commit: "df22d7e08b260a617e4376d73faba67f88d277b0"
+      hash: "blake3:6195dac6dd17fff03fd083b7daab25aba70407ee4b7cdb191689c91abc2f3d1f"
+      path: "pkg/sounds"
+    }
+  ]
+}

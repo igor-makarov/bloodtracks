@@ -1,0 +1,20 @@
+/// Original short integration sketch. Copy into web/brackaday/brackaday.blood
+/// and run ./tools/set-sound-profile.sh extended; the ordinary player is unchanged.
+namespace demo
+
+pub fn compose() -> bloodtracks.Score {
+    let s=bloodtracks.Score { title:"Sound sketch", bpm:120, bars:1, seed:71 }
+    let bass=s.track("Bloodtracks bass",.Sub,0.30,-0.1,0.03)
+    s.put(bass,0.0,38,3.0,0.8); s.put(bass,8.0,43,3.0,0.8)
+    let keys=s.sound_track("Blood Sound keys","rhodes_mk1",0.35,-0.3,0.08)
+    for key in [50u64,57u64,64u64] { s.put(keys,0.0,key,7.5,0.7) }
+    for key in [55u64,62u64,69u64] { s.put(keys,8.0,key,5.2,0.64) }
+    s.pedal(keys,0.0,0.6); s.pedal(keys,13.5,0.0)
+    let drums=s.drum_track("Blood Sound kick",.StudioTight,.Kick,0.32,0.0,0.0)
+    s.grid(drums,0.0,"X.......x.......")
+    let ticks=s.foley_track("Blood Sound wood", "wood_tap",0.30,0.4,0.04)
+    s.put(ticks,4.0,60,1.0,0.8); s.put(ticks,12.0,60,1.0,0.7)
+    s.tracks[keys].effects.then(.Eq(sounds.EqSpec { hp_hz:100.0 }))
+    s.effects.then(.Eq(sounds.EqSpec { hp_hz:25.0 }))
+    s
+}
