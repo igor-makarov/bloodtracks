@@ -5,3 +5,5 @@
 .DS_Store
 /.wrangler/
 __pycache__/
+
+/node_modules/

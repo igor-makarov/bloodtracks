@@ -160,7 +160,19 @@ With Node.js, run `node tools/verify.mjs build/mix.wav` after rendering the nati
 
 Run `node tools/landing.cjs` to test a tap during loading, the waveform scrubber, mute and unmute, lost signal recovery and navigation without replacing the audio source. Run `node tools/recovery.cjs` with the local server running to test lost audio connections, foreground recovery, blocked resumes, intentional mute and a silent solo passage. Run `node tools/kit.cjs` to verify the kit-only link and the return to the full mix. Set `SOLO_GUITAR=1` for the Rally guitar link or `SOLO_PIANO=1` for the Chase piano link. Set `KIT_LOOPS=2` to monitor the output through two loops of the solo selection and two loops of the full band. Prefix any of these three commands with `WEBKIT=1` for Playwright WebKit.
 
-The [Cloudflare configuration](wrangler.toml) publishes `dist/` as Workers Static Assets. After a successful build, deploy with `wrangler deploy` under your own Cloudflare account. Keep rendered mixes, the original voice models, build outputs and credentials out of Git. Commit the small voice layers alongside any score that needs new performances.
+The [Cloudflare configuration](wrangler.toml) publishes `dist/` as Workers Static Assets. Use the pinned Wrangler from `package-lock.json` and the CI build script on Linux x86-64:
+
+```sh
+npm ci
+npm run build
+npm run deploy
+```
+
+The build installs the pinned Blood 0.0.29 Linux release after verifying its SHA-256, selects Clang/LLD 19, runs engine and demo tests, builds native and WASM from the frozen dependency lock, and verifies the rendered output and deterministic stems. The deploy step is reached only on a successful build. Nothing in this process changes the score or regenerates the voicebanks.
+
+For [Cloudflare Workers Builds](https://developers.cloudflare.com/workers/ci-cd/builds/), connect GitHub `igor-makarov/bloodtracks` to the existing `bloodtracks` Worker. Set production branch `main`, project root `/`, build command `npm run build`, deploy command `npm run deploy`, and `NODE_VERSION=22.22.0` (or a compatible newer Node.js version). Leave Preview builds disabled unless explicitly wanted. Cloudflare provides the build token; do not commit or expose credentials. The production site stays on its previous version whenever a build or verification fails.
+
+Keep rendered mixes, the original voice models, build outputs and credentials out of Git. Commit the small voice layers alongside any score that needs new performances.
 
 ## Credits
 
