@@ -25,7 +25,7 @@ for (let i=0;i<tracks.length;i++){
   const hash=digest(engine.row(i));
   const group=tracks[i].percussion?'percussion':
     tracks[i].patch==='Patch.Guitar'?'guitar':tracks[i].patch==='Patch.Piano'?'piano':null;
-  if(group){
+  if(group||process.env.VERIFY_ALL_STEMS){
     engine.track(i);
     assert.equal(digest(engine.row(i)),hash,'instrument rerender drifted on '+tracks[i].name);
   }

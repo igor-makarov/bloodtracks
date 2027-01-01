@@ -54,3 +54,11 @@ The embedded tables and impulse responses require the upstream notices to accomp
 - `./tools/test-reference.sh`: native byte-for-byte and browser Float32-stem/PCM comparisons against the unchanged Take 19 code compiled with the upgraded toolchain.
 - `./tools/test-sound.sh`: separate original four-lane sketch using legacy and upstream instruments, effects, Foley, and drums; builds native and WASM, checks deterministic stems, isolation and native/browser PCM agreement.
 - `./tools/build.sh`, `node tools/verify.mjs build/mix.wav`, and the existing Playwright player/recovery/hot-reload tests remain the publication gate.
+
+On a constrained build machine, `BLOODTRACKS_TEST_TIMEOUT_MS=120000 ./tools/test-live.sh` extends the Playwright readiness deadline without changing the assertions or production player. `VERIFY_ALL_STEMS=1 node tools/verify.mjs build/mix.wav` additionally rerenders every stem, rather than only the instrument regression groups.
+
+### Migration baseline
+
+The compatibility regression reference is Brackaday Take 19 at `180a34f`, compiled with Blood 0.0.29. Compared with that reference, the integration preserves the full native WAV byte-for-byte and every Float32 stem and tested browser mix. Compared with the original 0.0.23 compiler, 534 of 11,520,000 PCM samples differ by one 16-bit quantization step; no additional PCM differences are introduced by the integration itself.
+
+The default WASM is about 313 KiB (without the existing voicebank files); linking the full extended renderer for the four-lane sketch produces about 18 MiB. Both builds render their respective native and browser outputs sample-exactly.
