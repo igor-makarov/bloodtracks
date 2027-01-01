@@ -59,6 +59,8 @@ Run `python3 tools/watch.py` in a second terminal alongside the static server. S
 
 The player checks a release manifest, reuses unchanged files and verifies the new Wasm, source and voice layers by SHA-256. The next take loads in a separate set of workers while the current audio plays. The player schedules the switch on the audio clock before redrawing the timeline. A 15 ms crossfade hands over at the same musical beat, even after a tempo change. Pause, loop, output volume, code view and mute/solo selections survive. The Code menu follows the source files in each build, keeping the selected file open if it still exists. Give tracks unique names so selections survive reordering. An incomplete release leaves the previous audio running and is retried automatically.
 
+The site checks the release manifest without a cache. Versioned audio files can stay in the browser for an hour. New assets get new URLs. Checkpoints use their content hash as the filename and can stay cached for a year.
+
 The live boundary covers compositions and their render assets. Reload for changes to the HTML or JavaScript player itself.
 
 ## Blood Sound

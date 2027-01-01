@@ -1,3 +1,29 @@
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
+/engine.wasm
+  Cache-Control: public, max-age=3600
+/a2.btv
+  Cache-Control: public, max-age=3600
+/e3.btv
+  Cache-Control: public, max-age=3600
+/a3.btv
+  Cache-Control: public, max-age=3600
+/sources.json
+  Cache-Control: public, max-age=3600
+/rt-score.json
+  Cache-Control: public, max-age=3600
+/rt-state.bin
+  Cache-Control: public, max-age=3600
+/rt-peaks.bin
+  Cache-Control: public, max-age=3600
+/rt-strikes.bin
+  Cache-Control: public, max-age=3600
+/rt-drums.bin
+  Cache-Control: public, max-age=3600
+/comparison/sources.json
+  Cache-Control: public, max-age=3600
+/rt-seek/*
+  Cache-Control: public, max-age=31536000, immutable
+/comparison/engine-*.bin
+  Cache-Control: public, max-age=31536000, immutable

@@ -8,14 +8,19 @@ async function fetchFile(url,cache='no-store',priority='auto'){
   if(!res.ok) throw Error('Asset unavailable ('+res.status+')');
   return res;
 }
-async function asset(name,hash,priority){
+async function asset(name,hash,priority,retry=false){
   const previous=fingerprints.get(name);
   if(previous?.hash===hash) return previous.data;
-  const res=await fetchFile('/'+name+'?v='+hash,'default',priority);
+  const res=await fetchFile('/'+name+'?v='+hash,retry?'reload':'default',priority);
   const data=await res.arrayBuffer();
   const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
   const actual=Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');
-  if(actual!==hash) throw Error('Deployment in progress');
+  // A tab can straddle two deployments. Bypass a stale cached response
+  // once before deferring the update to the next manifest poll.
+  if(actual!==hash){
+    if(!retry)return asset(name,hash,priority,true);
+    throw Error('Deployment in progress');
+  }
   if(!name.startsWith('rt-seek/'))fingerprints.set(name,{hash,data});
   return data;
 }
