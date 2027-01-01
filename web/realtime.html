@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Real-time experiment · Bloodtracks</title>
+<link rel="modulepreload" href="/realtime.mjs">
+<link rel="modulepreload" href="/rt-stream.mjs">
+<!-- initial state -->
 <link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/home.css">
 <style>
 .rt {max-width:780px;margin:0 auto;padding:46px 24px 60px}
@@ -26,14 +29,14 @@
 <main class="rt">
 <p>Experimental player</p>
 <h1>Sound in real time.</h1>
-<p>The audio thread calculates the next samples on demand. No song, stem or strike is rendered to an audio buffer before playback. This experiment runs all original instruments, including the two voices. The existing <a href="/studio/">track viewer</a> still uses its proven offline renderer while the direct engine is being tuned to meet the real-time deadline.</p>
+<p>All 13 tracks play from the original score. Switch instruments on and off to hear how they fit together.</p>
 <section aria-label="Playback">
-<h2>Brackaday! — direct instrument mix</h2>
+<h2>Brackaday! — live mix</h2>
 <div class="rt-controls"><button id="rt-play" disabled>Play</button><button id="rt-stop" disabled>Stop</button><span><span id="rt-clock">0:00</span> / <span id="rt-total">—</span></span></div>
 <progress id="rt-progress" max="1" value="0" aria-label="Playback progress"></progress>
 <p id="rt-status" role="status">Loading engine…</p>
-<p class="rt-note">Blood heap allocations while playing: <strong id="rt-allocs">0</strong> · 48 kHz stereo</p>
+<p class="rt-note"><span id="rt-mode">48 kHz stereo</span> · <strong id="rt-allocs">0</strong> Blood allocations · <strong id="rt-underruns">0</strong> late blocks · <strong id="rt-device">—</strong> device gaps</p>
 </section>
-<section><h2>Instruments</h2><div id="rt-tracks"></div></section>
-<p class="rt-note">This prototype plays the complete original composition. On slower devices the physical models can miss the audio deadline; the standard player remains unchanged. Note and filter states persist between audio callbacks. Web Audio still uses its normal hardware render quantum; this player does not add a playback queue. Seeking and live code swapping are not yet enabled here.</p>
+<section><h2>Instruments</h2><div id="rt-tracks"><!-- instrument list --></div></section>
+<p class="rt-note">Parallel mode computes short sections of each instrument ahead of time. The audio thread mixes them as you listen. <a href="/realtime/?direct">Direct mode</a> runs everything in the audio callback and may stutter. For seeking and live edits, use the <a href="/studio/">track viewer</a>.</p>
 </main></body></html>

@@ -57,7 +57,11 @@ fn diphone(bank: [u8], layer: u64, left: u64, right: u64) -> Diphone {
 }
 
 /// Mono IMA ADPCM at 24 kHz, with an independent predictor per transition.
-fn unpack(bank: [u8], start: u64, n: u64) -> Vec<f32> {
+/// Incremental IMA decode for the current source frame. The offline and
+/// live voices use the same rounding, clipping and index updates.
+@derive(Copy)
+struct Ima { value:i64=0,index:i64=0 }
+@inline fn Ima.decode(mut state:Ima,code:u64)->f32 {
     let steps: [i64;89] = [
         7,8,9,10,11,12,13,14,16,17,19,21,23,25,28,31,34,37,41,45,50,55,60,66,73,80,
         88,97,107,118,130,143,157,173,190,209,230,253,279,307,337,371,408,449,494,
@@ -66,21 +70,23 @@ fn unpack(bank: [u8], start: u64, n: u64) -> Vec<f32> {
         11487,12635,13899,15289,16818,18500,20350,22385,24623,27086,29794,32767
     ]
     let change: [i64;8] = [-1,-1,-1,-1,2,4,6,8]
+    let step = steps[state.index.to_u64()]
+    let delta = step/8
+    if code%2==1 { delta += step/4 }
+    if code%4>=2 { delta += step/2 }
+    if code%8>=4 { delta += step }
+    state.value += if code>=8 { -delta } else { delta }
+    state.value = std.num.max(-32768i64,std.num.min(32767i64,state.value))
+    state.index = std.num.max(0i64,std.num.min(88i64,state.index+change[code%8]))
+    state.value.to_f32()/32768.0
+}
+
+fn unpack(bank: [u8], start: u64, n: u64) -> Vec<f32> {
     let pcm = Vec.filled<f32>(n,0.0)
-    let value: i64 = 0
-    let index: i64 = 0
+    let decoder=Ima {}
     for i in 0..n {
-        let pair = bank[start+i/2].to_u64()
-        let code = if i%2==0 { pair%16 } else { pair/16 }
-        let step = steps[index.to_u64()]
-        let delta = step/8
-        if code%2==1 { delta += step/4 }
-        if code%4>=2 { delta += step/2 }
-        if code%8>=4 { delta += step }
-        value += if code>=8 { -delta } else { delta }
-        value = std.num.max(-32768i64,std.num.min(32767i64,value))
-        index = std.num.max(0i64,std.num.min(88i64,index+change[code%8]))
-        pcm[i] = value.to_f32()/32768.0
+        let pair=bank[start+i/2].to_u64()
+        pcm[i]=decoder.decode(if i%2==0 { pair%16 } else { pair/16 })
     }
     pcm
 }

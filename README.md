@@ -39,7 +39,7 @@ If the browser loses audio during playback, the player checks the master signal 
 
 ## Build
 
-Requires [Blood 0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29) (pinned in `workspace.blood` and paired with the locked blood-sound revision), Clang 19, `wasm-ld` 19 and Python 3.12. Ordinary builds use the Python standard library. Have `blood` and the LLVM tools on your path. If the linker is versioned, set `BLOOD_WASM_LD` to its absolute path.
+Requires [Blood 0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29) (pinned in `workspace.blood` and paired with the locked blood-sound revision), Clang 19, `wasm-ld` 19, Node.js and Python 3.12. Ordinary builds use the Python standard library. Have `blood` and the LLVM tools on your path. If the linker is versioned, set `BLOOD_WASM_LD` to its absolute path.
 
 ```sh
 blood pkg fetch
@@ -48,7 +48,7 @@ blood --frozen test bloodtracks --release
 ./build/bloodtracks inspect
 ./build/bloodtracks check
 ./build/bloodtracks render build/mix.wav
-python3 -m http.server 8776 --directory dist --bind 127.0.0.1
+python3 tools/serve-realtime.py 8776
 ```
 
 Open [localhost:8776](http://127.0.0.1:8776/). The browser needs HTTP to load the worker and WebAssembly. To build only the command-line renderer, run `mkdir -p build` and `blood build demo.main --release -o build/bloodtracks`.
@@ -188,29 +188,35 @@ Synthetic vocals by [Alex Floarea](https://github.com/AlexFloareaVT/Alex_Floarea
 
 The code-first workflow follows Bloodshot. The browser build follows the client-rendered Jaffa 1944 project. Oscillators, filters, envelopes and parts of the drum and sub voices adapt [Retake's DSP](https://github.com/nodetool-ai/retake/blob/b1cf7ec2b1d2bcc5b1b25b030e49674bb1c59c5d/engine/dsp.blood) and [modern instruments](https://github.com/nodetool-ai/retake/blob/b1cf7ec2b1d2bcc5b1b25b030e49674bb1c59c5d/instruments/modern.blood), © 2026 nodetool-ai, under the [MIT license](licenses/Retake.txt). The typography follows the Blood site. [Anton](licenses/Anton.txt) and [OpenMono](licenses/OpenMono.txt) ship under the SIL Open Font License.
 
-### Experimental direct playback
+## Real-time playback
 
-[/realtime/](https://bloodtracks.thedarkchef.workers.dev/realtime/) is an independent AudioWorklet player for all 27 original Bloodtracks patch types, including both recorded-source voice patches. The full 13-track demo can play through this path. The established full-score studio and Blood Sound comparison remain unchanged.
+[Play the original score](https://bloodtracks.thedarkchef.workers.dev/realtime/). All 13 parts use Bloodtracks instruments. The track list arrives with the page. The browser loads the WebAssembly engine, three original voice sources and a small file containing guitar circuit history and vocal splice positions. The build computes those starting conditions from the same score, then identifies every asset by its SHA-256 digest. No song or track recording is shipped.
 
-The direct path shares the original per-sample instrument calculations, tape-release folding, channel automation and master mixer. It allocates physical and note state at setup, then computes the requested samples into the caller's stereo output. It retains filter/delay state and the supplied BTV4 voice source recordings, not rendered strikes, stems or song buffers. BTV3 voice banks are not supported in this direct path. Folded tape effects require reconstructing prior physical state at initialization. The Blood callback has a zero-heap-allocation budget. The browser still has its normal hardware and AudioWorklet output quantum.
+Five workers run the instrument models in 128-frame blocks at 48 kHz. Each can lead the mixer by up to 24,576 frames (512 ms). They sleep when paused. Identical percussion hits can reuse the result of an earlier strike in the same session, subject to a 4 MiB cap per percussion lane. Each new variation goes through the physical model. The Blood mixer applies level changes, mutes, stereo placement and master effects in score order. A mute has no effect on the instrument's physical history.
 
-**Experimental, not hard-real-time certified:** the complete demo was sample-identical to the previous offline engine across 11,520,000 stereo sample values, with no callback allocations or WASM memory growth. On the test host, the median block took 1.24 ms and the 99th percentile 5.31 ms, exceeding the 2.67 ms deadline; 4,140 of 45,000 blocks missed it. State setup took about 6.7 seconds. These timings depend on hardware and load; do not switch production playback to the direct path until the strict deadline test passes on target devices. Seeking reconstructs physical state; instant seeking and hot-swapping a live AudioWorklet are not yet exposed.
+The AudioWorklet pulls only the current 128 frames. Mute changes apply to the live mix without waiting for workers to flush their input queues. There is no queue of finished stereo packets beyond the browser's own audio buffers. A worker missing its deadline produces a visible error and stops playback. The allocation counter measures the Blood engine after setup. Device gaps come from the browser where available. The audio device and browser still add latency.
 
-Regression commands (from the repository root, after building):
+[Direct mode](https://bloodtracks.thedarkchef.workers.dev/realtime/?direct) computes every instrument in that callback without worker queues or strike reuse. This mode can stutter. Browsers without shared memory use direct mode. For local testing use `tools/serve-realtime.py` to serve the cross-origin isolation headers from `dist/_headers`. The studio and Blood Sound comparison keep their existing transports, including seeking and live updates.
+
+### Regression tests
+
+Run these after building. Use a known-good earlier WebAssembly build as the reference for an independent comparison.
 
 ```sh
 blood --frozen test bloodtracks --release -k realtime
 node tools/verify-realtime.mjs dist/engine.wasm
-# Entire score including supplied recorded-source voice banks:
-node tools/full-realtime-oracle.mjs previous-engine.wasm dist/engine.wasm
-# Reject any missed audio deadline (use a dedicated performance runner):
-RT_STRICT_DEADLINE=1 node tools/full-realtime-oracle.mjs previous-engine.wasm dist/engine.wasm
-# Compare unchanged offline rendering to a known-good earlier build:
 node tools/compare-output.mjs previous-engine.wasm dist/engine.wasm 0
-# Optional real browser adapter test (requires Playwright and Chromium):
-python3 -m http.server 8000 -d dist
-# In a second terminal:
+node tools/verify-stream.mjs previous-engine.wasm
+RT_WALL=1 node tools/verify-stream.mjs previous-engine.wasm
+node tools/full-realtime-oracle.mjs previous-engine.wasm dist/engine.wasm
+# Strict synchronous deadline check for the unbuffered direct experiment
+RT_STRICT_DEADLINE=1 node tools/full-realtime-oracle.mjs previous-engine.wasm dist/engine.wasm
+python3 tools/serve-realtime.py 8000
+# In another terminal with Playwright and Chromium installed
 CHROMIUM_PATH=/path/to/chromium node tools/realtime-browser.cjs http://127.0.0.1:8000
+RT_STRESS=1 CHROMIUM_PATH=/path/to/chromium node tools/realtime-playback.cjs http://127.0.0.1:8000 previous-engine.wasm
 ```
 
-Native tests cover all 25 non-recorded original patch types, loop boundaries, overlapping notes, automation, varied block sizes, unsupported-instrument rejection, and state equivalence after seeking/future score changes. The full WASM test compares all tracks, including both recorded-source voices, to the offline oracle and checks for heap allocations or memory growth. It reports median, p99, worst block duration and late-block counts. Strict mode rejects any missed deadline. The browser smoke test exercises full-score play/pause/resume/stop and compares 96,000 samples from a real AudioWorklet to direct WASM output.
+The native tests cover all 25 non-recorded patches, overlapping strikes, loop tails, changing mute masks, unusual block sizes and seeking. The full-score tests include both recorded-source voice patches. The worker regression compares every stereo sample and checks the engine allocation counters. Its wall-clock mode reports synchronous call times separately from starvation at the consumer. The direct deadline test rejects even one call longer than 128/48 ms.
+
+The browser smoke test exercises playback, pause, resume, stop and the direct AudioWorklet. The full two-minute test requires Chromium with playback statistics. It captures the real AudioWorklet output in a test-only buffer and checks cold startup, exact sample agreement, wall-clock duration, late inputs and device underruns. With `RT_STRESS=1` it blocks the main thread for 250 ms six times while the song plays. Hardware and operating system scheduling affect the results. Run performance checks separately from compilation.

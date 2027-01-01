@@ -1,0 +1,115 @@
+namespace bloodtracks
+
+// A tape can have an audible release at frame zero. The build captures
+// just the circuit, speaker, spring and delay-line history when every
+// previous pluck is over. No pointers, compiled object layouts or dry
+// performance samples cross the module boundary.
+// 3 identifiers, 4 pickup memories and 7,406 amp/cabinet state values.
+const CIRCUIT_WORDS:u64=7413
+struct CircuitState { data:Vec<f64>=[],load:bool=false,pos:u64=0 }
+fn CircuitState.value(mut c:CircuitState,mut x:f64) {
+    if c.load { x=c.data[c.pos] } else { c.data.push(x) }
+    c.pos+=1
+}
+fn CircuitState.index(mut c:CircuitState,mut x:u64) {
+    let y=x.to_f64()
+    c.value(mut y)
+    x=y.to_u64()
+}
+fn CircuitState.filter(mut c:CircuitState,mut f:Svf) {
+    c.value(mut f.ic1)
+    c.value(mut f.ic2)
+}
+fn CircuitState.cone(mut c:CircuitState,mut v:Cone) {
+    c.value(mut v.current)
+    c.value(mut v.x)
+    c.value(mut v.speed)
+}
+fn CircuitState.circuit(mut c:CircuitState,mut v:GuitarTake) {
+    c.value(mut v.circuit.hb)
+    c.value(mut v.circuit.hn)
+    c.value(mut v.circuit.hc)
+    c.value(mut v.circuit.ht)
+    c.value(mut v.amp.flutter.phase)
+    c.value(mut v.amp.lamp)
+    c.filter(mut v.amp.tape)
+    c.filter(mut v.amp.rumble)
+    for x in mut v.amp.delay {
+        let y=x.to_f64()
+        c.value(mut y)
+        x=y.to_f32()
+    }
+    c.index(mut v.amp.reverb.point)
+    c.index(mut v.amp.reverb.tap)
+    c.filter(mut v.amp.reverb.drive)
+    c.filter(mut v.amp.reverb.pickup)
+    c.filter(mut v.amp.reverb.loss)
+    for x in mut v.amp.reverb.wave { c.value(mut x) }
+    for row in mut v.amp.reverb.history {
+        for x in mut row { c.value(mut x) }
+    }
+    c.cone(mut v.amp.speakers.front)
+    c.cone(mut v.amp.speakers.second)
+    c.value(mut v.amp.speakers.load)
+    c.index(mut v.amp.speakers.index)
+    for x in mut v.amp.speakers.distance { c.value(mut x) }
+    c.filter(mut v.amp.speakers.paper)
+    c.filter(mut v.amp.speakers.rim)
+    c.filter(mut v.amp.speakers.edge)
+    c.filter(mut v.amp.speakers.mic)
+    c.filter(mut v.amp.speakers.roll)
+    c.filter(mut v.amp.speakers.rear)
+    c.value(mut v.amp.valves.cathode)
+    c.value(mut v.amp.valves.coupler)
+    c.value(mut v.amp.valves.miller)
+    c.value(mut v.amp.valves.charge)
+    c.value(mut v.amp.valves.sag)
+    c.value(mut v.amp.valves.iron)
+    for x in mut v.amp.valves.stack.h { c.value(mut x) }
+    for x in mut v.amp.valves.up.samples { c.value(mut x) }
+    for x in mut v.amp.valves.odd.samples { c.value(mut x) }
+    for x in mut v.amp.valves.even.samples { c.value(mut x) }
+}
+
+fn guitar_checkpoint(s:Score)->Vec<f64> {
+    let c=CircuitState {}
+    for lane in 0..s.tracks.len() {
+        let t=s.tracks[lane]
+        if t.patch!=.Guitar || t.period<=96000 { continue }
+        let at=first_audible(s,t)
+        if at>=96000 { continue }
+        let v=guitar_prototype(t,s.frames())
+        let end=t.period+at
+        let ringing=false
+        for note in v.notes.notes {
+            if note.end>end.to_i64() { ringing=true;break }
+        }
+        // Fall back to the general reconstruction if a string is still active.
+        if ringing { continue }
+        for i in 0..end { let _=v.tick(i) }
+        c.data.push(lane.to_f64())
+        c.data.push(at.to_f64())
+        c.data.push(t.period.to_f64())
+        c.circuit(mut v)
+        assert c.data.len()==CIRCUIT_WORDS
+        break
+    }
+    c.data
+}
+
+/// A per-lane directory keeps the data independent of heap layout. The
+/// host validates the score, module, sources and state as one release.
+pub fn realtime_checkpoint(s:Score,bank:[u8])->Vec<f64> {
+    let amp=guitar_checkpoint(s)
+    let data=Vec.filled<f64>(s.tracks.len()+1,0.0)
+    for i in 0..s.tracks.len() {
+        data[i]=data.len().to_f64()
+        let t=s.tracks[i]
+        if t.patch==.Guitar && !amp.is_empty() && amp[0]==i.to_f64() {
+            for x in amp { data.push(x) }
+        }
+        if t.patch==.Speech || t.patch==.Gang { vocal_checkpoint(s,t,bank,mut data) }
+    }
+    data[s.tracks.len()]=data.len().to_f64()
+    data
+}

@@ -1,6 +1,6 @@
 namespace bloodtracks
 
-struct HeadPreset { gain:f64,midi:u64,variant:u64,voice:HeadHit }
+struct HeadPreset { gain:f64,midi:u64,variant:u64 }
 struct HeadHit { head:HeadVoice,room:EarlyRoom,pressure:f64 }
 impl DirectKernel for HeadHit {
     fn tick(mut v:HeadHit,e:Event,i:u64,n:u64)->f32 {
@@ -8,13 +8,15 @@ impl DirectKernel for HeadHit {
         note_sample(e,i,n,v.room.sample(dry).to_f64())
     }
 }
-fn direct_heads(t:Track,frames:u64)->DirectBank<HeadHit> {
+fn direct_heads(t:Track,s:Score)->StrikeBank<HeadHit> {
+    let frames=s.frames()
     let d=t.drum
     let model=shell_modes(d)
     let bass=t.patch==.Stomp || t.patch==.Kick
     let count=if bass { 22080u64 } else if t.patch==.Tom { 33600u64 } else { 24480u64 }
     let span=if t.period==0 { frames } else { t.period+96000 }
-    let sources:Vec<DirectSource<HeadHit>>=[]
+    let events:Vec<StrikeEvent>=[]
+    let prototypes:Vec<HeadHit>=[]
     let presets:Vec<HeadPreset>=[]
     for e in t.notes {
         let voice=if t.patch==.Tom { e.midi } else { 0u64 }
@@ -26,25 +28,28 @@ fn direct_heads(t:Track,frames:u64)->DirectBank<HeadHit> {
         for j in 0..presets.len() { if presets[j].gain==e.gain && presets[j].midi==voice && presets[j].variant==variant { id=j;break } }
         if id==presets.len() {
             let room=if t.patch==.Slack || t.patch==.Stomp { early_room(bass) } else { EarlyRoom {} }
-            presets.push(HeadPreset { gain:e.gain,midi:voice,variant,voice:HeadHit { head:HeadVoice.new(d,model,at,bass,tune),room:move room,pressure:if bass { 2.25 } else { 2.06 } } })
+            presets.push(HeadPreset { gain:e.gain,midi:voice,variant })
+            prototypes.push(HeadHit { head:HeadVoice.new(d,model,at,bass,tune),room:move room,pressure:if bass { 2.25 } else { 2.06 } })
         }
-        sources.push(DirectSource<HeadHit> { event:e.clone(),start:e.start,frames:n,voice:presets[id].voice.clone() })
+        events.push(StrikeEvent { event:e.clone(),frames:n,preset:id })
     }
-    direct_prepared<HeadHit>(sources,t.period,frames)
+    strike_bank<HeadHit>(s,t,events,prototypes)
 }
 
-struct PlatePreset { gain:f64,gate:f64,variant:u64,voice:PlateHit }
+struct PlatePreset { gain:f64,gate:f64,variant:u64 }
 struct PlateHit { plate:PlateVoice,gate:f64,pressure:f64 }
 impl DirectKernel for PlateHit {
     fn tick(mut v:PlateHit,e:Event,i:u64,n:u64)->f32 {
         note_sample(e,i,n,limit(v.pressure*v.plate.sample(i,v.gate).to_f64()))
     }
 }
-fn direct_plates(t:Track,frames:u64)->DirectBank<PlateHit> {
+fn direct_plates(t:Track,s:Score)->StrikeBank<PlateHit> {
+    let frames=s.frames()
     let hat=t.patch==.Hat
     let span=if t.period==0 { frames } else { t.period+96000 }
     let played=[false;128]
-    let sources:Vec<DirectSource<PlateHit>>=[]
+    let events:Vec<StrikeEvent>=[]
+    let prototypes:Vec<PlateHit>=[]
     for item in t.notes {
         let voice=if hat { 60u64 } else { item.midi }
         if played[voice] { continue }
@@ -52,6 +57,7 @@ fn direct_plates(t:Track,frames:u64)->DirectBank<PlateHit> {
         let upper=t.bronze
         if !hat { upper.radius*=std.f64.clamp((pitch(60)/pitch(voice)).sqrt(),0.80,1.28) }
         let model=cymbals(upper,t.lower,hat)
+        let base=prototypes.len()
         let presets:Vec<PlatePreset>=[]
         for e in t.notes {
             if !hat && e.midi!=voice { continue }
@@ -61,10 +67,39 @@ fn direct_plates(t:Track,frames:u64)->DirectBank<PlateHit> {
             let id=presets.len()
             for j in 0..presets.len() { if presets[j].gain==e.gain && presets[j].gate==gate && presets[j].variant==variant { id=j;break } }
             if id==presets.len() {
-                presets.push(PlatePreset { gain:e.gain,gate,variant,voice:PlateHit { plate:PlateVoice.new(model,variant,e.gain,gate),gate,pressure:if hat { 3.65 } else { 1.40 } } })
+                presets.push(PlatePreset { gain:e.gain,gate,variant })
+                prototypes.push(PlateHit { plate:PlateVoice.new(model,variant,e.gain,gate),gate,pressure:if hat { 3.65 } else { 1.40 } })
             }
-            sources.push(DirectSource<PlateHit> { event:e.clone(),start:e.start,frames:n,voice:presets[id].voice.clone() })
+            events.push(StrikeEvent { event:e.clone(),frames:n,preset:base+id })
         }
     }
-    direct_prepared<PlateHit>(sources,t.period,frames)
+    strike_bank<PlateHit>(s,t,events,prototypes)
+}
+
+@inline fn Svf.clear(mut f:Svf) { f.ic1=0.0;f.ic2=0.0 }
+impl Restart for HeadHit {
+    fn restart(mut v:HeadHit,e:Event) {
+        v.head.velocity=(if v.head.bass { 3.65 } else { 5.4 })*(0.16+0.84*std.f64.min(e.gain,1.6))
+        v.head.travel=0.0;v.head.strain=0.0;v.head.last=0.0
+        v.head.old_force=0.0;v.head.old_touch=0.0
+        v.head.rim.clear();v.head.tip.clear();v.head.coil.clear();v.head.mesh.clear();v.head.low.clear()
+        let z=std.simd.f64x2.splat(0.0)
+        for m in mut v.head.modes { m.now=z;m.prev=z }
+        for l in mut v.head.bed.lines { l.cursor=0;l.displacement=[0.0f64;5] }
+        for x in mut v.head.bed.waves { x=0.0 }
+        for p in mut v.room.paths {
+            p.at=0;p.previous=0.0;p.memory=0.0
+            for x in mut p.delay { x=0.0 }
+        }
+    }
+}
+impl Restart for PlateHit {
+    fn restart(mut v:PlateHit,e:Event) {
+        v.plate.speed=(if v.plate.hat { 4.8 } else { 10.2 })*(0.12+0.88*std.f64.min(e.gain,1.4))
+        v.plate.travel=0.0;v.plate.prev_mic=0.0
+        v.plate.last=[0.0f64;8];v.plate.free=[0.0f64;8];v.plate.current=[0.0f64;8]
+        v.plate.low.clear();v.plate.hp.clear()
+        let z=std.simd.f64x2.splat(0.0)
+        for m in mut v.plate.modes { m.present=z;m.free=z }
+    }
 }

@@ -1,0 +1,146 @@
+namespace bloodtracks
+
+/// A note can be dropped only if the score silences its *whole* lifetime.
+/// Include the gain ramp before every bar boundary. User mutes have no
+/// effect here, so unmuting a ringing note still works at any sample.
+fn audible_between(s:Score,t:Track,lower:i64,upper:i64)->bool {
+    let stop=if t.cutoff>0 { std.num.min(t.cutoff,s.frames()) } else { s.frames() }
+    let end=std.num.min(stop.to_i64(),upper)
+    if end<=0 || lower>=end { return false }
+    if t.levels.is_empty() { return true }
+    let begin=std.num.max(0i64,lower).to_u64()
+    for bar in 0..s.bars {
+        let last=bar_frame(s,bar+1)
+        if last<=begin { continue }
+        if bar_frame(s,bar).to_i64()>=end { break }
+        if t.level_at(bar)!=0.0 { return true }
+        if bar+1<s.bars && t.level_at(bar+1)!=0.0 && end+239>last.to_i64() { return true }
+    }
+    false
+}
+
+fn first_audible(s:Score,t:Track)->u64 {
+    for bar in 0..s.bars {
+        if t.level_at(bar)!=0.0 {
+            let at=bar_frame(s,bar)
+            return at-std.num.min(at,239u64)
+        }
+    }
+    s.frames()
+}
+
+// Store the geometry and mutable state once per simultaneously active hit
+// of each kind. Reusing a slot resets its physical history in place.
+trait Restart { fn restart(mut v:Self,e:Event) }
+struct StrikeEvent { event:Event,frames:u64,preset:u64 }
+struct StrikeSlot<V> {
+    voice:V,preset:u64,available:i64,
+    response:Vec<f32>=[],recorded:u64=0
+}
+struct StrikeTime { event:Event,cycle:i64,start:i64,end:i64,frames:u64,slot:u64 }
+struct StrikeBank<V> {
+    slots:Vec<StrikeSlot<V>>=[],notes:Vec<StrikeTime>=[],
+    starts:Vec<u64>=[],active:Vec<u64>=[],cursor:u64=0,count:u64=0
+}
+
+fn strike_bank<V:DirectKernel + Restart + std.Storable + std.Clone>(s:Score,t:Track,events:[StrikeEvent],prototypes:[V])->StrikeBank<V> {
+    let b=StrikeBank<V> {}
+    let frames=s.frames()
+    let p=t.period
+    let last=if p==0 { 0i64 } else { ((frames-1)/p).to_i64() }
+    let first=if p==0 { 0i64 } else { -((96000+p-1)/p).to_i64() }
+    let cycle=last
+    while cycle>=first {
+        for e in events {
+            let start=cycle*p.to_i64()+e.event.start.to_i64()
+            let end=start+e.frames.to_i64()
+            if !audible_between(s,t,start,end) { continue }
+            let id=b.notes.len()
+            b.notes.push(StrikeTime { event:e.event.clone(),cycle,start,end,frames:e.frames,slot:e.preset })
+            let j=b.starts.len()
+            b.starts.push(id)
+            while j>0 && b.notes[b.starts[j-1]].start>start { b.starts[j]=b.starts[j-1];j-=1 }
+            b.starts[j]=id
+        }
+        cycle-=1
+    }
+    // Allocate by start time, preserving the original summation order in notes.
+    for id in b.starts {
+        let note=b.notes[id]
+        let preset=note.slot
+        let slot=b.slots.len()
+        for j in 0..b.slots.len() {
+            if b.slots[j].preset==preset && b.slots[j].available<=note.start { slot=j;break }
+        }
+        if slot==b.slots.len() {
+            b.slots.push(StrikeSlot<V> { voice:prototypes[preset].clone(),preset,available:note.end })
+        } else { b.slots[slot].available=note.end }
+        if note.start<0 {
+            for i in 0..(-note.start).to_u64() { let _=b.slots[slot].voice.tick(note.event,i,note.frames) }
+        }
+        b.notes[id].slot=slot
+    }
+    b.active=Vec.filled<u64>(b.slots.len(),0)
+    b
+}
+
+// Worker-only reuse for repeated deterministic hits. A slot has exactly
+// one physical preset (including velocity, tuning, variant and plate gate).
+// The release envelope also depends on duration. Only reuse a complete
+// response of that exact duration. A partial strike at frame zero cannot
+// populate the cache. Set aside at most 4 MiB per percussion lane.
+fn StrikeBank.reuse<V:std.Storable>(mut b:StrikeBank<V>) {
+    let left=1048576u64
+    for i in 0..b.slots.len() {
+        let count=0u64
+        let frames=0u64
+        for n in b.notes {
+            if n.slot==i && n.start>=0 {
+                if frames==0 { frames=n.frames }
+                if frames==n.frames { count+=1 }
+            }
+        }
+        if count>1 && frames<=left {
+            b.slots[i].response=Vec.filled<f32>(frames,0.0)
+            left-=frames
+        }
+    }
+}
+
+@inline fn StrikeSlot.tick<V:DirectKernel + std.Storable>(mut slot:StrikeSlot<V>,e:Event,i:u64,n:u64)->f32 {
+    if slot.response.len()!=n { return slot.voice.tick(e,i,n) }
+    if slot.recorded==n { return slot.response[i] }
+    let x=slot.voice.tick(e,i,n)
+    if slot.recorded==i { slot.response[i]=x;slot.recorded+=1 }
+    x
+}
+
+@inline fn StrikeBank.sample<V:DirectKernel + Restart + std.Storable>(mut b:StrikeBank<V>,frame:u64)->f32 {
+    let at=frame.to_i64()
+    let keep=0u64
+    for j in 0..b.count {
+        let id=b.active[j]
+        if b.notes[id].end>at { b.active[keep]=id;keep+=1 }
+    }
+    b.count=keep
+    while b.cursor<b.starts.len() && b.notes[b.starts[b.cursor]].start<=at {
+        let id=b.starts[b.cursor]
+        let n=b.notes[id]
+        if n.start>=0 { b.slots[n.slot].voice.restart(n.event) }
+        b.cursor+=1
+        let j=b.count
+        b.count+=1
+        while j>0 && b.active[j-1]>id { b.active[j]=b.active[j-1];j-=1 }
+        b.active[j]=id
+    }
+    let out=0.0f32
+    let layer=0.0f32
+    let cycle=0i64
+    for j in 0..b.count {
+        let n=b.notes[b.active[j]]
+        if j>0 && cycle!=n.cycle { out+=layer;layer=0.0 }
+        cycle=n.cycle
+        layer+=b.slots[n.slot].tick(n.event,(at-n.start).to_u64(),n.frames)
+    }
+    out+layer
+}

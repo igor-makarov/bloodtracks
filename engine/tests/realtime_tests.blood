@@ -118,3 +118,51 @@ test "realtime all physical and synthetic patches match offline independent of b
         assert maximum<0.000001
     }
 }
+
+test "realtime independent sources and live mask changes preserve exact pan, automation and master state" {
+    let s=realtime_fixture(72)
+    let mask=realtime_mask(s)
+    let .Some(direct)=Realtime.open(s,mask) else { assert false;return }
+    let .Some(producer)=Realtime.open(s,mask) else { assert false;return }
+    let .Some(mixer)=Realtime.partition(s,mask,mask,b"",[]) else { assert false;return }
+    let l=[0.0f32;128];let r=[0.0f32;128]
+    let a=[0.0f32;128];let b=[0.0f32;128]
+    let slab=[0.0f32;640]
+    assert !producer.sources(mut slab,0)
+    assert !mixer.sources(mut slab,128)
+    assert !mixer.mix_block(mask,slab[0..639],mut a,mut b)
+    let index=0u64
+    while direct.position()<s.frames() {
+        let n=std.num.min(if index%7==0 { 79u64 } else { 128u64 },s.frames()-direct.position())
+        let active=if index%5==0 { 0u32 } else if index%3==0 { 0x15u32 } else { mask }
+        assert producer.sources(mut slab[0..n*5],n)
+        direct.process(active,mut l[0..n],mut r[0..n])
+        assert mixer.mix_block(active,slab[0..n*5],mut a[0..n],mut b[0..n])
+        for j in 0..n { assert l[j]==a[j] && r[j]==b[j] }
+        index+=1
+    }
+}
+
+test "realtime pooled overlapping strikes keep tails across silent bars and tape folds" {
+    let s=Score { title:"Pooled",bpm:240,bars:6,beats:1,master:0.8 }
+    for patch in [Patch.Hat,Patch.Slack] {
+        let id=s.track("Hit",patch,0.32,0.0,0.07)
+        s.tape(id,2)
+        for at in [0.0f64,0.05,3.5,7.5] {
+            s.put(id,at,60,1.0,0.8)
+            let j=s.tracks[id].notes.len()-1
+            s.tracks[id].notes[j].seed=57
+        }
+        s.level(id,0,1,0.0)
+        s.level(id,2,4,0.0)
+    }
+    let expected=realtime_oracle(s,3)
+    let .Some(rt)=Realtime.open(s,3) else { assert false;return }
+    let l=[0.0f32;128];let r=[0.0f32;128]
+    while rt.position()<s.frames() {
+        let at=rt.position()
+        let n=std.num.min(128u64,s.frames()-at)
+        rt.process(3,mut l[0..n],mut r[0..n])
+        for j in 0..n { assert l[j]==expected[at+j] && r[j]==expected[s.frames()+at+j] }
+    }
+}

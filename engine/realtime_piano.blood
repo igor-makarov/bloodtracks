@@ -188,7 +188,8 @@ impl TakeKernel for PianoTake {
     }
 }
 struct PianoPreset { midi:u64,gate:u64,speed:f64,voice:KeyVoice }
-fn direct_piano(t:Track,frames:u64)->TakeBank<PianoTake> {
+fn direct_piano(t:Track,s:Score)->TakeBank<PianoTake> {
+    let frames=s.frames()
     let p=t.piano
     let board=soundboard()
     let span=if t.period==0 { frames } else { t.period+96000 }
@@ -210,5 +211,5 @@ fn direct_piano(t:Track,frames:u64)->TakeBank<PianoTake> {
         sources.push(DirectSource<KeyVoice> { event:e.clone(),start:e.start,frames:n,voice:move voice })
     }
     let take=PianoTake { keys:direct_prepared<KeyVoice>(sources,0,span),board:BoardVoice.new(board,p) }
-    wrap_take<PianoTake>(take,t.period,frames)
+    wrap_take<PianoTake>(take,t.period,frames,first_audible(s,t))
 }

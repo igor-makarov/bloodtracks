@@ -9,7 +9,7 @@ def inputs():
     paths = [Path('workspace.blood'), Path('package.lock'), *Path('engine').rglob('*.blood'),
              *Path('web').rglob('*.blood'), *Path('web/brackaday/assets').glob('*.btv'),
              Path('web/brackaday/roadster.svg'), Path('examples/profiles/comparison.blood'),
-             Path('tools/build.sh'), Path('tools/build-comparison.sh'), Path('tools/release.py')]
+             Path('tools/build.sh'), Path('tools/prepare-realtime.mjs'), Path('tools/build-comparison.sh'), Path('tools/release.py')]
     paths += [p for p in Path('web').iterdir() if p.is_file()]
     return sorted((str(p),p.stat().st_mtime_ns) for p in paths if p.exists())
 

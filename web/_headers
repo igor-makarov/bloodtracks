@@ -1,0 +1,5 @@
+/realtime/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+/rt-worker.mjs
+  Cross-Origin-Embedder-Policy: require-corp

@@ -1,0 +1,40 @@
+// Freeze the physical initial conditions and lightweight transport metadata
+// with this exact build. No audio blocks, strikes or stems are exported.
+import {readFileSync,writeFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const file=process.argv[2]||'dist/engine.wasm';
+const dst=process.argv[3]||'dist';
+const x=new WebAssembly.Instance(new WebAssembly.Module(readFileSync(file))).exports;
+x.__wasm_call_ctors();
+let cap=384*1024,p=x.blood_alloc(cap,16),n=x.bt_view(p,cap);
+if(n>cap){x.blood_free(p,cap);cap=n;p=x.blood_alloc(cap,16);n=x.bt_view(p,cap)}
+const score=JSON.parse(new TextDecoder().decode(new Uint8Array(x.memory.buffer,p,n)));
+x.blood_free(p,cap);
+const mask=x.bt_rt_mask(),length=score.frames,tracks=score.tracks.map(t=>t.name);
+assert(tracks.length<=24,'At most 24 real-time score lanes are supported');
+const bank=Buffer.concat(['a2','e3','a3'].map(name=>readFileSync(dst+'/'+name+'.btv')));
+// Preserve studio builds with older recordings or offline-only effects.
+if(bank.toString('ascii',0,4)!=='BTV4'||mask!==(1<<tracks.length)-1){
+  writeFileSync(dst+'/rt-state.bin',new Uint8Array(0));
+  writeFileSync(dst+'/rt-score.json',JSON.stringify({unavailable:true})+'\n');
+  console.log('This score needs the offline studio');
+  process.exit(0);
+}
+const groups=[];
+let used=0;
+for(let i=0;i<=4;i++){
+  const group=x.bt_rt_group(i);
+  if(!group)continue;
+  assert.equal(group&used,0);
+  groups.push({mask:group,due:x.bt_rt_due(group),sources:i===0});
+  used|=group;
+}
+assert.equal(used,mask);
+const bp=x.blood_alloc(bank.length,16);
+new Uint8Array(x.memory.buffer,bp,bank.length).set(bank);
+const capacity=262144,seed=x.blood_alloc(capacity*8,16);
+const count=x.bt_rt_checkpoint(bp,bank.length,seed,capacity);
+assert(count<=capacity);
+writeFileSync(dst+'/rt-state.bin',new Uint8Array(x.memory.buffer,seed,count*8));
+writeFileSync(dst+'/rt-score.json',JSON.stringify({mask,length,tracks,groups})+'\n');
+console.log('Frame-zero state',count*8,'bytes,',tracks.length,'tracks');

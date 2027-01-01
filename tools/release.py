@@ -1,9 +1,11 @@
 """Publish an atomic revision marker after a successful local build."""
 from hashlib import sha256
+from html import escape
 from pathlib import Path
 import gzip
 import json
 import os
+import subprocess
 
 dist = Path('dist')
 # Both URLs work on a fresh visit. In-page navigation keeps the audio graph alive.
@@ -11,7 +13,7 @@ home = Path('web/index.html').read_text()
 studio = Path('web/studio.html').read_text()
 (dist/'studio').mkdir(exist_ok=True)
 (dist/'realtime').mkdir(exist_ok=True)
-(dist/'realtime/index.html').write_text(Path('web/realtime.html').read_text())
+
 for path, page in [('index.html', 'home'), ('studio/index.html', 'studio')]:
     html = home.replace('<!-- studio -->',studio).replace('data-page="home"',f'data-page="{page}"')
     if page=='studio':
@@ -29,9 +31,28 @@ for folder in (Path('engine'), Path('web/brackaday')):
         sources[p.stem] = p.read_text()
         (dist/(p.name+'.txt')).write_text(sources[p.stem])
 (dist/'sources.json').write_text(json.dumps(sources,ensure_ascii=False,separators=(',',':')))
-files = ['engine.wasm','a2.btv','e3.btv','a3.btv','sources.json']
+(dist/'_headers').write_text(Path('web/_headers').read_text())
+subprocess.run(['node','tools/prepare-realtime.mjs'],check=True)
+files = ['engine.wasm','a2.btv','e3.btv','a3.btv','sources.json','rt-state.bin','rt-score.json']
 release = {name:sha256((dist/name).read_bytes()).hexdigest() for name in files}
 release['id'] = sha256(''.join(release.values()).encode()).hexdigest()
+# Embed transport labels and release hashes so the first navigation can
+# fetch instruments immediately without two successive manifest requests.
+realtime = Path('web/realtime.html').read_text()
+info = dict(release=release, score=json.loads((dist/'rt-score.json').read_text()))
+labels = ''.join(
+    f'<label><input type="checkbox" checked disabled><span>{escape(name)}</span></label>'
+    for name in info['score'].get('tracks', [])
+)
+realtime = realtime.replace('<!-- instrument list -->', labels)
+payload = json.dumps(info, ensure_ascii=True).replace('<', r'\u003c')
+preloads = ''.join(
+    f'<link rel="preload" as="fetch" crossorigin href="/{name}?v={release[name]}">\n'
+    for name in ('engine.wasm', 'a2.btv', 'e3.btv', 'a3.btv', 'rt-state.bin')
+)
+realtime = realtime.replace('<!-- initial state -->', preloads +
+    '<script type="application/json" id="rt-release">'+payload+'</script>')
+(dist/'realtime/index.html').write_text(realtime)
 marker = dist/'release.tmp'
 marker.write_text(json.dumps(release)+'\n')
 marker.replace(dist/'release.json')

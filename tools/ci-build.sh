@@ -70,6 +70,7 @@ BLOODTRACKS_COMPARISON_NATIVE=1 ./tools/build.sh
 VERIFY_ALL_STEMS=1 node tools/verify.mjs build/mix.wav
 node tools/verify-realtime.mjs dist/engine.wasm
 node tools/full-realtime-oracle.mjs dist/engine.wasm dist/engine.wasm
+node tools/verify-stream.mjs dist/engine.wasm
 
 ./build/comparison-native render build/comparison-mix.wav
 node tools/verify-comparison.mjs build/comparison-mix.wav

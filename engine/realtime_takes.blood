@@ -3,9 +3,9 @@ namespace bloodtracks
 // Patch-local processing (soundboard, amplifier, room) belongs to a tape
 // pass: the offline contract folds each completed pass, not its raw notes.
 trait TakeKernel { fn tick(mut v:Self,frame:u64)->f32 }
-struct TakeInstance<V> { start:i64,end:i64,voice:V }
+struct TakeInstance<V> { start:i64,end:i64,voice:V,from_frame:u64=0 }
 struct TakeBank<V> { takes:Vec<TakeInstance<V>>=[] }
-fn wrap_take<V:TakeKernel + std.Storable + std.Clone>(prototype:V,period:u64,frames:u64)->TakeBank<V> {
+fn wrap_take<V:TakeKernel + std.Storable + std.Clone>(prototype:V,period:u64,frames:u64,audible:u64=0)->TakeBank<V> {
     let b=TakeBank<V> {}
     let span=if period==0 { frames } else { period+96000 }
     let last=if period==0 { 0i64 } else { ((frames-1)/period).to_i64() }
@@ -14,7 +14,7 @@ fn wrap_take<V:TakeKernel + std.Storable + std.Clone>(prototype:V,period:u64,fra
     while cycle>=first {
         let start=cycle*period.to_i64()
         let end=start+span.to_i64()
-        if end>0 && start<frames.to_i64() {
+        if end>audible.to_i64() && start<frames.to_i64() {
             let voice=prototype.clone()
             if start<0 {
                 // The original tape contains its own release at the
@@ -32,7 +32,7 @@ fn wrap_take<V:TakeKernel + std.Storable + std.Clone>(prototype:V,period:u64,fra
     let out:f32=0.0
     let at=frame.to_i64()
     for t in mut b.takes {
-        if t.start<=at && at<t.end { out+=t.voice.tick((at-t.start).to_u64()) }
+        if t.start<=at && at<t.end && frame>=t.from_frame { out+=t.voice.tick((at-t.start).to_u64()) }
     }
     out
 }
@@ -64,7 +64,7 @@ impl TakeKernel for GuitarTake {
         v.amp.sample(frame,x)
     }
 }
-fn direct_guitar(t:Track,frames:u64)->TakeBank<GuitarTake> {
+fn guitar_prototype(t:Track,frames:u64)->GuitarTake {
     let span=if t.period==0 { frames } else { t.period+96000 }
     let g=t.guitar
     let sources:Vec<DirectSource<GuitarVoice>>=[]
@@ -74,6 +74,21 @@ fn direct_guitar(t:Track,frames:u64)->TakeBank<GuitarTake> {
         let n=std.num.min(hit.end-e.start,((e.gate+0.165)*RATE).to_u64())
         sources.push(DirectSource<GuitarVoice> { event:e.clone(),start:e.start,frames:n,voice:GuitarVoice.new(e,g,hit.wire) })
     }
-    let take=GuitarTake { notes:direct_prepared<GuitarVoice>(sources,0,span),circuit:harness(g),amp:AmpVoice.new(t.amp) }
-    wrap_take<GuitarTake>(take,t.period,frames)
+    GuitarTake { notes:direct_prepared<GuitarVoice>(sources,0,span),circuit:harness(g),amp:AmpVoice.new(t.amp) }
+}
+fn direct_guitar(t:Track,s:Score,lane:u64,seed:[f64])->TakeBank<GuitarTake> {
+    let frames=s.frames()
+    let take=guitar_prototype(t,frames)
+    let at=first_audible(s,t)
+    if t.period>96000 && at<96000 && seed.len()==CIRCUIT_WORDS && seed[0]==lane.to_f64()
+        && seed[1]==at.to_f64() && seed[2]==t.period.to_f64() {
+        let b=wrap_take<GuitarTake>(take,t.period,frames,96000)
+        let v=GuitarTake { notes:DirectBank<GuitarVoice> {},circuit:harness(t.guitar),amp:take.amp.clone() }
+        let c=CircuitState { data:seed.to_vec(),load:true,pos:3 }
+        c.circuit(mut v)
+        assert c.pos==seed.len()
+        b.takes.push(TakeInstance<GuitarTake> { start: -t.period.to_i64(),end:96000,from_frame:at,voice:move v })
+        return b
+    }
+    wrap_take<GuitarTake>(take,t.period,frames,at)
 }

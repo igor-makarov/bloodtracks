@@ -90,7 +90,8 @@ struct DirectBank<V> {
     count: u64 = 0
 }
 
-fn direct_bank<V: DirectFactory + DirectKernel + std.Storable>(t: Track, frames: u64) -> DirectBank<V> {
+fn direct_bank<V: DirectFactory + DirectKernel + std.Storable>(t: Track, s: Score) -> DirectBank<V> {
+    let frames=s.frames()
     let b = DirectBank<V> {}
     let period=t.period
     let span=if period==0 { frames } else { period+96000 }
@@ -103,7 +104,7 @@ fn direct_bank<V: DirectFactory + DirectKernel + std.Storable>(t: Track, frames:
             if size==0 { continue }
             let start=cycle*period.to_i64()+e.start.to_i64()
             let end=start+size.to_i64()
-            if end<=0 || start>=frames.to_i64() { continue }
+            if !audible_between(s,t,start,end) { continue }
             let kernel=DirectFactory.create<V>(t,e)
             // The existing tape format folds up to two seconds of release
             // onto its initial sample. Reconstruct only overlapping states.
@@ -208,7 +209,7 @@ pub fn realtime_mask(s: Score) -> u32 {
 }
 
 struct DirectLane {
-    index:u64, patch:Patch, period:u64, cutoff:u64,
+    index:u64, patch:Patch, period:u64, cutoff:u64,external:bool=false,
     left:f32, right:f32, send:f32, levels:Vec<f32>,
     horns:DirectBank<HornVoice> = DirectBank<HornVoice> {},
     bass:DirectBank<UprightVoice> = DirectBank<UprightVoice> {},
@@ -217,8 +218,8 @@ struct DirectLane {
     strings:DirectBank<StringVoice> = DirectBank<StringVoice> {},
     keys:DirectBank<KeysVoice> = DirectBank<KeysVoice> {},
     subs:DirectBank<SubVoice> = DirectBank<SubVoice> {},
-    heads:DirectBank<HeadHit> = DirectBank<HeadHit> {},
-    plates:DirectBank<PlateHit> = DirectBank<PlateHit> {},
+    heads:StrikeBank<HeadHit> = StrikeBank<HeadHit> {},
+    plates:StrikeBank<PlateHit> = StrikeBank<PlateHit> {},
     shakers:DirectBank<ShakerVoice> = DirectBank<ShakerVoice> {},
     jingles:DirectBank<JingleVoice> = DirectBank<JingleVoice> {},
     bells:DirectBank<ChimeVoice> = DirectBank<ChimeVoice> {},
@@ -229,32 +230,33 @@ struct DirectLane {
     tenor:DirectBank<TenorVoice> = DirectBank<TenorVoice> {}
 }
 
-fn direct_lane(t: Track, index:u64, s:Score,bank:[u8]) -> DirectLane {
+fn direct_lane(t: Track, index:u64, s:Score,bank:[u8],seed:[f64],external:bool) -> DirectLane {
     let levels:Vec<f32>=[]
     for bar in 0..s.bars { levels.push(t.level_at(bar)) }
     let v=DirectLane {
-        index,patch:t.patch,period:t.period,cutoff:t.cutoff,
+        index,patch:t.patch,period:t.period,cutoff:t.cutoff,external,
         left:(t.gain*(0.5-0.5*t.pan).sqrt()).to_f32(),
         right:(t.gain*(0.5+0.5*t.pan).sqrt()).to_f32(),
         send:(t.gain*t.send).to_f32(),levels:move levels
     }
-    if t.patch==.Brass { v.horns=direct_bank<HornVoice>(t,s.frames()) }
-    if t.patch==.DoubleBass { v.bass=direct_bank<UprightVoice>(t,s.frames()) }
-    if t.patch==.Motor { v.motor=direct_bank<MotorVoice>(t,s.frames()) }
-    if t.patch==.CarHorn { v.car=direct_bank<CarHornVoice>(t,s.frames()) }
-    if t.patch==.Bass || t.patch==.Clav || t.patch==.Pluck { v.strings=direct_bank<StringVoice>(t,s.frames()) }
-    if t.patch==.Organ || t.patch==.Tine { v.keys=direct_bank<KeysVoice>(t,s.frames()) }
-    if t.patch==.Sub { v.subs=direct_bank<SubVoice>(t,s.frames()) }
-    if membrane_patch(t.patch) { v.heads=direct_heads(t,s.frames()) }
-    if t.patch==.Hat || t.patch==.Crash { v.plates=direct_plates(t,s.frames()) }
-    if t.patch==.Shaker { v.shakers=direct_bank<ShakerVoice>(t,s.frames()) }
+    if external { return v }
+    if t.patch==.Brass { v.horns=direct_bank<HornVoice>(t,s) }
+    if t.patch==.DoubleBass { v.bass=direct_bank<UprightVoice>(t,s) }
+    if t.patch==.Motor { v.motor=direct_bank<MotorVoice>(t,s) }
+    if t.patch==.CarHorn { v.car=direct_bank<CarHornVoice>(t,s) }
+    if t.patch==.Bass || t.patch==.Clav || t.patch==.Pluck { v.strings=direct_bank<StringVoice>(t,s) }
+    if t.patch==.Organ || t.patch==.Tine { v.keys=direct_bank<KeysVoice>(t,s) }
+    if t.patch==.Sub { v.subs=direct_bank<SubVoice>(t,s) }
+    if membrane_patch(t.patch) { v.heads=direct_heads(t,s) }
+    if t.patch==.Hat || t.patch==.Crash { v.plates=direct_plates(t,s) }
+    if t.patch==.Shaker { v.shakers=direct_bank<ShakerVoice>(t,s) }
     if t.patch==.Jingle { v.jingles=direct_jingles(t,s.frames()) }
     if t.patch==.Bell { v.bells=direct_chimes(t,s.frames()) }
-    if t.patch==.Guitar { v.guitar=direct_guitar(t,s.frames()) }
-    if t.patch==.Piano { v.piano=direct_piano(t,s.frames()) }
-    if t.patch==.Speech || t.patch==.Gang { v.clips=direct_clips(t,s.frames(),bank,s.readings) }
+    if t.patch==.Guitar { v.guitar=direct_guitar(t,s,index,seed) }
+    if t.patch==.Piano { v.piano=direct_piano(t,s) }
+    if t.patch==.Speech || t.patch==.Gang { v.clips=direct_clips(t,s.frames(),bank,s.readings,seed) }
     if t.patch==.Lead || t.patch==.Choir { v.synths=direct_synth(t,s.frames()) }
-    if t.patch==.Tenor { v.tenor=direct_bank<TenorVoice>(t,s.frames()) }
+    if t.patch==.Tenor { v.tenor=direct_bank<TenorVoice>(t,s) }
     v
 }
 
@@ -330,7 +332,7 @@ struct DirectBus {
 pub struct Realtime {
     lanes:Vec<DirectLane>,
     ends:Vec<u64>,
-    frame:u64=0,bar:u64=0,frames:u64,enabled:u32,
+    frame:u64=0,bar:u64=0,frames:u64,enabled:u32,external:u32=0,
     drive:f32,color:f32,bus:DirectBus=DirectBus {}
 }
 
@@ -339,31 +341,46 @@ pub fn Realtime.open(s:Score,enabled:u32)->Option<Realtime> {
 }
 
 pub fn Realtime.with_bank(s:Score,enabled:u32,bank:[u8])->Option<Realtime> {
+    Realtime.prepared(s,enabled,bank,[])
+}
+
+pub fn Realtime.prepared(s:Score,enabled:u32,bank:[u8],seed:[f64])->Option<Realtime> {
+    Realtime.partition(s,enabled,0,bank,seed)
+}
+
+pub fn Realtime.partition(s:Score,enabled:u32,external:u32,bank:[u8],seed:[f64],worker:bool=false)->Option<Realtime> {
+    if external & enabled!=external || (external!=0 && enabled!=realtime_mask(s)) { return .None }
     if enabled & realtime_mask(s)!=enabled || !s.effects.stages.is_empty() || s.sound_room.is_some() { return .None }
     let lanes:Vec<DirectLane>=[]
     for i in 0..s.tracks.len() {
         if enabled & (1u32<<i.to_u32())!=0 {
             let patch=s.tracks[i].patch
-            if (patch==.Speech || patch==.Gang) && !s.tracks[i].notes.is_empty() && (bank.len()<16 || read32(bank,0)!=878072898) { return .None }
-            lanes.push(direct_lane(s.tracks[i],i,s,bank))
+            let outside=external & (1u32<<i.to_u32())!=0
+            if !outside && (patch==.Speech || patch==.Gang) && !s.tracks[i].notes.is_empty() && (bank.len()<16 || read32(bank,0)!=878072898) { return .None }
+            let a=if seed.len()>s.tracks.len() { seed[i].to_u64() } else { 0u64 }
+            let b=if seed.len()>s.tracks.len() { seed[i+1].to_u64() } else { 0u64 }
+            if a>b || b>seed.len() { return .None }
+            let lane=direct_lane(s.tracks[i],i,s,bank,seed[a..b],outside)
+            if worker { lane.heads.reuse();lane.plates.reuse() }
+            lanes.push(move lane)
         }
     }
     let ends:Vec<u64>=[]
     for bar in 0..s.bars { ends.push(bar_frame(s,bar+1)) }
-    .Some(Realtime { lanes:move lanes,ends:move ends,frames:s.frames(),enabled,drive:s.master.to_f32(),color:ramp(s.warmth).to_f32() })
+    .Some(Realtime { lanes:move lanes,ends:move ends,frames:s.frames(),enabled,external,drive:s.master.to_f32(),color:ramp(s.warmth).to_f32() })
 }
 
 pub fn Realtime.position(s:Realtime)->u64 { s.frame }
 pub fn Realtime.length(s:Realtime)->u64 { s.frames }
 
-@inline fn Realtime.sample(mut s:Realtime,mask:u32)->(f32,f32) {
+@inline fn Realtime.combine(mut s:Realtime,mask:u32,inputs:[f32],stride:u64,offset:u64)->(f32,f32) {
     if s.frame>=s.frames { return (0.0,0.0) }
     while s.frame>=s.ends[s.bar] { s.bar+=1 }
     let l:f32=0.0;let r:f32=0.0;let send:f32=0.0
     for lane in mut s.lanes {
         // Muted instruments keep their physical state advancing.
         if lane.cutoff>0 && s.frame>=lane.cutoff { continue }
-        let raw=lane.sample(s.frame,s.frames)
+        let raw=if lane.external { inputs[lane.index*stride+offset] } else { lane.sample(s.frame,s.frames) }
         if mask & (1u32<<lane.index.to_u32())==0 { continue }
         let now=lane.levels[s.bar]
         let next=if s.bar+1<lane.levels.len() { lane.levels[s.bar+1] } else { now }
@@ -378,9 +395,9 @@ pub fn Realtime.length(s:Realtime)->u64 { s.frames }
 
 @budget(max_heap_allocs: 0)
 pub fn Realtime.process(mut s:Realtime,mask:u32,mut left:[f32],mut right:[f32]) {
-    assert left.len()==right.len()
+    assert s.external==0 && left.len()==right.len()
     for i in 0..left.len() {
-        let (l,r)=s.sample(mask)
+        let (l,r)=s.combine(mask,[],0,0)
         left[i]=l
         right[i]=r
     }
@@ -390,6 +407,110 @@ pub fn Realtime.process(mut s:Realtime,mask:u32,mut left:[f32],mut right:[f32]) 
 /// clone a checkpoint on its non-audio thread and use this to finish a seek.
 @budget(max_heap_allocs: 0)
 pub fn Realtime.advance(mut s:Realtime,mask:u32,to:u64) {
-    assert to>=s.frame && to<=s.frames
-    while s.frame<to { let _=s.sample(mask) }
+    assert s.external==0 && to>=s.frame && to<=s.frames
+    while s.frame<to { let _=s.combine(mask,[],0,0) }
+}
+
+/// Each producer owns a disjoint group of instruments and returns one
+/// planar block of dry samples. It never owns the master or the live mask.
+@budget(max_heap_allocs: 0)
+pub fn Realtime.sources(mut s:Realtime,mut out:[f32],n:u64)->bool {
+    if s.external!=0 || n==0 || n>4096 || out.len()!=s.lanes.len()*n { return false }
+    let at=0u64
+    for lane in mut s.lanes {
+        for i in 0..n {
+            let frame=s.frame+i
+            out[at+i]=if frame>=s.frames || (lane.cutoff>0 && frame>=lane.cutoff) { 0.0f32 }
+                else { lane.sample(frame,s.frames) }
+        }
+        at+=n
+    }
+    s.frame=std.num.min(s.frames,s.frame+n)
+    true
+}
+
+/// Gain, mute, pan, sends and the nonlinear master stay on the audio thread.
+/// Always sum in track order, irrespective of the worker completion order.
+@budget(max_heap_allocs: 0)
+pub fn Realtime.mix_block(mut s:Realtime,mask:u32,inputs:[f32],mut left:[f32],mut right:[f32])->bool {
+    let n=left.len()
+    if n==0 || n>4096 || n!=right.len() || inputs.len()!=s.lanes.len()*n { return false }
+    if n==128 && s.frame+128<=s.frames && s.external==s.enabled {
+        s.mix_quantum(mask,inputs,mut left,mut right)
+        return true
+    }
+    for i in 0..n {
+        let (l,r)=s.combine(mask,inputs,n,i)
+        left[i]=l;right[i]=r
+    }
+    true
+}
+
+/// The partition is derived from the score. Each heavy model can advance
+/// independently. Group zero contains the inexpensive direct instruments.
+pub fn realtime_group(s:Score,group:u32)->u32 {
+    let mask=0u32
+    for i in 0..s.tracks.len() {
+        let p=s.tracks[i].patch
+        let id=if p==.Hat { 1u32 } else if p==.Crash || p==.Tenor || p==.CarHorn || p==.DoubleBass || p==.Brass { 2u32 }
+            else if membrane_patch(p) { 3u32 }
+            else if p==.Piano || p==.Guitar { 4u32 }
+            else { 0u32 }
+        if group==id { mask|=1u32<<i.to_u32() }
+    }
+    mask
+}
+
+pub fn realtime_due(s:Score,mask:u32)->u64 {
+    let frame=s.frames()
+    for i in 0..s.tracks.len() {
+        if mask & (1u32<<i.to_u32())!=0 { frame=std.num.min(frame,first_audible(s,s.tracks[i])) }
+    }
+    frame
+}
+
+/// Visit one contiguous channel at a time. The fader is constant outside
+/// the final 240 samples of each bar and the score's final cut. Keep the
+/// accumulation order across channels identical to Realtime.combine.
+@inline fn Realtime.mix_quantum(mut s:Realtime,mask:u32,src:[f32],mut left:[f32],mut right:[f32]) {
+    let send=[0.0f32;128]
+    for i in 0..128 { left[i]=0.0;right[i]=0.0 }
+    let last=s.frame+127
+    while s.frame>=s.ends[s.bar] { s.bar+=1 }
+    for j in 0..s.lanes.len() {
+        let lane=s.lanes[j]
+        if mask & (1u32<<lane.index.to_u32())==0 { continue }
+        let cut=lane.cutoff
+        if cut>0 && s.frame>=cut { continue }
+        let base=j*128
+        if last+240<=s.ends[s.bar] && (cut==0 || last+240<=cut) {
+            let gain=lane.levels[s.bar]
+            if gain==0.0 { continue }
+            for i in 0..128 {
+                let x=src[base+i]*gain
+                left[i]+=lane.left*x
+                right[i]+=lane.right*x
+                send[i]+=lane.send*x
+            }
+        } else {
+            let bar=s.bar
+            for i in 0..128 {
+                let at=s.frame+i
+                if cut>0 && at>=cut { break }
+                while at>=s.ends[bar] { bar+=1 }
+                let now=lane.levels[bar]
+                let next=if bar+1<lane.levels.len() { lane.levels[bar+1] } else { now }
+                if now==0.0 && next==0.0 { continue }
+                let x=src[base+i]*channel_gain(now,next,s.ends[bar]-at)*tail_gain(cut,at)
+                left[i]+=lane.left*x
+                right[i]+=lane.right*x
+                send[i]+=lane.send*x
+            }
+        }
+    }
+    for i in 0..128 {
+        let (l,r)=s.bus.sample(s.frame+i,s.frames,left[i],right[i],send[i],s.drive,s.color)
+        left[i]=l;right[i]=r
+    }
+    s.frame+=128
 }

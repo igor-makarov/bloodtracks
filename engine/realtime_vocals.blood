@@ -3,8 +3,11 @@ namespace bloodtracks
 // A clip plan references decoded original source recordings. Retuning
 // records read positions, and WSOLA records source grain locations.
 // No rendered phrase, stem, or overlap-add output is stored.
+@derive(Copy)
+struct GrainStart { offset:u64,decoder:Ima }
 struct ClipPlan {
-    source:Vec<f32>,positions:Vec<f64>=[],grains:Vec<u64>=[],count:u64,aligned:u64=0
+    entry:u64=0,seek:Vec<GrainStart>=[],previous:Ima=Ima {},
+    source:Vec<f32>=[],coded:Vec<u8>=[],decoder:Ima=Ima {},last:f32=0.0,positions:Vec<f64>=[],grains:Vec<u64>=[],count:u64,aligned:u64=0
 }
 @inline fn ClipPlan.raw(v:ClipPlan,i:u64)->f32 {
     if v.positions.is_empty() { return v.source[i] }
@@ -84,52 +87,105 @@ fn align_plan(mut v:ClipPlan,points:[Point]) {
 }
 
 struct ClipVoice { plan:ClipPlan,j0:u64,n:u64,gain:f64,hp:Svf,edge:Svf,body:Svf }
-fn clip_source(e:Event,bank:[u8],word:Reading,role:u64,span:u64)->DirectSource<ClipVoice> {
-    let notes=singing_notes(e,articulate(word.sounds,e.shape,e.spans))
-    let at=singer_take(bank,role,pronunciation(word.sounds),notes,e.delivery,e.inhale)
+fn clip_source(e:Event,bank:[u8],word:Reading,role:u64,span:u64,guide:[f64],mut cursor:u64)->DirectSource<ClipVoice> {
+    let cached=cursor+2<=guide.len() && guide[cursor+1]>0.0
+    let notes=if cached { Vec.new<SungNote>() } else { singing_notes(e,articulate(word.sounds,e.shape,e.spans)) }
+    let at=if cached { guide[cursor].to_u64() } else { singer_take(bank,role,pronunciation(word.sounds),notes,e.delivery,e.inhale) }
+    let entries=if cached { guide[cursor+1].to_u64() } else { 0u64 }
+    if cursor+2<=guide.len() { cursor+=2 }
     let grid=at+read32(bank,at+4)
     let start=at+read32(bank,at+12)
     let count=read32(bank,at+16)
     let pad=read32(bank,at+20)
     let gate=read32(bank,at+24)
     assert count>=960 && start+(count+1)/2<=bank.len() && pad+gate<=count
-    let plan=ClipPlan { source:unpack(bank,start,count),count }
+    let plan=ClipPlan { count,entry:at }
     let frames=(e.gate*24000.0).round().to_u64()
     let size=count-gate+frames
-    let altered=frames!=gate
-    let shifted=false
-    let points:Vec<Point>=[]
-    for j in 0..notes.len() {
-        let pos=grid+j*8
-        let delta=notes[j].pitch-read32(bank,pos+4).to_f64()/100.0
-        let ratio=(std.f64.clamp(delta,-24.0,24.0)*0.057762265).exp()
-        let source=pad+read32(bank,pos)
-        let target=pad+(notes[j].at*24000.0).round().to_u64()
-        if j==0 { points.push(Point { source:0,target:0,rate:ratio }) }
-        points.push(Point { source,target,rate:ratio })
-        if delta.abs()>0.005 { shifted=true }
-        if source!=target { altered=true }
+    if cached {
+        plan.coded=bank[start..start+(count+1)/2].to_vec()
+        plan.aligned=size+960
+        for k in 0..entries {
+            let bits=guide[cursor].to_u64()
+            cursor+=1
+            let offset=bits/8388608
+            let index=((bits/65536)%128).to_i64()
+            assert index<=88 && offset+960<=count
+            plan.seek.push(GrainStart { offset,decoder:Ima { index,value:(bits%65536).to_i64()-32768 } })
+        }
+    } else {
+        let altered=frames!=gate
+        let shifted=false
+        let points:Vec<Point>=[]
+        for j in 0..notes.len() {
+            let pos=grid+j*8
+            let delta=notes[j].pitch-read32(bank,pos+4).to_f64()/100.0
+            let ratio=(std.f64.clamp(delta,-24.0,24.0)*0.057762265).exp()
+            let source=pad+read32(bank,pos)
+            let target=pad+(notes[j].at*24000.0).round().to_u64()
+            if j==0 { points.push(Point { source:0,target:0,rate:ratio }) }
+            points.push(Point { source,target,rate:ratio })
+            if delta.abs()>0.005 { shifted=true }
+            if source!=target { altered=true }
+        }
+        let last=points[points.len()-1].rate
+        points.push(Point { source:pad+gate,target:pad+frames,rate:last })
+        points.push(Point { source:count,target:size,rate:last })
+        if altered || shifted {
+            // Seeking across grains requires random access to the original samples.
+            plan.source=unpack(bank,start,count)
+        } else {
+            // Unedited singer takes are monotone. Decode just the next source
+            // sample as it is needed, retaining the odd interpolation endpoint.
+            plan.coded=bank[start..start+(count+1)/2].to_vec()
+        }
+        if shifted { retune_plan(mut plan,mut points) }
+        if (altered || shifted) && plan.count>=960 { align_plan(mut plan,points) }
     }
-    let last=points[points.len()-1].rate
-    points.push(Point { source:pad+gate,target:pad+frames,rate:last })
-    points.push(Point { source:count,target:size,rate:last })
-    if shifted { retune_plan(mut plan,mut points) }
-    if (altered || shifted) && plan.count>=960 { align_plan(mut plan,points) }
     let lag=if role==2 { 538u64 } else { 0u64 }
     let gain=e.gain*(if role==0 { 1.0 } else if role==1 { 0.89 } else { 0.63 })
-    let len=if plan.grains.is_empty() { plan.count } else { plan.aligned }
+    let len=if plan.grains.is_empty() && plan.seek.is_empty() { plan.count } else { plan.aligned }
     let n=2*(std.num.min(size,len)-1)
     let j0=if e.start+lag<pad*2 { pad*2-e.start-lag } else { 0u64 }
+    if !plan.coded.is_empty() {
+        for k in 0..std.num.min(j0/2+1,len) { plan.step(k) }
+    }
     let onset=e.start+lag+j0-pad*2
     let remaining=if n>j0 && span>onset { std.num.min(n-j0,span-onset) } else { 0u64 }
     DirectSource<ClipVoice> { event:e.clone(),start:onset,frames:remaining,
         voice:ClipVoice { plan:move plan,j0,n,gain,hp:Svf.new(if role==0 { 106.0 } else { 128.0 },0.72),edge:Svf.new(2670.0,0.82),body:Svf.new(2060.0,0.71) } }
 }
+@inline fn Ima.at(mut d:Ima,bytes:[u8],k:u64)->f32 {
+    let pair=bytes[k/2].to_u64()
+    d.decode(if k%2==0 { pair%16 } else { pair/16 })
+}
+@inline fn ClipPlan.step(mut plan:ClipPlan,k:u64) {
+    if plan.seek.is_empty() { plan.last=plan.decoder.at(plan.coded,k);return }
+    let g=k/480
+    let j=k%480
+    if g>plan.seek.len() { plan.last=0.0;return }
+    if j==0 {
+        plan.previous=plan.decoder
+        if g<plan.seek.len() { plan.decoder=plan.seek[g].decoder }
+    }
+    let a=if g==0 { 0.0f32 } else { plan.previous.at(plan.coded,plan.seek[g-1].offset+480+j) }
+    if g==plan.seek.len() { plan.last=a;return }
+    let b=plan.decoder.at(plan.coded,plan.seek[g].offset+j)
+    plan.last=if g==0 { b } else { a+j.to_f32()/480.0*(b-a) }
+}
 impl DirectKernel for ClipVoice {
     fn tick(mut v:ClipVoice,e:Event,i:u64,n:u64)->f32 {
         let j=v.j0+i
-        let a=v.plan.sample(j/2)
-        let x=if j%2==0 { a } else { 0.5f32*(a+v.plan.sample(j/2+1)) }
+        let x=if v.plan.coded.is_empty() {
+            let a=v.plan.sample(j/2)
+            if j%2==0 { a } else { 0.5f32*(a+v.plan.sample(j/2+1)) }
+        } else {
+            let a=v.plan.last
+            if j%2==0 { a } else {
+                v.plan.step(j/2+1)
+                0.5f32*(a+v.plan.last)
+            }
+        }
         let dry=v.hp.run(x.to_f64()).high
         let tape=limit(1.88*(dry+0.31*v.edge.run(dry).band))
         let presence=tape+0.39*v.body.run(tape).high
@@ -156,16 +212,47 @@ impl TakeKernel for ClipTake {
         if v.crowd { v.room.sample(frame,raw) } else { raw }
     }
 }
-fn direct_clips(t:Track,frames:u64,bank:[u8],words:[Reading])->TakeBank<ClipTake> {
+fn direct_clips(t:Track,frames:u64,bank:[u8],words:[Reading],guide:[f64])->TakeBank<ClipTake> {
+    let cursor=0u64
     let span=if t.period==0 { frames } else { t.period+96000 }
     let crowd=t.patch==.Gang
     let sources:Vec<DirectSource<ClipVoice>>=[]
     for e in t.notes {
         let word=words[e.unit]
         if crowd {
-            sources.push(clip_source(e,bank,word,1,span))
-            sources.push(clip_source(e,bank,word,2,span))
-        } else { sources.push(clip_source(e,bank,word,0,span)) }
+            sources.push(clip_source(e,bank,word,1,span,guide,mut cursor))
+            sources.push(clip_source(e,bank,word,2,span,guide,mut cursor))
+        } else { sources.push(clip_source(e,bank,word,0,span,guide,mut cursor)) }
     }
     wrap_take<ClipTake>(ClipTake { bank:direct_prepared<ClipVoice>(sources,0,span),crowd },t.period,frames)
+}
+
+/// Store seek points for the original ADPCM recordings, never rendered
+/// phrases. One exact integer holds offset, step index and predictor.
+/// Pitch edits use the general retuning path instead.
+fn vocal_checkpoint(s:Score,t:Track,bank:[u8],mut data:Vec<f64>) {
+    let crowd=t.patch==.Gang
+    let span=if t.period==0 { s.frames() } else { t.period+96000 }
+    for e in t.notes {
+        for role in (if crowd { 1u64 } else { 0u64 })..(if crowd { 3u64 } else { 1u64 }) {
+            let cursor=0u64
+            let src=clip_source(e,bank,s.readings[e.unit],role,span,[],mut cursor)
+            let plan=src.voice.plan
+            let at=plan.entry
+            data.push(at.to_f64())
+            if !plan.positions.is_empty() || plan.grains.is_empty() { data.push(0.0);continue }
+            data.push(plan.grains.len().to_f64())
+            let start=at+read32(bank,at+12)
+            let bytes=bank[start..start+(plan.count+1)/2]
+            let d=Ima {}
+            let position=0u64
+            for offset in plan.grains {
+                if offset<position { d=Ima {};position=0 }
+                while position<offset { let _=d.at(bytes,position);position+=1 }
+                assert offset<1073741824
+                let bits=offset*8388608+d.index.to_u64()*65536+(d.value+32768).to_u64()
+                data.push(bits.to_f64())
+            }
+        }
+    }
 }
