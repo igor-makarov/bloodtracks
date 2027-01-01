@@ -12,6 +12,7 @@ async function run(){
     const tab=await browser.newPage();
     tab.setDefaultTimeout(Number(process.env.BLOODTRACKS_TEST_TIMEOUT_MS||45000));
     // Log the real Web Audio clock, rather than inferring continuity from an icon.
+    await tab.addInitScript(require('./trace-transport.cjs'));
     await tab.addInitScript(()=>{
       window.starts=[];
       const proto=AudioBufferSourceNode.prototype;
@@ -27,13 +28,15 @@ async function run(){
       };
     });
     const errors=[];
+    tab.on('console',m=>{if(m.type()==='warning'||m.type()==='error')console.log(m.text())});
     let navigations=0,mode='original',banks=0;
     tab.on('pageerror',e=>errors.push(e.message));
     tab.on('framenavigated',()=>navigations++);
     await tab.route('**/*',route=>{
       const path=new URL(route.request().url()).pathname.slice(1);
       if(path.endsWith('.btv')) banks++;
-      if(mode==='original'||!['release.json','engine.wasm','sources.json'].includes(path)) return route.continue();
+      if(mode==='next'&&path.startsWith('rt-seek/'))return route.fulfill({body:readFileSync(join(next,path))});
+      if(mode==='original'||!['release.json','engine.wasm','sources.json','rt-state.bin','rt-score.json','rt-peaks.bin','rt-strikes.bin','rt-drums.bin'].includes(path)) return route.continue();
       if(mode==='partial'&&path==='engine.wasm') return route.fulfill({body:'incomplete'});
       return route.fulfill({body:readFileSync(join(next,path))});
     });
@@ -45,6 +48,7 @@ async function run(){
     const title=await $('#title').textContent();
     const duration=await $('#end').textContent();
     await $('#toggle').click();
+    await $('#toggle[aria-label=Pause]').waitFor();
     await $('#loop').click();
     await $('.solo').first().click();
     await $('#wav:enabled').waitFor();
@@ -65,7 +69,10 @@ async function run(){
     assert.equal(await $('#loop').getAttribute('aria-pressed'),'true');
     assert.equal(await $('.solo[aria-pressed=true]').getAttribute('aria-label'),solo);
     assert(Number(await $('#timeline').getAttribute('aria-valuenow'))>=before);
+    // Measure the block that actually started, including scheduling delays.
+    await tab.waitForFunction(()=>{const take=window.starts.at(-1);return !take.worklet||take.started});
     const [last,current]=await tab.evaluate(()=>window.starts.slice(-2));
+    console.log('Handover',last,current);
     assert(last.stop>current.when && current.when>=current.now,'Overlapping audio buffers');
     const expected=(last.offset+current.when-last.when)*initialTempo/(await bpm());
     assert(Math.abs(current.offset-expected)<0.001,'Must retain the beat at the scheduled handover');
@@ -79,6 +86,7 @@ async function run(){
     assert.equal(await $('.lane').count(),lanes);
     assert.equal(navigations,1);
     assert.equal(banks,3);
+    assert(!await tab.evaluate(()=>window.transportFault));
     assert.deepEqual(errors,[]);
     console.log('Two swaps, one navigation. Retained playback, pause, beat, solo, loop and source view. Rejected incomplete build.');
   }finally{await browser.close()}

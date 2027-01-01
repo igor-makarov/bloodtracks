@@ -1,5 +1,6 @@
 import {display} from './display.mjs';
 import {viewCode,setSources} from './source.mjs';
+import {graph,nextBlock,retire,preload} from './rt-graph.mjs';
 import {follow} from './live.mjs';
 import {watchOutput} from './output.mjs';
 import {cue,advance,setMix} from './compact.mjs';
@@ -12,6 +13,179 @@ const timeline=$('timeline');
 let score,screen,buffer,ctx,output,playing,stopWatching;
 let duration=0,offset=0,origin=0,loop=false,muted=0,solo=0,all=0,mask=0;
 let mixing=false,saving=false,volume=0.8,quiet=false,frame=0;
+// Keep a replacement independent until its workers and mixer are ready.
+// A second drag, pause, or failed build can discard it without touching
+// the sound already reaching the speakers.
+let pending,upcoming,loopTimer,seekTimer,seeking=false,change=0,handoverLead=1.5;
+function contextForPlayback(){
+  if(!ctx||ctx.state==='closed'){
+    // Leave the device enough scheduling margin for playback under load.
+    // This hint is independent of the instrument lookahead and live mask.
+    ctx=new AudioContext({sampleRate:48000,latencyHint:.064});
+    if(ctx.state==='running')ctx.suspend().catch(()=>{});
+  }
+  return ctx;
+}
+function cancelPending(){
+  change++;
+  clearTimeout(seekTimer);
+  pending?.dispose();
+  pending=null;
+  delete document.documentElement.dataset.audioReady;
+  seeking=false;
+}
+function cancelLoop(){
+  clearTimeout(loopTimer);
+  upcoming?.dispose();
+  upcoming=null;
+}
+function graphError(g,e){
+  if(g===playing||g===upcoming||g===pending){
+    console.warn('Playback interrupted at frame',g.frame,e);
+    interrupt('Audio interrupted · retry');
+  }
+}
+function ended(g){
+  if(g!==playing)return;
+  if(loop&&upcoming?.scheduled){
+    playing=upcoming;
+    upcoming=null;
+    g.dispose();
+    scheduleLoop();
+    paint();
+    return;
+  }
+  playing=null;
+  g.dispose();
+  offset=0;
+  if(seeking){queued=true;paint();return}
+  if(loop){queued=true;prime(0);return}
+  // Let the device drain its final frames.
+  const wait=100+1000*((ctx.baseLatency||0)+(ctx.outputLatency||0));
+  closeOutput(wait);
+  paint();
+}
+function scheduleLoop(){
+  cancelLoop();
+  if(!loop||!playing?.release)return;
+  const old=playing;
+  const end=old.when+(score.frames-old.origin)/48000;
+  loopTimer=setTimeout(async()=>{
+    if(!loop||playing!==old)return;
+    const g=upcoming=graph(ctx,session.rt,0,mask,ended,graphError);
+    try{
+      await g.ready;
+      if(upcoming!==g||playing!==old)return;
+      const when=old.when+(score.frames-old.origin)/48000;
+      if(when<ctx.currentTime){cancelLoop();return}
+      g.play(output,when,mask,false);
+      g.scheduled=true;
+    }catch(e){if(g===upcoming){cancelLoop();console.warn(e)}}
+  },Math.max(0,(end-ctx.currentTime-3)*1000));
+}
+function activate(g,when){
+  cancelLoop();
+  const old=playing;
+  pending=null;
+  queued=seeking=false;
+  offset=g.origin/48000;
+  g.play(output,when,mask);
+  if(old?.release)old.finish(when);
+  else if(old)release(when);
+  playing=g;
+  scheduleLoop();
+  paint();
+}
+function prime(t){
+  cancelPending();
+  const target=Math.round(t*48000);
+  const g=pending=graph(contextForPlayback(),session.rt,target>=score.frames?0:target,mask,ended,graphError);
+  seeking=!!playing;
+  if(seeking)paint();
+  g.ready.then(()=>{
+    if(pending!==g)return;
+    document.documentElement.dataset.audioReady='true';
+    if(playing||queued)activate(g,playing?nextBlock(ctx.currentTime+.025):ctx.currentTime);
+    else paint();
+  }).catch(e=>{
+    if(pending!==g)return;
+    cancelPending();
+    if(queued)interrupt('Playback failed · retry');
+    else {paint();state('Seek failed · retry')}
+    console.warn(e);
+  });
+}
+function playRealtime(){
+  if(pending?.initialized)activate(pending,ctx.currentTime);
+  else{
+    queued=true;
+    if(!pending)prime(offset);
+    controls();
+  }
+}
+function assignRealtime(next,selection){
+  if(next!==session)bindView(next);
+  worker?.terminate();
+  worker=null;
+  buffer={peaks:next.rt.peaks};
+  setMix(buffer.peaks);
+  ({muted,solo,mask}=selection);
+  screen?.monitor(all,muted,solo);
+  $('toggle').disabled=$('start').disabled=false;
+  mixing=false;
+}
+async function installRealtime(next){
+  if(saving)throw Error('Waiting for WAV export');
+  if(!session){
+    prepare(next);
+    assignRealtime(next,{muted,solo,mask});
+    prime(offset);
+    paint();
+    return;
+  }
+  if(seeking||queued)throw Error('Transport is moving');
+  const id=change,old=playing,selection=maskFor(next);
+  const oldMask=mask,rate=score.bpm/next.score.bpm;
+  const when=old?nextBlock(ctx.currentTime+handoverLead):0;
+  const elapsed=old?.release?old.origin/48000+when-old.when:old?when-origin:offset;
+  if(old&&elapsed>=duration)throw Error('Waiting for the next pass');
+  const at=Math.round(elapsed*rate*48000)%next.score.frames;
+  const g=graph(contextForPlayback(),next.rt,at,selection.mask,ended,graphError);
+  try{
+    await g.ready;
+    // Device callbacks can consume many 128-frame blocks at once. Send
+    // both ramps and the start message at least two callbacks in advance.
+    const margin=Math.max(.1,2*(g.context.baseLatency||0));
+    if(old)await new Promise(r=>setTimeout(r,Math.max(0,(when-g.context.currentTime-margin-.1)*1000)));
+    const late=old&&g.context.currentTime+margin>when;
+    if(late&&old===playing)handoverLead=Math.min(12,handoverLead*2);
+    if(id!==change||old!==playing||oldMask!==mask||queued||saving||g.context!==ctx||
+       late||!g.initialized)throw Error('Retrying update on a stable beat');
+    cancelPending();
+    // Schedule both sides of the crossfade before layout or syntax
+    // highlighting can hold the UI thread past the scheduled beat.
+    if(old){
+      cancelLoop();
+      g.play(output,when,selection.mask);
+      if(old.release)old.finish(when);
+      else release(when);
+      playing=g;
+    }else {pending=g;document.documentElement.dataset.audioReady='true'}
+    assignRealtime(next,selection);
+    handoverLead=1.5;
+    offset=at/48000;
+    scheduleLoop();
+    paint();
+  }catch(e){retire(next.rt);g.dispose();throw e}
+}
+function exportRealtime(){
+  const w=new Worker('/worker.mjs?v='+session.id,{type:'module'});
+  const finish=()=>w.terminate();
+  w.onerror=e=>{finish();fail(Error(e.message||'WAV export failed'))};
+  w.onmessage=({data})=>{finish();accept(data)};
+  w.postMessage({type:'export',bytes:session.rt.bytes,voices:session.rt.bank,mask});
+}
+
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t)%60).padStart(2,'0');
 function controls(){
   const active=!!playing||queued;
@@ -30,40 +204,51 @@ function state(text){
 function status(){
   $('wav').disabled=saving||mixing||!buffer;
   const listening=quiet||!volume?'Output muted':!mask?'All tracks muted':'Playing';
-  state(saving?'Encoding WAV…':mixing?'Mixing…':playing?listening:offset>0?'Paused':'Rendered locally');
+  const preparing=pending&&!pending.initialized&&!playing;
+  state(saving?'Encoding WAV…':preparing?'Preparing instruments…':seeking?'Seeking…':mixing?'Mixing…':playing?listening:offset>0?'Paused':session?.rt?'Ready to play':'Rendered locally');
 }
 function position(){
-  if(!playing) return offset;
+  if(!playing||seeking) return offset;
+  if(playing.release)return Math.min(duration,playing.frame/48000);
   const t=Math.max(0,ctx.currentTime-origin);
   return loop?t%duration:Math.min(duration,t);
 }
+let lastPaint;
 function update(){
   if(!score) return;
   const t=position();
+  // The audio device can deliver multiple blocks at once. Avoid drawing
+  // identical frames between clock updates.
+  if(playing)frame=requestAnimationFrame(update);
+  if(playing&&lastPaint===t)return;
+  lastPaint=t;
   if(studio()) updateViewer(t);
   else advance(t,duration,clock);
-  if(playing) frame=requestAnimationFrame(update);
 }
 function updateViewer(t){
-  $('current').textContent=clock(t);
+  const now=clock(t);
+  if($('current').textContent!==now)$('current').textContent=now;
   const fraction=t/duration;
   $('cursor').style.left=(100*fraction)+'%';
   const section=score.sections.findLast(m=>m.bar<=fraction*score.bars);
   const label=innerWidth<741&&t>0&&section?section.label:score.tracks.length+' tracks';
   if($('count').textContent!==label) $('count').textContent=label;
-  timeline.setAttribute('aria-valuenow',Math.round(fraction*100));
-  timeline.setAttribute('aria-valuetext',clock(t));
+  const percent=String(Math.round(fraction*100));
+  if(timeline.getAttribute('aria-valuenow')!==percent)timeline.setAttribute('aria-valuenow',percent);
+  if(timeline.getAttribute('aria-valuetext')!==now)timeline.setAttribute('aria-valuetext',now);
   if(!reduced.matches) screen.ribbon(t,buffer?buffer.peaks[Math.floor(t*100)]||0:0);
   captions(t);
 }
 function paint(){
   cancelAnimationFrame(frame);
+  lastPaint=undefined;
   controls();
   if(buffer) status();
   update();
 }
 function release(when=ctx.currentTime){
   if(!playing) return;
+  if(playing.release){playing.finish(when);playing=null;return}
   const {node,fader}=playing;
   playing=null;
   node.onended=null;
@@ -99,21 +284,29 @@ function start(t,when=ctx.currentTime){
 function seek(t){
   if(!score) return;
   offset=Math.max(0,Math.min(duration,t));
-  if(playing) start(offset);
+  if(session?.rt&&buffer){
+    cancelPending();
+    seeking=!!playing;
+    if(playing&&offset===duration)offset=0;
+    seekTimer=setTimeout(()=>prime(offset),playing||queued?25:90);
+    paint();
+  }else if(playing) start(offset);
   else paint();
 }
-function closeOutput(){
+function closeOutput(delay=30){
+  cancelPending();cancelLoop();
   queued=false;
   const old=ctx;
   stopWatching?.();
   stopWatching=ctx=output=null;
   // Allow the outgoing fader to finish before releasing the playback device.
-  if(old&&old.state!=='closed') setTimeout(()=>old.close().catch(()=>{}),30);
+  if(old&&old.state!=='closed') setTimeout(()=>old.close().catch(()=>{}),delay);
 }
-function pause(){
+function pause(prepareResume=true){
   offset=position();
   release();
   closeOutput();
+  if(prepareResume&&session.rt)prime(offset);
   paint();
 }
 function expectSound(){
@@ -122,12 +315,16 @@ function expectSound(){
   // Require a sustained signal across the meter window. Ignore rests,
   // the first attack after a seek and passages silent in the current mix.
   if(end<4||ctx.currentTime-playing.when<.1) return false;
+  if(session.rt&&mask!==all){
+    const bin=Math.min(4095,Math.floor(position()/duration*4096));
+    return session.peaks.some((p,i)=>(mask&(1<<i))&&p[bin]>.001);
+  }
   for(let i=end-4;i<end;i++) if(!(buffer.peaks[i]>.001)) return false;
   return true;
 }
 function interrupt(message){
   notice=message;
-  if(playing) pause();
+  if(playing) pause(false);
   else {closeOutput();paint()}
   state(message);
 }
@@ -139,7 +336,7 @@ function toggle(){
   // change that an in-page analyser cannot observe.
   try{if(navigator.audioSession) navigator.audioSession.type='playback'}catch{}
   try{
-    const context=ctx=new AudioContext();
+    const context=contextForPlayback();
     output=ctx.createGain();
     level();
     const blocked=()=>{
@@ -150,15 +347,21 @@ function toggle(){
       expected:expectSound,blocked,
       restart(){
         if(ctx!==context||!playing) return;
+        if(playing.release){
+          // Restore a lost graph link on its own clock.
+          playing.reconnect(output);
+          return;
+        }
         const when=context.currentTime+.025;
         const elapsed=when-origin;
         if(loop||elapsed<duration) start(elapsed%duration,when);
       }
     });
-    context.resume().catch(blocked);
     // Capture the first gesture immediately, even on a cold mobile load.
-    if(buffer) start(offset);
+    if(buffer&&session.rt)playRealtime();
+    else if(buffer) start(offset);
     else {queued=true;controls()}
+    context.resume().catch(blocked);
   }catch(e){
     interrupt('Audio unavailable · retry Play');
     console.warn(e);
@@ -185,7 +388,16 @@ function monitor(action,bit){
   else {muted=0;solo=0}
   const next=screen?screen.monitor(all,muted,solo):session.x.bt_monitor(all,muted,solo);
   if(next===mask){controls();return}
-  mask=next; mixing=true;controls();
+  mask=next;
+  if(session.rt){
+    change++;
+    playing?.monitor(mask);
+    upcoming?.monitor(mask);
+    if(pending?.origin)prime(offset);
+    paint();
+    return;
+  }
+  mixing=true;controls();
   status();
   worker.postMessage({type:'mix',mask});
 }
@@ -211,7 +423,8 @@ $('reset').onclick=()=>monitor('Reset');
 $('loop').onclick=()=>{
   const t=position();
   loop=!loop;
-  if(playing) start(t);
+  if(session?.rt)scheduleLoop();
+  else if(playing) start(t);
   $('loop').setAttribute('aria-pressed',loop);
 };
 $('volume').oninput=e=>{volume=+e.target.value; quiet=false;level()};
@@ -222,7 +435,8 @@ $('mini-sound').onclick=$('sound').onclick=()=>{
 };
 $('wav').onclick=()=>{
   saving=true; status();
-  worker.postMessage({type:'wav',mask});
+  if(session.rt)exportRealtime();
+  else worker.postMessage({type:'wav',mask});
 };
 function save(data){
   const url=URL.createObjectURL(new Blob([data.bytes],{type:'audio/wav'}));
@@ -368,6 +582,7 @@ function openViewer(){
 function bindView(next){
   screen?.dispose();
   screen=null;
+  retire(session?.rt);
   session=next;
   score=next.score;
   duration=score.frames/score.rate;
@@ -410,6 +625,7 @@ function maskFor(next){
 function install(next,pcm,selection){
   // The previous output remains audible until all new samples are ready.
   if(saving) throw Error('Waiting for WAV export');
+  cancelPending();cancelLoop();
   const audio=audioBuffer(next.score,pcm);
   const old=worker;
   const oldBpm=score.bpm,oldDuration=duration;
@@ -426,7 +642,7 @@ function install(next,pcm,selection){
   // Sample the transport after rebuilding the timeline. The old audio
   // has kept advancing throughout synthesis and layout.
   const when=playing?ctx.currentTime+.025:0;
-  const elapsed=playing?when-origin:offset;
+  const elapsed=playing?position()+when-ctx.currentTime:offset;
   const at=(loop?elapsed%oldDuration:elapsed)*oldBpm/score.bpm;
   offset=at>=duration?(loop?at%duration:0):at;
   if(queued){
@@ -436,8 +652,7 @@ function install(next,pcm,selection){
   else paint();
   old?.terminate();
 }
-follow({
-  prepare(next){
+function prepare(next){
     bindView(next);
     // A direct link can start the viewer with an instrument soloed.
     // Subsequent monitor changes and live takes follow the listener.
@@ -452,8 +667,14 @@ follow({
       currentURL=null;
       route();
     }else paint();
-  },
-  maskFor,install,
+}
+// Start the worklet module and first instrument worker while the
+// release downloads. The audio device stays suspended until a gesture.
+if(!document.body.dataset.variant&&crossOriginIsolated&&typeof AudioWorkletNode==='function'){
+  try{preload(contextForPlayback())}catch{}
+}
+follow({
+  prepare,maskFor,install,installRealtime,
   progress:state,
   failed(e,isUpdate){
     if(isUpdate){

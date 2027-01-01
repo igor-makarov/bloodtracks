@@ -1,0 +1,138 @@
+namespace bloodtracks
+
+/// Locate notes analytically in score time. A fresh bank already contains
+/// any negative-time pickup. Only reconstruct voices that are still alive.
+/// Stateless oscillators (organ and tine) evaluate directly at the new age.
+fn DirectBank.locate<V:DirectKernel + std.Storable>(mut b:DirectBank<V>,frame:u64,initial:u64=0) {
+    b.activate(frame)
+    for j in 0..b.count {
+        let id=b.active[j]
+        let start=std.num.max(initial.to_i64(),b.notes[id].start).to_u64()
+        for i in start..frame { let _=b.notes[id].sample(i) }
+    }
+}
+
+fn StrikeBank.locate<V:DirectKernel + Restart + std.Storable>(mut b:StrikeBank<V>,frame:u64) {
+    // Leave onsets at frame for sample(). Skip ended strikes without even
+    // resetting their slots. The next identical hit can reuse a complete run.
+    while b.cursor<b.starts.len() {
+        let id=b.starts[b.cursor]
+        let n=b.notes[id]
+        if n.start>=frame.to_i64() { break }
+        b.cursor+=1
+        if n.end<=frame.to_i64() { continue }
+        if n.start>=0 { b.slots[n.slot].voice.restart(n.event) }
+        for i in std.num.max(0i64,n.start).to_u64()..frame {
+            let _=b.slots[n.slot].tick(n.event,(i.to_i64()-n.start).to_u64(),n.frames)
+        }
+        let j=b.count
+        b.count+=1
+        while j>0 && b.active[j-1]>id { b.active[j]=b.active[j-1];j-=1 }
+        b.active[j]=id
+    }
+}
+
+fn CircuitState.single(mut c:CircuitState,mut x:f32) {
+    let v=x.to_f64()
+    c.value(mut v)
+    x=v.to_f32()
+}
+fn CircuitState.pair(mut c:CircuitState,mut x:simd<f64,2>) {
+    let v=std.simd.f64x2.to_array(x)
+    c.value(mut v[0]);c.value(mut v[1])
+    x=std.simd.f64x2.from_array(v)
+}
+fn CircuitState.board(mut c:CircuitState,mut b:BoardVoice) {
+    for m in mut b.board { c.pair(mut m.x);c.pair(mut m.y) }
+    for m in mut b.open { c.pair(mut m.x);c.pair(mut m.y) }
+    c.filter(mut b.local);c.filter(mut b.case_low);c.filter(mut b.case_high)
+    for x in mut b.reflections { c.single(mut x) }
+}
+fn CircuitState.master(mut c:CircuitState,mut b:DirectBus) {
+    for x in mut b.left { c.single(mut x) }
+    for x in mut b.right { c.single(mut x) }
+    for x in mut b.slap { c.single(mut x) }
+    c.single(mut b.a);c.single(mut b.b)
+    c.single(mut b.dc_l);c.single(mut b.dc_r)
+    c.single(mut b.low_l);c.single(mut b.low_r);c.single(mut b.mid)
+}
+
+/// A checkpoint stores only memories shared across notes. No heap images,
+/// pointers, completed performances or per-note buffers cross this boundary.
+fn CircuitState.lane(mut c:CircuitState,mut lane:DirectLane,frame:u64) {
+    if lane.external || (lane.cutoff>0 && frame>=lane.cutoff) { return }
+    let at=frame.to_i64()
+    for t in mut lane.guitar.takes {
+        if at<=t.start || at>=t.end || frame<=t.from_frame { continue }
+        c.circuit(mut t.voice)
+        if c.load { t.voice.notes.locate((at-t.start).to_u64(),std.num.max(0i64,-t.start).to_u64()) }
+    }
+    for t in mut lane.piano.takes {
+        if at<=t.start || at>=t.end { continue }
+        c.board(mut t.voice.board)
+        if c.load { t.voice.keys.locate((at-t.start).to_u64(),std.num.max(0i64,-t.start).to_u64()) }
+    }
+    if !c.load { return }
+    for t in mut lane.clips.takes {
+        if at<=t.start || at>=t.end { continue }
+        let local=(at-t.start).to_u64()
+        let history=if t.voice.crowd { std.num.min(local,std.num.min(frame,2071u64)) } else { 0u64 }
+        t.voice.bank.locate(local-history,std.num.max(0i64,-t.start).to_u64())
+        for i in local-history..local { let _=t.voice.tick(i) }
+    }
+    lane.keys.activate(frame)
+    lane.horns.locate(frame);lane.bass.locate(frame)
+    lane.motor.locate(frame);lane.car.locate(frame)
+    lane.strings.locate(frame);lane.subs.locate(frame)
+    lane.heads.locate(frame);lane.plates.locate(frame)
+    lane.shakers.locate(frame);lane.jingles.locate(frame);lane.bells.locate(frame)
+    lane.synths.locate(frame);lane.tenor.locate(frame)
+}
+
+fn CircuitState.walk(mut c:CircuitState,mut s:Realtime,at:u64) {
+    if s.external==s.enabled { c.master(mut s.bus) }
+    else { for lane in mut s.lanes { c.lane(mut lane,at) } }
+}
+
+pub fn Realtime.snapshot(mut s:Realtime,mut dst:[f64])->u64 {
+    let c=CircuitState { data:[s.frame.to_f64(),s.enabled.to_f64(),s.external.to_f64()].to_vec(),pos:3 }
+    c.walk(mut s,s.frame)
+    if dst.len()>=c.pos { for i in 0..c.pos { dst[i]=c.data[i] } }
+    c.pos
+}
+
+/// Restore only onto a pristine partition of the same release. A mixer with
+/// no saved history is used when reconstructing a different monitoring mask.
+pub fn Realtime.locate(mut s:Realtime,at:u64,data:[f64])->bool {
+    if s.frame!=0 || at>=s.frames { return false }
+    if !data.is_empty() {
+        if data.len()<3 || data[0]!=at.to_f64() || data[1]!=s.enabled.to_f64() || data[2]!=s.external.to_f64() { return false }
+        let c=CircuitState { data:data.to_vec(),load:true,pos:3 }
+        c.walk(mut s,at)
+        if c.pos!=data.len() { return false }
+    } else if s.external!=s.enabled { return false }
+    s.frame=at
+    while s.frame>=s.ends[s.bar] { s.bar+=1 }
+    true
+}
+
+/// Capture the viewer's envelope in the checkpoint pass, including the
+/// authored automation and final microphone cuts. Stored bins are for
+/// drawing and for detecting long silent passages on the selected lanes.
+pub fn Realtime.preview(s:Realtime,inputs:[f32],mut peaks:[f32])->bool {
+    if s.lanes.is_empty() || s.external!=s.enabled || inputs.len()!=s.lanes.len()*128 || peaks.len()!=s.lanes.len()*4096 { return false }
+    for j in 0..s.lanes.len() {
+        let lane=s.lanes[j]
+        let bar=s.bar
+        for i in 0..128 {
+            let at=s.frame+i
+            if at>=s.frames || (lane.cutoff>0 && at>=lane.cutoff) { break }
+            while at>=s.ends[bar] { bar+=1 }
+            let a=lane.levels[bar]
+            let b=if bar+1<lane.levels.len() { lane.levels[bar+1] } else { a }
+            let k=j*4096+at*4096/s.frames
+            peaks[k]=std.f32.max(peaks[k],inputs[j*128+i].abs()*channel_gain(a,b,s.ends[bar]-at)*tail_gain(lane.cutoff,at))
+        }
+    }
+    true
+}

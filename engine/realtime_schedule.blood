@@ -144,3 +144,52 @@ fn StrikeBank.reuse<V:std.Storable>(mut b:StrikeBank<V>) {
     }
     out+layer
 }
+
+/// Warm a spare seek worker, away from playback. Keep the prototype's
+/// pickup state intact. Only repeated complete responses qualify for reuse.
+fn StrikeBank.prime<V:DirectKernel + Restart + std.Storable + std.Clone>(mut b:StrikeBank<V>) {
+    for n in b.notes {
+        let slot=n.slot
+        if n.start<0 || b.slots[slot].response.len()!=n.frames || b.slots[slot].recorded!=0 { continue }
+        let v=b.slots[slot].voice.clone()
+        v.restart(n.event)
+        for i in 0..n.frames { b.slots[slot].response[i]=v.tick(n.event,i,n.frames) }
+        b.slots[slot].recorded=n.frames
+    }
+}
+
+pub fn Realtime.prime(mut s:Realtime) {
+    assert s.frame==0
+    for lane in mut s.lanes {
+        lane.heads.prime()
+        lane.plates.prime()
+    }
+}
+
+/// Exchange completed responses between local seek workers of one release.
+/// Slot order is fixed by the score. A partial strike is never published.
+fn StrikeBank.transfer<V:std.Storable>(mut b:StrikeBank<V>,mut data:[f32],mut pos:u64,load:bool) {
+    for slot in mut b.slots {
+        let n=slot.response.len()
+        if n==0 { continue }
+        if pos+n<=data.len() {
+            if load {
+                for i in 0..n { slot.response[i]=data[pos+i] }
+                slot.recorded=n
+            } else {
+                assert slot.recorded==n
+                for i in 0..n { data[pos+i]=slot.response[i] }
+            }
+        }
+        pos+=n
+    }
+}
+pub fn Realtime.responses(mut s:Realtime,mut data:[f32],load:bool)->u64 {
+    assert s.frame==0
+    let pos=0u64
+    for lane in mut s.lanes {
+        lane.heads.transfer(mut data,mut pos,load)
+        lane.plates.transfer(mut data,mut pos,load)
+    }
+    pos
+}

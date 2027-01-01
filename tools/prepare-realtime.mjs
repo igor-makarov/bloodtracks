@@ -1,10 +1,13 @@
 // Freeze the physical initial conditions and lightweight transport metadata
-// with this exact build. No audio blocks, strikes or stems are exported.
+// with this exact build. Repeated strikes are cached independently of the score.
 import {readFileSync,writeFileSync} from 'node:fs';
+import {prepareStrikes} from './prepare-strikes.mjs';
+import {prepareSeeks} from './prepare-seeks.mjs';
 import assert from 'node:assert/strict';
 const file=process.argv[2]||'dist/engine.wasm';
 const dst=process.argv[3]||'dist';
-const x=new WebAssembly.Instance(new WebAssembly.Module(readFileSync(file))).exports;
+const module=new WebAssembly.Module(readFileSync(file));
+const x=new WebAssembly.Instance(module).exports;
 x.__wasm_call_ctors();
 let cap=384*1024,p=x.blood_alloc(cap,16),n=x.bt_view(p,cap);
 if(n>cap){x.blood_free(p,cap);cap=n;p=x.blood_alloc(cap,16);n=x.bt_view(p,cap)}
@@ -14,7 +17,9 @@ const mask=x.bt_rt_mask(),length=score.frames,tracks=score.tracks.map(t=>t.name)
 assert(tracks.length<=24,'At most 24 real-time score lanes are supported');
 const bank=Buffer.concat(['a2','e3','a3'].map(name=>readFileSync(dst+'/'+name+'.btv')));
 // Preserve studio builds with older recordings or offline-only effects.
-if(bank.toString('ascii',0,4)!=='BTV4'||mask!==(1<<tracks.length)-1){
+const probe=mask&&x.bt_rt_partition(mask,mask,0,0,0,0,0);
+if(probe)x.bt_rt_close(probe);
+if(!probe||bank.toString('ascii',0,4)!=='BTV4'||mask!==(1<<tracks.length)-1){
   writeFileSync(dst+'/rt-state.bin',new Uint8Array(0));
   writeFileSync(dst+'/rt-score.json',JSON.stringify({unavailable:true})+'\n');
   console.log('This score needs the offline studio');
@@ -36,5 +41,9 @@ const capacity=262144,seed=x.blood_alloc(capacity*8,16);
 const count=x.bt_rt_checkpoint(bp,bank.length,seed,capacity);
 assert(count<=capacity);
 writeFileSync(dst+'/rt-state.bin',new Uint8Array(x.memory.buffer,seed,count*8));
-writeFileSync(dst+'/rt-score.json',JSON.stringify({mask,length,tracks,groups})+'\n');
+const layout={mask,length,tracks,groups};
+const bundle={dst,module,seed:readFileSync(dst+'/rt-state.bin'),bank,layout,score};
+prepareStrikes(bundle);
+layout.seek=prepareSeeks(bundle);
+writeFileSync(dst+'/rt-score.json',JSON.stringify(layout)+'\n');
 console.log('Frame-zero state',count*8,'bytes,',tracks.length,'tracks');

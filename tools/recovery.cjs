@@ -9,6 +9,7 @@ async function run(){
     tab.setDefaultTimeout(45000);
     const errors=[];
     tab.on('pageerror',e=>errors.push(e.message));
+    await tab.addInitScript(require('./trace-transport.cjs'));
     await tab.addInitScript(()=>{
       const proto=AudioBufferSourceNode.prototype;
       const begin=proto.start;
@@ -115,6 +116,7 @@ async function run(){
     await $('[aria-label="Solo Tenor sax"]').tap();
     await $('#wav:enabled').waitFor();
     await tab.waitForFunction(()=>!window.loud());
+    await tab.waitForFunction(()=>document.querySelector('#state').textContent==='Playing');
     const rest=await count();
     await tab.waitForTimeout(1800);
     assert.equal(await count(),rest);
@@ -122,6 +124,7 @@ async function run(){
     await $('#reset').tap();
     await $('#wav:enabled').waitFor();
     await audible();
+    assert(!await tab.evaluate(()=>window.transportFault));
     assert.deepEqual(errors,[]);
     console.log('Pause survived refocus. Solo rest respected. Playback restored.');
   }finally{await browser.close()}

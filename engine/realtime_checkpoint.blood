@@ -8,7 +8,7 @@ namespace bloodtracks
 const CIRCUIT_WORDS:u64=7413
 struct CircuitState { data:Vec<f64>=[],load:bool=false,pos:u64=0 }
 fn CircuitState.value(mut c:CircuitState,mut x:f64) {
-    if c.load { x=c.data[c.pos] } else { c.data.push(x) }
+    if c.load { if c.pos<c.data.len() { x=c.data[c.pos] } } else { c.data.push(x) }
     c.pos+=1
 }
 fn CircuitState.index(mut c:CircuitState,mut x:u64) {

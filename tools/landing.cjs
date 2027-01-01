@@ -12,18 +12,21 @@ async function run(){
     const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
     page.setDefaultTimeout(Number(process.env.BLOODTRACKS_TEST_TIMEOUT_MS||60000));
     const errors=[];
+    page.on('console',m=>{if(m.type()==='warning'||m.type()==='error')console.log(m.text())});
     page.on('pageerror',e=>errors.push(e.message));
     let release,alternate=false,banks=0;
     const gate=new Promise(resolve=>{release=resolve});
     await page.route('**/*',async route=>{
       const path=new URL(route.request().url()).pathname.slice(1);
       if(path.endsWith('.btv')) banks++;
+      if(alternate&&path.startsWith('rt-seek/'))return route.fulfill({body:readFileSync(join(process.argv[2],path))});
       if(path==='release.json') await gate;
-      if(alternate&&['release.json','engine.wasm','sources.json'].includes(path)){
+      if(alternate&&['release.json','engine.wasm','sources.json','rt-state.bin','rt-score.json','rt-peaks.bin','rt-strikes.bin','rt-drums.bin'].includes(path)){
         return route.fulfill({body:readFileSync(join(process.argv[2],path))});
       }
       return route.continue();
     });
+    await page.addInitScript(require('./trace-transport.cjs'));
     await page.addInitScript(()=>{
       const proto=AudioBufferSourceNode.prototype;
       const start=proto.start,stop=proto.stop,connect=AudioNode.prototype.connect;
@@ -75,6 +78,8 @@ async function run(){
     await page.touchscreen.tap(box.x+box.width*.35,box.y+box.height/2);
     await page.waitForFunction(()=>+document.getElementById('scrub').value>30);
     await loud();
+    await page.waitForFunction(()=>window.runs.length>1);
+    await loud();
     const before=await count();
     await page.evaluate(()=>window.source.disconnect());
     await page.waitForFunction(n=>window.runs.length>n,before,{timeout:5000});
@@ -85,6 +90,8 @@ async function run(){
       alternate=true;
       await page.waitForFunction(name=>document.querySelector('#song').textContent!==name,old);
       await loud();
+      // Measure the block that actually started, including scheduling delays.
+      await page.waitForFunction(()=>{const take=window.runs.at(-1);return !take.worklet||take.started});
       const [a,b]=await page.evaluate(()=>window.runs.slice(-2));
       assert(a.stop>b.at);
       assert(Math.abs((a.offset+b.at-a.at)*b.length/a.length-b.offset)<.001);
@@ -118,6 +125,7 @@ async function run(){
     await $('#toggle').waitFor();
     assert.notEqual(await $('#current').textContent(),'0:00');
     await $('#toggle').tap();
+    await $('#toggle[aria-label=Pause]').waitFor();
     await loud();
     const jumps=await count();
     await $('.to-home').tap();
@@ -126,6 +134,7 @@ async function run(){
     await loud();
     assert.equal(await count(),jumps);
     assert.equal(banks,3);
+    assert(!await page.evaluate(()=>window.transportFault));
     assert.deepEqual(errors,[]);
     console.log('One source across navigation. Playback, pause, position and bank cache retained.');
   }finally{await browser.close()}

@@ -1,3 +1,4 @@
+import {fillHistory,locate} from './rt-time.mjs';
 // A single producer per instrument group. The audio thread never waits, takes
 // locks, or allocates packet objects. The cursor is in absolute frames, so
 // wrapping the storage cannot be confused with a producer catching up.
@@ -9,12 +10,13 @@ export function channels(mask){
   for(let i=0;i<24;i++)if(mask&(1<<i))ids.push(i);
   return ids;
 }
-export function makeStream({mask,due},slots=SLOTS){
+export function makeStream({mask,due},slots=SLOTS,origin=0){
   const ids=channels(mask);
-  const start=Math.floor(due/QUANTUM)*QUANTUM;
+  const start=origin||Math.floor(due/QUANTUM)*QUANTUM;
   const buffer=new SharedArrayBuffer(HEADER+4*slots*ids.length*QUANTUM);
   const ctrl=new Int32Array(buffer,0,HEADER/4);
   Atomics.store(ctrl,WRITTEN,start);
+  Atomics.store(ctrl,READ,origin);
   return {mask,ids,start,buffer,slots};
 }
 // The user interface can read the consumer position without periodically
@@ -55,19 +57,24 @@ export function openEngine(module,mask,external,bank,seed,worker=false){
   return {x,handle};
 }
 
-export function produce({module,stream,length,seed,bank},ready){
+export function produce({module,stream,length,seed,bank,history,state,instrument},ready,prepared=()=>{}){
   const {mask,buffer,start,ids,slots}=stream;
   const ctrl=new Int32Array(buffer,0,HEADER/4);
   try{
-    const {x,handle}=openEngine(module,mask,0,bank,seed,true);
+    const {x,handle}=instrument||openEngine(module,mask,0,bank,seed,true);
     const size=ids.length*QUANTUM,ptr=x.blood_alloc(size*4,16);
     if(!ptr)throw Error('Cannot allocate instrument scratch space');
+    // A cold jump can land directly on the busiest beat. Fill the
+    // bounded input ring before switching off the outgoing graph.
+    const required=Math.min(history?SLOTS:96,slots);
+    if(history){
+      fillHistory({x,handle},ids,ptr,history,state);
+      prepared();
+      history=state=null;
+    }else if(start && !x.bt_rt_advance(handle,mask,BigInt(start)))throw Error('Invalid entrance time');
     const scratch=new Float32Array(x.memory.buffer,ptr,size);
     const samples=new Float32Array(buffer,HEADER);
     const allocs=x.bt_rt_allocs();
-    // Skip only the portion that score automation proves is inaudible.
-    // Advance physical state through that interval without saving its output.
-    if(start && !x.bt_rt_advance(handle,mask,BigInt(start)))throw Error('Invalid entrance time');
     const waitMs=Math.min(slots*QUANTUM/192,25+2*ids[0]);
     let at=start,announced=false;
     while(at<length && !Atomics.load(ctrl,CLOSED)){
@@ -80,13 +87,14 @@ export function produce({module,stream,length,seed,bank},ready){
       }
       if(!x.bt_rt_sources(handle,ptr,size,QUANTUM)||x.memory.buffer!==scratch.buffer)
         throw Error('Instrument processor fault');
-      samples.set(scratch,(at/QUANTUM%slots)*size);
+      samples.set(scratch,((at-start)/QUANTUM%slots)*size);
       at+=QUANTUM;
       if(at>=length)Atomics.store(ctrl,ALLOCS,Number(x.bt_rt_allocs()-allocs));
       Atomics.store(ctrl,WRITTEN,at);
-      if(!announced && at>=start+Math.min(96,slots)*QUANTUM){ready();announced=true}
+      if(!announced && at>=start+required*QUANTUM){ready();announced=true}
     }
     if(!announced)ready();
+    x.blood_free(ptr,size*4);
     x.bt_rt_close(handle);
   }catch(e){
     Atomics.store(ctrl,ERROR,1);
@@ -116,7 +124,7 @@ export class StreamInput {
       if(end<at+QUANTUM)return false;
       // Once the final input is published there are no further deadlines.
       if(end<this.length)this.spare=Math.min(this.spare,end-at-QUANTUM);
-      const rows=this.views[at/QUANTUM%this.slots];
+      const rows=this.views[(at-this.start)/QUANTUM%this.slots];
       for(let j=0;j<rows.length;j++)dst.set(rows[j],this.ids[j]*QUANTUM);
     }
     const next=at+QUANTUM;
@@ -129,11 +137,12 @@ export class StreamInput {
 }
 
 export class LiveMix {
-  constructor({module,mask,bank,seed,length,streams=[]}){
+  constructor({module,mask,bank,seed,length,streams=[],origin=0,bus}){
     this.inputs=streams.map(stream=>new StreamInput(stream,length));
     const outside=streams.reduce((m,s)=>m|s.mask,0);
     const {x,handle}=openEngine(module,mask,outside,outside===mask?null:bank,outside===mask?null:seed);
     this.x=x;this.handle=handle;
+    if(origin)locate(this,origin,bus);
     this.capacity=1024;
     this.pL=x.blood_alloc(this.capacity*4,16);
     this.pR=x.blood_alloc(this.capacity*4,16);
@@ -146,7 +155,7 @@ export class LiveMix {
     this.left=new Float32Array(this.memory,this.pL,this.capacity);
     this.right=new Float32Array(this.memory,this.pR,this.capacity);
     this.allocs=x.bt_rt_allocs();
-    this.frame=0;
+    this.frame=origin;
     this.underruns=0;
     this.fault=null;
   }
@@ -159,7 +168,7 @@ export class LiveMix {
     for(let i=0;i<this.inputs.length;i++){
       if(!this.inputs[i].pull(this.frame,this.input)){
         this.underruns++;
-        this.fault='An instrument missed its playback deadline';
+        this.fault='Instrument group '+i+' missed its playback deadline at frame '+this.frame;
         return false;
       }
     }

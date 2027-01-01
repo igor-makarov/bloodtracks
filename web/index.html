@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#090909">
 <title>Bloodtracks</title>
+<link rel="modulepreload" href="/player.mjs">
+<link rel="modulepreload" href="/live.mjs">
+<link rel="modulepreload" href="/rt-graph.mjs">
+<link rel="modulepreload" href="/rt-stream.mjs">
+<link rel="modulepreload" href="/rt-time.mjs">
 <link rel="icon" href="/drop.svg">
 <link rel="preload" href="/anton.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/openmono.woff2" as="font" type="font/woff2" crossorigin>
@@ -35,13 +40,13 @@
   <div class="intro">
     <section class="pitch" aria-labelledby="headline">
       <h1 id="headline">Music as<br><span>code.</span></h1>
-      <p>Bloodtracks is a digital audio workstation for developers. Write your song in <a href="https://blood-lang.org/">Blood</a> and hear it rendered in your browser.</p>
+      <p>Bloodtracks is a digital audio workstation for developers. Write your song in <a href="https://blood-lang.org/">Blood</a> and hear it play in real time in your browser.</p>
       <div class="actions">
         <a class="primary" href="/studio/" data-route><svg aria-hidden="true"><use href="#levels"/></svg>Open track viewer<svg aria-hidden="true"><use href="#arrow"/></svg></a>
         <a class="code-link" href="https://github.com/igor-makarov/bloodtracks/tree/main/engine" target="_blank" rel="noopener">Engine source<svg aria-hidden="true"><use href="#external"/></svg></a>
       </div>
       <a class="comparison-link" href="/comparison/">Compare the Blood Sound instruments ↗</a>
-      <a class="comparison-link" href="/realtime/">Try real-time playback ↗</a>
+      <a class="comparison-link" href="/realtime/">Playback diagnostics ↗</a>
     </section>
     <section id="demo" aria-label="Play the demo">
       <div class="record" aria-hidden="true">

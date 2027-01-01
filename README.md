@@ -57,7 +57,7 @@ Open [localhost:8776](http://127.0.0.1:8776/). The browser needs HTTP to load th
 
 Run `python3 tools/watch.py` in a second terminal alongside the static server. Save a Blood file to trigger a rebuild. Both pages follow the same release manifest. The local player checks every two seconds. A published player checks every 15 seconds while visible and checks again on focus or reconnect. Deploy the new static build to update other listeners.
 
-The player checks a release manifest, reuses unchanged files and verifies the new Wasm, source and voice layers by SHA-256. A second worker renders the next take while the current audio plays. A 15 ms crossfade hands over at the same musical beat, even after a tempo change. Pause, loop, output volume, code view and mute/solo selections survive. The Code menu follows the source files in each build, keeping the selected file open if it still exists. Give tracks unique names so selections survive reordering. An incomplete release leaves the previous audio running and is retried automatically.
+The player checks a release manifest, reuses unchanged files and verifies the new Wasm, source and voice layers by SHA-256. The next take loads in a separate set of workers while the current audio plays. The player schedules the switch on the audio clock before redrawing the timeline. A 15 ms crossfade hands over at the same musical beat, even after a tempo change. Pause, loop, output volume, code view and mute/solo selections survive. The Code menu follows the source files in each build, keeping the selected file open if it still exists. Give tracks unique names so selections survive reordering. An incomplete release leaves the previous audio running and is retried automatically.
 
 The live boundary covers compositions and their render assets. Reload for changes to the HTML or JavaScript player itself.
 
@@ -108,7 +108,7 @@ In [Chase](https://bloodtracks.thedarkchef.workers.dev/studio/#chase), the piano
 
 For a crash cymbal, use `put` with MIDI 60 as the reference size. Lower notes give the impression of a larger plate. The gate controls when the drummer catches it by hand. Listen for the short choke just before the cab answers in [Tag](https://bloodtracks.thedarkchef.workers.dev/studio/#tag).
 
-[Listen to the kit on its own](https://bloodtracks.thedarkchef.workers.dev/studio/?solo=kit#chrome). Reset the solos to bring the band back. [Percussion acoustics](engine/ACOUSTICS.md) explains how to change a head's tension, turn the snare wires off or make a heavier cymbal. All percussion is synthesized in Blood, with no downloaded drum samples.
+[Listen to the kit on its own](https://bloodtracks.thedarkchef.workers.dev/studio/?solo=kit#chrome). Reset the solos to bring the band back. [Percussion acoustics](engine/ACOUSTICS.md) explains how to change a head's tension, turn the snare wires off or make a heavier cymbal. Blood synthesizes every strike. To keep dense hi-hat runs within their playback deadlines, the build saves repeated drum and hi-hat responses computed by those same models.
 
 The 27 [patches](engine/score.blood) include [Stomp, Slack, Kick, Snare and Tom](engine/impact.blood), [Crash and Hat](engine/crash.blood), [Jingle and Shaker](engine/rattle.blood), [Bell](engine/chime.blood), [Sub](engine/kit.blood), [Bass, Clav, Brass, Organ, Tine, Pluck, Motor, DoubleBass and CarHorn](engine/keys.blood), [Piano](engine/spinet.blood), [Guitar](engine/guitar.blood), [Tenor](engine/tenor.blood), [Lead and Choir](engine/voice.blood), and [Speech and Gang](engine/sampler.blood). Take 17 removes the handclap patch. Scores that used `.Clap` need to drop that part or choose another instrument.
 
@@ -160,7 +160,7 @@ With this variable set, the build script also makes a new set automatically when
 
 [The studio](engine/studio.blood) renders each lane to a dry mono stem, mixes selected stems into stereo and encodes WAV. The native CLI and [WebAssembly exports](web/brackaday/browser.blood) call those same functions. [Display math](web/brackaday/viewer.blood) also runs in Blood. The browser host handles DOM, canvas, worker messages, the Web Audio clock, audio output and file downloads. It receives a read-only JSON snapshot in memory to label the timeline. The displayed source files are build outputs for reading.
 
-The worker renders each take once before playback. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 140 MB for thirteen dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
+The offline worker runs for WAV export, the separate Blood Sound comparison, and fallback playback on browsers without shared audio memory. It renders each take once per request. A full-length mono track costs four bytes per frame. A loop uses only its recorded duration. This score uses about 140 MB for thirteen dry tracks, plus the full stereo mix, effect and playback buffers. Up to 24 tracks are supported. Very long scores can still exhaust a phone's memory. The `warmth` field ranges from zero to one and controls the mixer's low-mid emphasis and high-frequency roll-off.
 
 ## Verify and publish
 
@@ -190,13 +190,23 @@ The code-first workflow follows Bloodshot. The browser build follows the client-
 
 ## Real-time playback
 
-[Play the original score](https://bloodtracks.thedarkchef.workers.dev/realtime/). All 13 parts use Bloodtracks instruments. The track list arrives with the page. The browser loads the WebAssembly engine, three original voice sources and a small file containing guitar circuit history and vocal splice positions. The build computes those starting conditions from the same score, then identifies every asset by its SHA-256 digest. No song or track recording is shipped.
+The [homepage](https://bloodtracks.thedarkchef.workers.dev/) and [track viewer](https://bloodtracks.thedarkchef.workers.dev/studio/) share a single real-time transport. All 13 parts use Bloodtracks instruments. A compact waveform overview lets the browser draw every lane together, before playback. The browser loads the WebAssembly engine, three original voice sources and a small file containing guitar circuit history and vocal splice positions. The build computes those starting conditions from the same score, then identifies every asset by its SHA-256 digest. No song or track recording is shipped.
 
-Five workers run the instrument models in 128-frame blocks at 48 kHz. Each can lead the mixer by up to 24,576 frames (512 ms). They sleep when paused. Identical percussion hits can reuse the result of an earlier strike in the same session, subject to a 4 MiB cap per percussion lane. Each new variation goes through the physical model. The Blood mixer applies level changes, mutes, stereo placement and master effects in score order. A mute has no effect on the instrument's physical history.
+Five workers run the instrument models in 128-frame blocks at 48 kHz. The workers can lead the mixer by up to 24,576 frames (512 ms). The stomp and snare worker has room for twice that during overlapping seeks. The extra capacity does not delay the first block or the live mix. While paused, they keep prepared instrument state available. Identical percussion hits can reuse the result of an earlier strike. Each worker limits cached responses to 4 MiB per percussion lane. Each new variation goes through the physical model. The Blood mixer applies level changes, mutes, stereo placement and master effects in score order. A mute has no effect on the instrument's physical history.
 
-The AudioWorklet pulls only the current 128 frames. Mute changes apply to the live mix without waiting for workers to flush their input queues. There is no queue of finished stereo packets beyond the browser's own audio buffers. A worker missing its deadline produces a visible error and stops playback. The allocation counter measures the Blood engine after setup. Device gaps come from the browser where available. The audio device and browser still add latency.
+The AudioWorklet pulls only the current 128 frames. Mute changes apply to the live mix without waiting for workers to flush their input queues. There is no queue of finished stereo packets beyond the browser's own audio buffers. A worker missing its deadline produces a visible error and stops playback. The allocation counter measures the Blood engine after setup. Device gaps come from the browser where available. The main player asks the browser for an 64 ms playback buffer. Hardware and the browser determine actual output delay. These tests measure song playback. They do not establish live MIDI monitoring latency.
 
-[Direct mode](https://bloodtracks.thedarkchef.workers.dev/realtime/?direct) computes every instrument in that callback without worker queues or strike reuse. This mode can stutter. Browsers without shared memory use direct mode. For local testing use `tools/serve-realtime.py` to serve the cross-origin isolation headers from `dist/_headers`. The studio and Blood Sound comparison keep their existing transports, including seeking and live updates.
+The [diagnostics page](https://bloodtracks.thedarkchef.workers.dev/realtime/) exposes the device and engine counters. Its [direct mode](https://bloodtracks.thedarkchef.workers.dev/realtime/?direct) puts every instrument in the callback and can stutter. For local testing use `tools/serve-realtime.py` to serve the isolation headers in `dist/_headers`. The main pages use offline playback if shared memory or AudioWorklet is unavailable. The Blood Sound profile uses separate instruments and keeps its offline renderer.
+
+### Seeking
+
+[The time renderer](web/rt-slice.mjs) exposes `renderer(release)`, which returns an asynchronous `audio(t, duration, selection)` function. Times are in seconds and round to the nearest frame at 48 kHz. It returns two planar Float32Arrays. The [regression test](tools/verify-seeks.mjs) shows how to supply the module, voice bank, initial state, layout and checkpoint loader. Live playback uses the same restore and replay routines on independent workers.
+
+- **Analytical evaluation** finds the current bar, notes and local ages from the target frame. Organ and tine waveforms can be evaluated directly. Other voices reconstruct only the individual notes still sounding.
+- **Cached simulation** lets a repeated drum or cymbal strike use the same physical response when preset, variation and duration match. The build includes a 708,160-byte table of repeated hi-hat responses for this demo. An optional 3,048,960-byte table of stomp and snare responses downloads at low priority. Playback can start before it arrives. Neither table contains the rhythm or arrangement. Missing responses are simulated as needed and reused on exact repeats within a worker. Each release has its own cache.
+- **Checkpoints** save the guitar circuit, cabinet, spring, piano soundboard and stereo mixer's delay and filter memories once per second. The build writes versioned, compressed arrays of numbers. A full-mix jump downloads just the preceding checkpoint, reconstructs overlapping voices and runs forward less than a second. The next block starts at the requested sample even when that sample falls inside a 128-frame block.
+
+A different mute or solo selection cannot use the full mix's room history. Those jumps instead rebuild at least the preceding four seconds of selected inputs, or start at zero for earlier positions. Muted groups can use a second, closer checkpoint so they stay ready for unmute. Very faint floating-point reverb tails may differ in a soloed rest. The full mix is tested bit for bit. A change of position or release leaves the old audio playing until the new graph is ready.
 
 ### Regression tests
 
@@ -207,6 +217,7 @@ blood --frozen test bloodtracks --release -k realtime
 node tools/verify-realtime.mjs dist/engine.wasm
 node tools/compare-output.mjs previous-engine.wasm dist/engine.wasm 0
 node tools/verify-stream.mjs previous-engine.wasm
+ALL_SEEKS=1 node tools/verify-seeks.mjs previous-engine.wasm
 RT_WALL=1 node tools/verify-stream.mjs previous-engine.wasm
 node tools/full-realtime-oracle.mjs previous-engine.wasm dist/engine.wasm
 # Strict synchronous deadline check for the unbuffered direct experiment
@@ -214,9 +225,10 @@ RT_STRICT_DEADLINE=1 node tools/full-realtime-oracle.mjs previous-engine.wasm di
 python3 tools/serve-realtime.py 8000
 # In another terminal with Playwright and Chromium installed
 CHROMIUM_PATH=/path/to/chromium node tools/realtime-browser.cjs http://127.0.0.1:8000
-RT_STRESS=1 CHROMIUM_PATH=/path/to/chromium node tools/realtime-playback.cjs http://127.0.0.1:8000 previous-engine.wasm
+CHROMIUM_PATH=/path/to/chromium node tools/seek-browser.cjs http://127.0.0.1:8000/ previous-engine.wasm
+RT_PATH=/studio/ RT_STRESS=1 CHROMIUM_PATH=/path/to/chromium node tools/realtime-playback.cjs http://127.0.0.1:8000 previous-engine.wasm
 ```
 
 The native tests cover all 25 non-recorded patches, overlapping strikes, loop tails, changing mute masks, unusual block sizes and seeking. The full-score tests include both recorded-source voice patches. The worker regression compares every stereo sample and checks the engine allocation counters. Its wall-clock mode reports synchronous call times separately from starvation at the consumer. The direct deadline test rejects even one call longer than 128/48 ms.
 
-The browser smoke test exercises playback, pause, resume, stop and the direct AudioWorklet. The full two-minute test requires Chromium with playback statistics. It captures the real AudioWorklet output in a test-only buffer and checks cold startup, exact sample agreement, wall-clock duration, late inputs and device underruns. With `RT_STRESS=1` it blocks the main thread for 250 ms six times while the song plays. Hardware and operating system scheduling affect the results. Run performance checks separately from compilation.
+Repeat the stress test with `RT_PATH=/` for the homepage. The default path is the diagnostics player. The browser smoke test exercises playback, pause, resume, stop and the direct AudioWorklet. The full two-minute test requires Chromium with playback statistics. It captures the real AudioWorklet output in a test-only buffer and checks cold startup, exact sample agreement, wall-clock duration, late inputs and device underruns. With `RT_STRESS=1` it blocks the main thread for 250 ms six times while the song plays. Hardware and operating system scheduling affect the results. Run performance checks separately from compilation.

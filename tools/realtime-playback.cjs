@@ -18,6 +18,7 @@ async function reference(file){
 }
 async function main(){
   const url=process.argv[2]||'http://127.0.0.1:8000';
+  const path=process.env.RT_PATH||'/realtime/';
   const ref=await reference(process.argv[3]||'dist/engine.wasm');
   const digest=createHash('sha256').update(ref).digest('hex');
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH,headless:true,ignoreDefaultArgs:['--mute-audio'],args:['--no-sandbox']});
@@ -55,12 +56,12 @@ async function main(){
         return add.call(this,url,...args);
       };
       const watch=new MutationObserver(()=>{
-        if(!test.tracks && document.querySelectorAll('#rt-tracks input').length===13)test.tracks=performance.now();
-        const play=document.querySelector('#rt-play');
-        if(play&&!play.disabled&&!test.enabled)test.enabled=performance.now();
+        if(!test.tracks && document.querySelectorAll('#rt-tracks input,.track').length===13)test.tracks=performance.now();
+        const play=document.querySelector('#rt-play:enabled');
+        if((play||document.documentElement.dataset.audioReady)&&!test.enabled)test.enabled=performance.now();
         if(document.querySelector('#rt-status')?.textContent==='Finished.'&&!test.done)test.done=performance.now();
       });
-      watch.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled']});
+      watch.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['disabled','data-audio-ready']});
       window.AudioWorkletNode=class extends AudioWorkletNode {
         constructor(context,id,o){
           const options=o.processorOptions;
@@ -74,6 +75,7 @@ async function main(){
           super(context,id,o);
           test.context=context;
           test.tap=options.tap;
+          test.ctrl=new Int32Array(options.streams[0].buffer,0,1);
           test.groups=options.streams.length;
           test.length=options.length;
           context.addEventListener('statechange',()=>{
@@ -84,17 +86,19 @@ async function main(){
             if(data.type==='error')test.error=data.message;
             if(data.type==='status'){
               test.status=data;
+              if(data.frame>=test.length&&!test.done)test.done=performance.now();
               if(data.fault)test.error=data.fault;
             }
           });
         }
       };
-      addEventListener('click',e=>{if(e.target.id==='rt-play')test.click=performance.now()},true);
+      addEventListener('click',e=>{if(e.target.closest('#rt-play,#listen,#toggle'))test.click=performance.now()},true);
     });
-    await page.goto(url+'/realtime/',{waitUntil:'domcontentloaded'});
-    await page.locator('#rt-play').click({timeout:15000});
+    await page.goto(url+path,{waitUntil:'domcontentloaded'});
+    if(path!=='/realtime/')await page.waitForSelector('html[data-audio-ready]');
+    await page.locator(path==='/'?'#listen':path.startsWith('/studio')?'#toggle':'#rt-play').click({timeout:15000});
     await page.waitForFunction(()=>test.first&&test.running||test.error,null,{timeout:10000}).catch(async e=>{
-      console.error(errors,await page.evaluate(()=>[test.status,document.querySelector('#rt-status').textContent]));
+      console.error(errors,await page.evaluate(()=>[test.status,document.querySelector('#rt-status,#state').textContent]));
       throw e;
     });
     const start=await page.evaluate(()=>({
@@ -120,7 +124,7 @@ async function main(){
     for(let i=0;i<16;i++){
       await page.waitForFunction(()=>test.done||test.error,null,{timeout:10000,polling:200})
         .catch(e=>{if(e.name!=='TimeoutError')throw e});
-      const result=await page.evaluate(()=>({frame:Math.round(document.getElementById('rt-progress').value*test.length),error:test.error,done:test.done,
+      const result=await page.evaluate(()=>({frame:Atomics.load(test.ctrl,0),error:test.error,done:test.done,
         deviceGaps:test.context.playbackStats.underrunEvents}));
       console.log(result);
       assert(!result.error,result.error);
@@ -149,4 +153,5 @@ async function main(){
     assert(start.clickToBlockMs<150,'Slow first audio block');
   }finally{await browser.close()}
 }
-main().catch(e=>{console.error(e);process.exitCode=1});
+module.exports={reference};
+if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1});

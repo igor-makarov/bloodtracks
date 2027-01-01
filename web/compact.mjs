@@ -2,7 +2,7 @@
 // It never owns an AudioContext or a second copy of the audio.
 const $=id=>document.getElementById(id);
 const trace=$('trace'),scrub=$('scrub'),ink=trace.getContext('2d');
-let peaks,bars,progress=0;
+let peaks,bars,progress=0,cursor=-1,played=-1;
 
 function measure(){
   const width=trace.clientWidth;
@@ -23,19 +23,25 @@ function measure(){
     const high=Math.max(.01,...bars);
     for(let i=0;i<count;i++) bars[i]/=high;
   }
+  cursor=-1;
   draw();
 }
 function draw(){
   if(!bars?.length) return;
   const w=trace.width,h=trace.height,step=w/bars.length;
+  const x=Math.min(w-step/2,Math.round(progress*w));
+  const count=Math.ceil(progress*bars.length);
+  if(x===cursor&&count===played)return;
+  cursor=x;
+  played=count;
   ink.clearRect(0,0,w,h);
   for(let i=0;i<bars.length;i++){
     const x=i*step,height=Math.max(step*.85,bars[i]*h*.84);
-    ink.fillStyle=x<progress*w?'#fa2c43':'#a3a1a1';
+    ink.fillStyle=i<played?'#fa2c43':'#a3a1a1';
     ink.fillRect(Math.round(x),(h-height)/2,Math.round(step*.6),height);
   }
   ink.fillStyle='#fa2c43';
-  ink.fillRect(Math.min(w-step/2,Math.round(progress*w)),0,step/2,h);
+  ink.fillRect(cursor,0,step/2,h);
 }
 new ResizeObserver(measure).observe(trace);
 

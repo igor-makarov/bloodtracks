@@ -123,3 +123,84 @@ pub fn rt_mix_block(handle:u64,mask:u32,inputs:[f32],mut left:[f32],mut right:[f
         .Invalid=>0
     }
 }
+
+@export("bt_rt_snapshot")
+pub fn rt_snapshot(handle:u64,mut dst:[f64])->u32 {
+    let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
+    match std.hot.try_box_lease<Vec<bloodtracks.Realtime>>(handle,key) {
+        .Claimed { value } => {
+            let (lease,holder)=move value
+            let count=holder[0].snapshot(mut dst)
+            std.hot.box_restore<Vec<bloodtracks.Realtime>>(move lease,move holder)
+            count.to_u32()
+        }
+        .Busy=>0
+        .Invalid=>0
+    }
+}
+
+@export("bt_rt_locate")
+pub fn rt_locate(handle:u64,at:u32,data:[f64])->u32 {
+    let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
+    match std.hot.try_box_lease<Vec<bloodtracks.Realtime>>(handle,key) {
+        .Claimed { value } => {
+            let (lease,holder)=move value
+            let ok=holder[0].locate(at.to_u64(),data)
+            std.hot.box_restore<Vec<bloodtracks.Realtime>>(move lease,move holder)
+            if ok { 1 } else { 0 }
+        }
+        .Busy=>0
+        .Invalid=>0
+    }
+}
+
+@export("bt_rt_preview")
+pub fn rt_preview(handle:u64,inputs:[f32],mut peaks:[f32])->u32 {
+    let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
+    match std.hot.try_box_lease<Vec<bloodtracks.Realtime>>(handle,key) {
+        .Claimed { value } => {
+            let (lease,holder)=move value
+            let ok=holder[0].preview(inputs,mut peaks)
+            std.hot.box_restore<Vec<bloodtracks.Realtime>>(move lease,move holder)
+            if ok { 1 } else { 0 }
+        }
+        .Busy=>0
+        .Invalid=>0
+    }
+}
+
+/// Fork pristine instrument state inside one worker. The prototype may
+/// include complete deterministic strike responses from its idle time.
+@export("bt_rt_fork")
+pub fn rt_fork(handle:u64,warm:u32)->u64 {
+    let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
+    match std.hot.try_box_lease<Vec<bloodtracks.Realtime>>(handle,key) {
+        .Claimed { value } => {
+            let (lease,holder)=move value
+            if warm!=0 { holder[0].prime() }
+            let copy=holder.clone()
+            std.hot.box_restore<Vec<bloodtracks.Realtime>>(move lease,move holder)
+            match std.hot.try_box_new_shared_with_key<Vec<bloodtracks.Realtime>>(move copy,key) {
+                .Ok(h)=>h
+                .Err(_)=>0
+            }
+        }
+        .Busy=>0
+        .Invalid=>0
+    }
+}
+
+@export("bt_rt_responses")
+pub fn rt_responses(handle:u64,mut data:[f32],load:u32)->u32 {
+    let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
+    match std.hot.try_box_lease<Vec<bloodtracks.Realtime>>(handle,key) {
+        .Claimed { value } => {
+            let (lease,holder)=move value
+            let n=holder[0].responses(mut data,load!=0)
+            std.hot.box_restore<Vec<bloodtracks.Realtime>>(move lease,move holder)
+            n.to_u32()
+        }
+        .Busy=>0
+        .Invalid=>0
+    }
+}

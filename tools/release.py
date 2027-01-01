@@ -34,6 +34,10 @@ for folder in (Path('engine'), Path('web/brackaday')):
 (dist/'_headers').write_text(Path('web/_headers').read_text())
 subprocess.run(['node','tools/prepare-realtime.mjs'],check=True)
 files = ['engine.wasm','a2.btv','e3.btv','a3.btv','sources.json','rt-state.bin','rt-score.json']
+layout = json.loads((dist/'rt-score.json').read_text())
+files.extend(g['responses'] for g in layout.get('groups', []) if 'responses' in g)
+if not layout.get('unavailable'):
+    files.append('rt-peaks.bin')
 release = {name:sha256((dist/name).read_bytes()).hexdigest() for name in files}
 release['id'] = sha256(''.join(release.values()).encode()).hexdigest()
 # Embed transport labels and release hashes so the first navigation can
@@ -50,6 +54,14 @@ preloads = ''.join(
     f'<link rel="preload" as="fetch" crossorigin href="/{name}?v={release[name]}">\n'
     for name in ('engine.wasm', 'a2.btv', 'e3.btv', 'a3.btv', 'rt-state.bin')
 )
+if 'rt-peaks.bin' in release:
+    for path in ('index.html','studio/index.html'):
+        page = dist/path
+        more = ''.join(
+            f'<link rel="preload" as="fetch" crossorigin href="/{name}?v={release[name]}">\n'
+            for name in ('rt-score.json', 'rt-peaks.bin', 'sources.json', 'rt-strikes.bin') if name in release
+        )
+        page.write_text(page.read_text().replace('<link rel="icon"',preloads+more+'<link rel="icon"'))
 realtime = realtime.replace('<!-- initial state -->', preloads +
     '<script type="application/json" id="rt-release">'+payload+'</script>')
 (dist/'realtime/index.html').write_text(realtime)

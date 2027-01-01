@@ -166,3 +166,46 @@ test "realtime pooled overlapping strikes keep tails across silent bars and tape
         for j in 0..n { assert l[j]==expected[at+j] && r[j]==expected[s.frames()+at+j] }
     }
 }
+
+test "realtime analytical keys and precomputed identical strikes survive arbitrary seeks" {
+    let s=Score { title:"Three paths",bpm:240,bars:8,beats:1 }
+    for p in [Patch.Organ,Patch.Tine,Patch.Hat,Patch.Snare,Patch.Brass] {
+        let id=s.track("Voice",p,0.25,0.0,0.08)
+        for at in [0.0f64,10.0,20.0] {
+            s.put(id,at,60,4.0,0.6)
+            let j=s.tracks[id].notes.len()-1
+            s.tracks[id].notes[j].seed=57
+        }
+    }
+    let mask=realtime_mask(s)
+    let .Some(src)=Realtime.partition(s,mask,0,b"",[],true) else { assert false;return }
+    let .Some(bus)=Realtime.partition(s,mask,mask,b"",[]) else { assert false;return }
+    let .Some(next)=Realtime.partition(s,mask,0,b"",[],true) else { assert false;return }
+    let .Some(resume)=Realtime.partition(s,mask,mask,b"",[]) else { assert false;return }
+    next.prime()
+    let a=[0.0f32;640];let b=[0.0f32;640]
+    let l=[0.0f32;128];let r=[0.0f32;128]
+    let x=[0.0f32;128];let y=[0.0f32;128]
+    let at=34029u64
+    while src.position()<at {
+        let n=std.num.min(128u64,at-src.position())
+        assert src.sources(mut a[0..5*n],n)
+        assert bus.mix_block(mask,a[0..5*n],mut l[0..n],mut r[0..n])
+    }
+    let state=Vec.filled<f64>(16384,0.0)
+    let count=src.snapshot(mut state)
+    // No cross-note memories in the source partition.
+    assert count==3
+    assert !next.locate(at+1,state[0..count])
+    assert next.locate(at,state[0..count])
+    let count2=bus.snapshot(mut state)
+    assert resume.locate(at,state[0..count2])
+    while src.position()<s.frames() {
+        assert src.sources(mut a,128)
+        assert next.sources(mut b,128)
+        for i in 0..640 { assert a[i]==b[i] }
+        assert bus.mix_block(mask,a,mut l,mut r)
+        assert resume.mix_block(mask,b,mut x,mut y)
+        for i in 0..128 { assert l[i]==x[i] && r[i]==y[i] }
+    }
+}

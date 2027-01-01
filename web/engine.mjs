@@ -8,14 +8,7 @@ export async function openStudio(bytes,voices) {
     return p;
   }
   const memory=()=>x.memory.buffer;
-  let capacity=384*1024, info=alloc(capacity), len=x.bt_view(info,capacity);
-  if (len>capacity) {
-    x.blood_free(info,capacity);
-    capacity=len;
-    info=alloc(len); len=x.bt_view(info,capacity);
-  }
-  const score=JSON.parse(new TextDecoder().decode(new Uint8Array(memory(),info,len)));
-  x.blood_free(info,capacity);
+  const score=readScore(x);
   const bank=alloc(voices.byteLength);
   new Uint8Array(memory(),bank,voices.byteLength).set(new Uint8Array(voices));
   const n=score.frames;
@@ -41,4 +34,17 @@ export async function openStudio(bytes,voices) {
     } finally { x.blood_free(p,size) }
   }
   return {score,row,track,mix,wav};
+}
+
+export function readScore(x){
+  let capacity=384*1024;
+  for(;;){
+    const size=capacity,info=x.blood_alloc(size,16);
+    if(!info)throw Error('Not enough memory for score metadata');
+    try{
+      const len=x.bt_view(info,capacity);
+      if(len<=capacity)return JSON.parse(new TextDecoder().decode(new Uint8Array(x.memory.buffer,info,len)));
+      capacity=len;
+    }finally{x.blood_free(info,size)}
+  }
 }

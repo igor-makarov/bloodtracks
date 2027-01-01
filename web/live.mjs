@@ -1,20 +1,22 @@
 // The manifest is written last. A tab only replaces the current session once
-// every part of a newer release has passed validation and rendered off-screen.
+// every part of a newer release has passed validation and is ready to play.
+import {readScore} from "./engine.mjs";
+import {unpack} from "./rt-time.mjs";
 const fingerprints=new Map();
-async function fetchFile(url){
-  const res=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(30000)});
+async function fetchFile(url,cache='no-store',priority='auto'){
+  const res=await fetch(url,{cache,priority,signal:AbortSignal.timeout(30000)});
   if(!res.ok) throw Error('Asset unavailable ('+res.status+')');
   return res;
 }
-async function asset(name,hash){
+async function asset(name,hash,priority){
   const previous=fingerprints.get(name);
   if(previous?.hash===hash) return previous.data;
-  const res=await fetchFile('/'+name+'?v='+hash);
+  const res=await fetchFile('/'+name+'?v='+hash,'default',priority);
   const data=await res.arrayBuffer();
   const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',data));
   const actual=Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');
   if(actual!==hash) throw Error('Deployment in progress');
-  fingerprints.set(name,{hash,data});
+  if(!name.startsWith('rt-seek/'))fingerprints.set(name,{hash,data});
   return data;
 }
 async function engineBytes(base,manifest){
@@ -27,7 +29,34 @@ async function engineBytes(base,manifest){
     throw Error('Deployment in progress');
   return bytes;
 }
-export function follow({prepare,maskFor,install,progress,failed}){
+// Immutable responses are shared between generations without copying a
+// multi-megabyte file through postMessage for every drag of the playhead.
+function shared(bytes){
+  if(!bytes)return null;
+  const copy=new Uint8Array(new SharedArrayBuffer(bytes.byteLength));
+  copy.set(new Uint8Array(bytes));
+  return copy.buffer;
+}
+function realTime(next,bytes,voices,module,[meta,seed,bins,hits],drums){
+  const layout=JSON.parse(new TextDecoder().decode(meta));
+  const score=readScore(next.x);
+  if(layout.length!==score.frames||layout.mask!==(1<<score.tracks.length)-1||
+    bins.byteLength!==4*(Math.ceil(score.frames/480)+score.tracks.length*4096))throw Error('Inconsistent release');
+  const peaks=new Float32Array(bins,0,Math.ceil(score.frames/480));
+  next.score=score;
+  next.peaks=score.tracks.map((_,i)=>new Float32Array(bins,peaks.byteLength+i*4096*4,4096));
+  const responses=layout.groups.map(g=>g.responses==='rt-strikes.bin'?shared(hits):null);
+  const kit=layout.groups.findIndex(g=>g.responses==='rt-drums.bin');
+  if(kit!==-1)drums.then(table=>{responses[kit]=table});
+  next.rt={layout,module,bank:voices,seed,peaks,bytes,responses,async load(index){
+    const hash=layout.seek.hashes[index];
+    const data=await asset('rt-seek/'+hash+'.bin',hash);
+    const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return unpack(await new Response(stream).arrayBuffer(),layout.groups.length+1);
+  }};
+}
+
+export function follow({prepare,maskFor,install,installRealtime,progress,failed}){
   const base=document.body.dataset.variant==='comparison'?'comparison/':'';
   // The two profiles share the exact same bank files.
 
@@ -40,16 +69,34 @@ export function follow({prepare,maskFor,install,progress,failed}){
       const manifest=await (await fetchFile('/'+base+'release.json')).json();
       if(manifest.id===revision) return;
       progress(revision?'Updating score…':'Loading instruments…');
-      const [bytes,text,...layers]=await Promise.all([
-        engineBytes(base,manifest),asset(base+'sources.json',manifest['sources.json']),
-        ...['a2.btv','e3.btv','a3.btv'].map(name=>asset(name,manifest[name]))
+      const supported=!base&&manifest['rt-peaks.bin']&&crossOriginIsolated&&typeof SharedArrayBuffer==='function'
+        &&typeof AudioWorkletNode==='function'&&typeof DecompressionStream==='function';
+      const files=['rt-score.json','rt-state.bin','rt-peaks.bin','rt-strikes.bin'];
+      // Compile as soon as the verified engine arrives, in parallel with
+      // the remaining downloads and voice bank assembly.
+      const engine=engineBytes(base,manifest);
+      // These hits start later. On a slow or unavailable connection the
+      // drum worker computes them locally, exactly as it does for new hits.
+      const drums=supported&&manifest['rt-drums.bin']
+        ?asset('rt-drums.bin',manifest['rt-drums.bin'],'low').then(shared).catch(()=>null):Promise.resolve(null);
+      const [bytes,{instance:{exports:x},module},text,initial,voices]=await Promise.all([
+        engine,engine.then(data=>WebAssembly.instantiate(data)),asset(base+'sources.json',manifest['sources.json']),
+        supported?Promise.all(files.map(n=>manifest[n]?asset(n,manifest[n]):null)):null,
+        Promise.all(['a2.btv','e3.btv','a3.btv'].map(name=>asset(name,manifest[name])))
+          .then(layers=>new Blob(layers).arrayBuffer())
       ]);
-      const voices=await new Blob(layers).arrayBuffer();
       const sources=JSON.parse(new TextDecoder().decode(text));
-      const {instance:{exports:x}}=await WebAssembly.instantiate(bytes);
       x.__wasm_call_ctors();
-      worker=new Worker('/worker.mjs?v='+manifest.id,{type:'module'});
-      const next={x,sources,worker,peaks:[],id:manifest.id};
+      const next={x,sources,peaks:[],id:manifest.id};
+      if(supported){
+        realTime(next,bytes,voices,module,initial,drums);
+        await installRealtime(next);
+        revision=manifest.id;
+        document.documentElement.dataset.revision=revision;
+        document.documentElement.dataset.engine='realtime';
+        return;
+      }
+      worker=next.worker=new Worker('/worker.mjs?v='+manifest.id,{type:'module'});
       await new Promise((resolve,reject)=>{
         let limit;
         const arm=()=>{
@@ -89,6 +136,7 @@ export function follow({prepare,maskFor,install,progress,failed}){
         worker.postMessage({type:'init',bytes,voices},base?[voices,bytes]:[voices]);
       });
       revision=manifest.id;
+      document.documentElement.dataset.engine='offline';
       if(base){
         // Keep only the current catalog chunks across live rebuilds.
         const keep=new Set((manifest.engine_parts||[]).map(p=>base+p.name));

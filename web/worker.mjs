@@ -16,6 +16,14 @@ async function render(bytes,voices) {
 function fail(e) { postMessage({type:'error',message:e.message||String(e)}) }
 onmessage=({data})=>{
   try{
+    if(data.type==='export'){
+      openStudio(data.bytes,data.voices).then(session=>{
+        session.score.tracks.forEach((_,i)=>{if(data.mask&(1<<i))session.track(i)});
+        session.mix(data.mask);
+        const bytes=session.wav();
+        postMessage({type:'wav',bytes,mask:data.mask},[bytes.buffer]);
+      }).catch(fail);
+    }
     if(data.type==='init') render(data.bytes,data.voices).catch(fail);
     if(data.type==='mix') sendMix(data.mask);
     if(data.type==='wav'){
