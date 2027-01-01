@@ -26,18 +26,20 @@ fn length(out: [f32], e: Event, dur: f64) -> u64 {
     out[e.start+i] += note_sample(e,i,n,x)
 }
 
-fn sub_bass(mut out: [f32], e: Event) {
-    let n = length(out, e, e.gate + 0.14)
-    let hz = pitch(e.midi)
-    let bend = 0.56; let drop = decay(0.012)
-    let env: f64 = 1.0; let fall = decay(0.92); let release = decay(0.018)
-    let phase: f64 = 0.0
-    for i in 0..n {
+@derive(Copy)
+struct SubVoice { hz:f64,bend:f64=0.56,drop:f64,env:f64=1.0,fall:f64,release:f64,phase:f64=0.0 }
+fn SubVoice.new(e:Event)->SubVoice { SubVoice { hz:pitch(e.midi),drop:decay(0.012),fall:decay(0.92),release:decay(0.018) } }
+@inline fn SubVoice.sample(mut v:SubVoice,e:Event,i:u64,n:u64)->f32 {
         let sec = i.to_f64()/RATE
-        phase += hz * (1.0+bend)/RATE
-        let tone = sine(phase) + 0.17*env*sine(2.0*phase)
-        add(mut out, e, i, n, limit((1.1+e.gain)*tone*ramp(sec*650.0)*env))
-        bend *= drop
-        env *= if sec < e.gate { fall } else { release }
-    }
+        v.phase += v.hz * (1.0+v.bend)/RATE
+        let tone = sine(v.phase) + 0.17*v.env*sine(2.0*v.phase)
+        let result=note_sample(e,i,n,limit((1.1+e.gain)*tone*ramp(sec*650.0)*v.env))
+        v.bend *= v.drop
+        v.env *= if sec < e.gate { v.fall } else { v.release }
+        result
+}
+fn sub_bass(mut out:[f32],e:Event) {
+    let n=length(out,e,e.gate+0.14)
+    let v=SubVoice.new(e)
+    for i in 0..n { out[e.start+i]+=v.sample(e,i,n) }
 }

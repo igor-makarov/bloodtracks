@@ -99,14 +99,14 @@ struct PlateMotion {
     a: f64, b: f64, contact: [f64;8], mic: f64
 }
 
-@inline
+@inline(always)
 fn dot_contact(u: [f64;8], v: [f64;8]) -> f64 {
     u[0]*v[0]+u[1]*v[1]+u[2]*v[2]+u[3]*v[3]+u[4]*v[4]+u[5]*v[5]+u[6]*v[6]+u[7]*v[7]
 }
 
 // Discrete gradient of k x⁴/4 over two time steps. In an undamped
 // isolated contact, force * displacement equals the potential change.
-@inline fn flex(x_free: f64, last: f64, k: f64, compliance: f64) -> f64 {
+@inline(always) fn flex(x_free: f64, last: f64, k: f64, compliance: f64) -> f64 {
     let x=x_free
     let c=0.25*k
     for step in 0..3 {
@@ -119,9 +119,10 @@ fn dot_contact(u: [f64;8], v: [f64;8]) -> f64 {
 
 // Project the small contact system. G is dt² times the inverse mass seen
 // at the points. Each contact responds to the other active sites.
-fn collisions(g: [[f64;8];8], free: [f64;8], last: [f64;8], gap: f64,
+@inline(always) fn collisions(g: [[f64;8];8], free: [f64;8], last: [f64;8], gap: f64,
               hat: bool, stretch: f64, hard: f64) -> [f64;8] {
     let f=[0.0f64;8]
+    if hat && free[0]<=0.0 && free[1]<=gap && free[2]<=gap && free[3]<=gap && free[4]<=gap && free[5]<=gap && free[6]<=gap && free[7]<=gap { return f }
     let points=if hat { 8u64 } else { 4u64 }
     for sweep in 0..3 {
         for i in 0..points {
@@ -142,7 +143,38 @@ fn collisions(g: [[f64;8];8], free: [f64;8], last: [f64;8], gap: f64,
     f
 }
 
-fn strike_metal(model: Metal, variant: u64, gain: f64, gate: f64, mut dst: [f32]) {
+/// Pack adjacent modes into two f64 lanes. Keep each horizontal
+/// reduction in its original scalar order for reproducible PCM.
+@derive(Copy)
+struct PlatePair {
+    a:simd<f64,2>,b:simd<f64,2>,contact:[simd<f64,2>;8],mic:simd<f64,2>,
+    present:simd<f64,2>,free:simd<f64,2>
+}
+fn plate_pairs(modes:[PlateMotion])->Vec<PlatePair> {
+    let out:Vec<PlatePair>=[]
+    let i:u64=0
+    let zero=PlateMotion { a:0.0,b:0.0,contact:[0.0f64;8],mic:0.0 }
+    while i<modes.len() {
+        let a=modes[i]
+        let b=if i+1<modes.len() { modes[i+1] } else { zero }
+        let z=std.simd.f64x2.splat(0.0)
+        let c=[z;8]
+        for j in 0..8 { c[j]=std.simd.f64x2.from_array([a.contact[j],b.contact[j]]) }
+        out.push(PlatePair { a:std.simd.f64x2.from_array([a.a,b.a]),b:std.simd.f64x2.from_array([a.b,b.b]),
+            contact:c,mic:std.simd.f64x2.from_array([a.mic,b.mic]),present:z,free:z })
+        i+=2
+    }
+    out
+}
+@inline(always) fn ordered_pair(sum:f64,v:simd<f64,2>)->f64 {
+    let a=std.simd.f64x2.to_array(v)
+    (sum+a[0])+a[1]
+}
+struct PlateVoice {
+    hat:bool,stretch:f64,dt:f64,mass:f64,open:bool,closed:bool,hard:f64,speed:f64,modes:Vec<PlatePair>,
+    g:[[f64;8];8],stick:f64,last:[f64;8],free:[f64;8],travel:f64,current:[f64;8],prev_mic:f64,low:Svf,hp:Svf,pedal:f64,grip:f64
+}
+fn PlateVoice.new(model:Metal,variant:u64,gain:f64,gate:f64) -> PlateVoice {
     let dt=1.0/RATE
     let mass=if model.hat { 0.010 } else { 0.013 }
     let open=model.hat && gate>0.14
@@ -170,41 +202,54 @@ fn strike_metal(model: Metal, variant: u64, gain: f64, gate: f64, mut dst: [f32]
     let hp=Svf.new(if model.hat { 1640.0 } else { 880.0 },0.68)
     let pedal=decay(0.030)
     let grip=decay(0.013)
-    for i in 0..dst.len() {
-        let sec=i.to_f64()*dt
-        let gap=if open { 0.00014*ramp((gate-sec)/0.026) } else { 0.0 }
-        let damper=if closed { pedal } else if sec>=gate { grip } else { 1.0 }
-        travel+=speed*dt
-        free[0]+=travel
-        let f=collisions(g,free,last,gap,model.hat,model.stretch,hard)
-        speed-=f[0]*dt/mass
-        travel-=f[0]*stick
-        last=current
-        for j in 0..8 { current[j]=free[j]-dot_contact(g[j],f) }
-        for j in 0..8 { f[j]*=dt*dt }
+    PlateVoice { hat:model.hat,stretch:model.stretch,dt,mass,open,closed,hard,speed,modes:plate_pairs(modes),g,stick,last,free,travel,current,prev_mic,low,hp,pedal,grip }
+}
+@inline(always) fn PlateVoice.sample(mut state:PlateVoice,i:u64,gate:f64)->f32 {
+        let sec=i.to_f64()*state.dt
+        let gap=if state.open { 0.00014*ramp((gate-sec)/0.026) } else { 0.0 }
+        let damper=if state.closed { state.pedal } else if sec>=gate { state.grip } else { 1.0 }
+        state.travel+=state.speed*state.dt
+        state.free[0]+=state.travel
+        let f=collisions(state.g,state.free,state.last,gap,state.hat,state.stretch,state.hard)
+        state.speed-=f[0]*state.dt/state.mass
+        state.travel-=f[0]*state.stick
+        state.last=state.current
+        for j in 0..8 { state.current[j]=state.free[j]-dot_contact(state.g[j],f) }
+        for j in 0..8 { f[j]*=state.dt*state.dt }
         let next=[0.0f64;8]
         let mic: f64=0.0
-        for j in 0..modes.len() {
-            let m=modes[j]
-            let x=m.free-dot_contact(m.contact,f)
-            let y=damper*(m.a*x-m.b*m.present)
-            modes[j].present=damper*x
-            modes[j].free=y
-            next[0]+=m.contact[0]*y
-            next[1]+=m.contact[1]*y
-            next[2]+=m.contact[2]*y
-            next[3]+=m.contact[3]*y
-            next[4]+=m.contact[4]*y
-            next[5]+=m.contact[5]*y
-            next[6]+=m.contact[6]*y
-            next[7]+=m.contact[7]*y
-            mic+=m.mic*x
+        let ff=[std.simd.f64x2.splat(f[0]),std.simd.f64x2.splat(f[1]),std.simd.f64x2.splat(f[2]),std.simd.f64x2.splat(f[3]),
+            std.simd.f64x2.splat(f[4]),std.simd.f64x2.splat(f[5]),std.simd.f64x2.splat(f[6]),std.simd.f64x2.splat(f[7])]
+        let damp=std.simd.f64x2.splat(damper)
+        for m in mut state.modes {
+            let c=m.contact
+            let reaction=c[0]*ff[0]+c[1]*ff[1]+c[2]*ff[2]+c[3]*ff[3]
+            if state.hat { reaction=reaction+c[4]*ff[4]+c[5]*ff[5]+c[6]*ff[6]+c[7]*ff[7] }
+            let x=m.free-reaction
+            let y=damp*(m.a*x-m.b*m.present)
+            m.present=damp*x
+            m.free=y
+            next[0]=ordered_pair(next[0],c[0]*y)
+            next[1]=ordered_pair(next[1],c[1]*y)
+            next[2]=ordered_pair(next[2],c[2]*y)
+            next[3]=ordered_pair(next[3],c[3]*y)
+            if state.hat {
+                next[4]=ordered_pair(next[4],c[4]*y)
+                next[5]=ordered_pair(next[5],c[5]*y)
+                next[6]=ordered_pair(next[6],c[6]*y)
+                next[7]=ordered_pair(next[7],c[7]*y)
+            }
+            mic=ordered_pair(mic,m.mic*x)
         }
-        free=next
-        let y=(mic-prev_mic)*RATE
-        prev_mic=mic
-        dst[i]=low.run(hp.run(y).high).low.to_f32()
-    }
+        state.free=next
+        let y=(mic-state.prev_mic)*RATE
+        state.prev_mic=mic
+        state.low.run(state.hp.run(y).high).low.to_f32()
+}
+
+fn strike_metal(model:Metal,variant:u64,gain:f64,gate:f64,mut dst:[f32]) {
+    let state=PlateVoice.new(model,variant,gain,gate)
+    for i in 0..dst.len() { dst[i]=state.sample(i,gate) }
 }
 
 struct MetalStrike {

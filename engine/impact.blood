@@ -46,7 +46,7 @@ fn film_shape(m: u64, position: f64) -> [f64;5] {
     weights
 }
 
-fn film_point(shape: [f64;5], modes_at_head: [f64;5]) -> f64 {
+@inline(always) fn film_point(shape: [f64;5], modes_at_head: [f64;5]) -> f64 {
     let sum: f64 = 0.0
     for i in 0..5 { sum+=shape[i]*modes_at_head[i] }
     sum
@@ -101,7 +101,7 @@ fn motion(d: Drum, modes: [HeadMode], position: f64, bass: bool, tune: f64) -> V
 
 /// Compliant Hertz contact. Solve compression + compliance * k *
 /// compression^(3/2) = unconstrained overlap. Separation transmits no force.
-@inline
+@inline(always)
 fn hertz(overlap: f64, stiffness: f64, compliance: f64) -> f64 {
     if overlap<=0.0 { return 0.0 }
     let x=overlap
@@ -112,7 +112,33 @@ fn hertz(overlap: f64, stiffness: f64, compliance: f64) -> f64 {
     stiffness*x*x.sqrt()
 }
 
-fn strike_head(d: Drum, model: [HeadMode], e: Event, bass: bool, tune: f64, mut out: [f32]) {
+@derive(Copy)
+struct HeadPair {
+    now:simd<f64,2>,prev:simd<f64,2>,a:simd<f64,2>,b:simd<f64,2>,
+    gradient:simd<f64,2>,bend:simd<f64,2>,stick:simd<f64,2>,mic:simd<f64,2>,wire:[simd<f64,2>;5]
+}
+fn head_pairs(modes:[DrumMotion])->Vec<HeadPair> {
+    let out:Vec<HeadPair>=[]
+    let zero=DrumMotion { a:0.0,b:0.0,gradient:0.0,bend:0.0,stick:0.0,mic:0.0,wire:[0.0f64;5] }
+    let z=std.simd.f64x2.splat(0.0)
+    let i:u64=0
+    while i<modes.len() {
+        let a=modes[i]
+        let b=if i+1<modes.len() { modes[i+1] } else { zero }
+        let wire=[z;5]
+        for j in 0..5 { wire[j]=std.simd.f64x2.from_array([a.wire[j],b.wire[j]]) }
+        out.push(HeadPair { now:z,prev:z,a:std.simd.f64x2.from_array([a.a,b.a]),b:std.simd.f64x2.from_array([a.b,b.b]),
+            gradient:std.simd.f64x2.from_array([a.gradient,b.gradient]),bend:std.simd.f64x2.from_array([a.bend,b.bend]),
+            stick:std.simd.f64x2.from_array([a.stick,b.stick]),mic:std.simd.f64x2.from_array([a.mic,b.mic]),wire })
+        i+=2
+    }
+    out
+}
+struct HeadVoice {
+    d:Drum,bass:bool,modes:Vec<HeadPair>,bed:Snares,dt:f64,inv_m:f64,compliance:f64,mobility:[[f64;5];5],cross:[f64;5],
+    hardness:f64,velocity:f64,travel:f64,strain:f64,last:f64,rim:Svf,tip:Svf,coil:Svf,mesh:Svf,old_force:f64,old_touch:f64,low:Svf,stretch:f64
+}
+fn HeadVoice.new(d:Drum,model:[HeadMode],e:Event,bass:bool,tune:f64) -> HeadVoice {
     let rng = Noise { state:e.seed }
     let r = std.f64.clamp(d.position+(if bass { 0.018 } else { 0.069 })*rng.next(),0.0,0.94)
     let modes = motion(d,model,r,bass,tune)
@@ -149,59 +175,72 @@ fn strike_head(d: Drum, model: [HeadMode], e: Event, bass: bool, tune: f64, mut 
     let low = Svf.new(15100.0,0.73)
     // Approximate additional tension from area stretch of the polyester.
     let stretch = 4.0e9*(d.batter_mass/1390.0)/(4.0*0.62*d.batter_tension)
-    for frame in 0..out.len() {
+    HeadVoice { d,bass,modes:head_pairs(modes),bed:move bed,dt,inv_m,compliance,mobility,cross,hardness,velocity,travel,strain,last,rim,tip,coil,mesh,old_force,old_touch,low,stretch }
+}
+@inline(always) fn HeadVoice.sample(mut state:HeadVoice)->f32 {
         let loads = [0.0f64;5]
         let seat: f64 = 0.0
         let mic: f64 = 0.0
         let grad: f64 = 0.0
         let bottom = [0.0f64;5]
-        for i in 0..modes.len() {
-            let m = modes[i]
-            let x = (m.a-strain*m.bend)*m.now-m.b*m.prev
-            m.prev=m.now
-            m.now=x
-            modes[i]=m
-            seat+=m.stick*x
-            if d.wires>0 { for j in 0..5 { bottom[j]+=m.wire[j]*x } }
+        let strain=std.simd.f64x2.splat(state.strain)
+        for m in mut state.modes {
+            let x=(m.a-strain*m.bend)*m.now-m.b*m.prev
+            m.prev=m.now;m.now=x
+            seat=ordered_pair(seat,m.stick*x)
+            if state.d.wires>0 {
+                bottom[0]=ordered_pair(bottom[0],m.wire[0]*x)
+                bottom[1]=ordered_pair(bottom[1],m.wire[1]*x)
+                bottom[2]=ordered_pair(bottom[2],m.wire[2]*x)
+                bottom[3]=ordered_pair(bottom[3],m.wire[3]*x)
+                bottom[4]=ordered_pair(bottom[4],m.wire[4]*x)
+            }
         }
-        travel+=velocity*dt
-        let force = hertz(travel-seat,hardness,dt*dt*compliance)
-        if d.wires>0 {
-            bed.incident()
+        state.travel+=state.velocity*state.dt
+        let force = hertz(state.travel-seat,state.hardness,state.dt*state.dt*state.compliance)
+        if state.d.wires>0 {
+            state.bed.incident()
             let head=bottom
             for pass in 0..2 {
-                for j in 0..5 { head[j]=bottom[j]+cross[j]*force }
-                loads=bed.balance(head,mobility,loads)
-                force=hertz(travel-seat+film_point(cross,loads),hardness,dt*dt*compliance)
+                for j in 0..5 { head[j]=bottom[j]+state.cross[j]*force }
+                loads=state.bed.balance(head,state.mobility,loads)
+                force=hertz(state.travel-seat+film_point(state.cross,loads),state.hardness,state.dt*state.dt*state.compliance)
             }
-            for j in 0..5 { head[j]=bottom[j]+cross[j]*force-film_point(mobility[j],loads) }
-            loads=bed.scatter(head)
+            for j in 0..5 { head[j]=bottom[j]+state.cross[j]*force-film_point(state.mobility[j],loads) }
+            loads=state.bed.scatter(head)
         }
-        velocity-=dt*force*inv_m
-        travel-=dt*dt*force*inv_m
-        for i in 0..modes.len() {
-            let m=modes[i]
-            let reaction=if d.wires>0 { film_point(m.wire,loads) } else { 0.0 }
-            let q=m.now+dt*dt*(m.stick*force-reaction)
-            modes[i].now=q
-            grad+=m.gradient*q*q
-            mic+=m.mic*q
+        state.velocity-=state.dt*force*state.inv_m
+        state.travel-=state.dt*state.dt*force*state.inv_m
+        let zero=std.simd.f64x2.splat(0.0)
+        let f=std.simd.f64x2.splat(force)
+        let dt=std.simd.f64x2.splat(state.dt*state.dt)
+        let load=[std.simd.f64x2.splat(loads[0]),std.simd.f64x2.splat(loads[1]),std.simd.f64x2.splat(loads[2]),std.simd.f64x2.splat(loads[3]),std.simd.f64x2.splat(loads[4])]
+        for m in mut state.modes {
+            let reaction=if state.d.wires>0 { m.wire[0]*load[0]+m.wire[1]*load[1]+m.wire[2]*load[2]+m.wire[3]*load[3]+m.wire[4]*load[4] } else { zero }
+            let q=m.now+dt*(m.stick*f-reaction)
+            m.now=q
+            grad=ordered_pair(grad,m.gradient*q*q)
+            mic=ordered_pair(mic,m.mic*q)
         }
-        strain+=0.047*(std.f64.min(0.38,grad*stretch)-strain)
-        let wave=(mic-last)*RATE
-        last=mic
-        let change=force-old_force
-        old_force=force
-        let attack=tip.run(if bass { change } else { force }).band
-        let body=rim.run(force).band
+        state.strain+=0.047*(std.f64.min(0.38,grad*state.stretch)-state.strain)
+        let wave=(mic-state.last)*RATE
+        state.last=mic
+        let change=force-state.old_force
+        state.old_force=force
+        let attack=state.tip.run(if state.bass { change } else { force }).band
+        let body=state.rim.run(force).band
         let touch=loads[0]+loads[1]+loads[2]+loads[3]+loads[4]
-        let slip=touch-old_touch
-        old_touch=touch
-        let clash=0.96*coil.run(touch).band+1.22*mesh.run(slip).band+1.10*slip
-        let y=if bass { wave+0.72*attack+0.035*body+0.14*change }
+        let slip=touch-state.old_touch
+        state.old_touch=touch
+        let clash=0.96*state.coil.run(touch).band+1.22*state.mesh.run(slip).band+1.10*slip
+        let y=if state.bass { wave+0.72*attack+0.035*body+0.14*change }
             else { wave+0.016*attack+0.009*body+clash }
-        out[frame]=low.run(y).low.to_f32()
-    }
+        state.low.run(y).low.to_f32()
+}
+
+fn strike_head(d:Drum,model:[HeadMode],e:Event,bass:bool,tune:f64,mut out:[f32]) {
+    let state=HeadVoice.new(d,model,e,bass,tune)
+    for i in 0..out.len() { out[i]=state.sample() }
 }
 
 /// Small, per-render cache of deterministic strikes. The score still

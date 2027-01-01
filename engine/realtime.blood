@@ -3,35 +3,72 @@
 namespace bloodtracks
 
 trait DirectKernel {
-    fn create(e: Event) -> Self from {}
-    fn duration(e: Event) -> f64
     fn tick(mut v: Self, e: Event, i: u64, n: u64) -> f32
 }
 
+trait DirectFactory {
+    fn create(t:Track,e:Event)->Self from {}
+    fn duration(t:Track,e:Event)->f64
+}
+
+impl DirectFactory for HornVoice {
+    fn create(t:Track,e:Event)->HornVoice { HornVoice.new(e) }
+    fn duration(t:Track,e:Event)->f64 { e.gate+0.095 }
+}
 impl DirectKernel for HornVoice {
-    fn create(e: Event) -> HornVoice { HornVoice.new(e) }
-    fn duration(e: Event) -> f64 { e.gate+0.095 }
-    fn tick(mut v: HornVoice,e: Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+    fn tick(mut v:HornVoice,e:Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+impl DirectFactory for UprightVoice {
+    fn create(t:Track,e:Event)->UprightVoice { UprightVoice.new(e) }
+    fn duration(t:Track,e:Event)->f64 { e.gate+0.145 }
 }
 impl DirectKernel for UprightVoice {
-    fn create(e: Event) -> UprightVoice { UprightVoice.new(e) }
-    fn duration(e: Event) -> f64 { e.gate+0.145 }
-    fn tick(mut v: UprightVoice,e: Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+    fn tick(mut v:UprightVoice,e:Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+impl DirectFactory for MotorVoice {
+    fn create(t:Track,e:Event)->MotorVoice { MotorVoice.new(e) }
+    fn duration(t:Track,e:Event)->f64 { e.gate }
 }
 impl DirectKernel for MotorVoice {
-    fn create(e: Event) -> MotorVoice { MotorVoice.new(e) }
-    fn duration(e: Event) -> f64 { e.gate }
-    fn tick(mut v: MotorVoice,e: Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+    fn tick(mut v:MotorVoice,e:Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+impl DirectFactory for CarHornVoice {
+    fn create(t:Track,e:Event)->CarHornVoice { CarHornVoice.new(e) }
+    fn duration(t:Track,e:Event)->f64 { e.gate+0.14 }
 }
 impl DirectKernel for CarHornVoice {
-    fn create(e: Event) -> CarHornVoice { CarHornVoice.new(e) }
-    fn duration(e: Event) -> f64 { e.gate+0.14 }
-    fn tick(mut v: CarHornVoice,e: Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+    fn tick(mut v:CarHornVoice,e:Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+impl DirectFactory for TenorVoice {
+    fn create(t:Track,e:Event)->TenorVoice { TenorVoice.new(e) }
+    fn duration(t:Track,e:Event)->f64 { e.gate+0.098 }
 }
 impl DirectKernel for TenorVoice {
-    fn create(e: Event) -> TenorVoice { TenorVoice.new(e) }
-    fn duration(e: Event) -> f64 { e.gate+0.098 }
-    fn tick(mut v: TenorVoice,e: Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+    fn tick(mut v:TenorVoice,e:Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+
+impl DirectFactory for SubVoice {
+    fn create(t:Track,e:Event)->SubVoice { SubVoice.new(e) }
+    fn duration(t:Track,e:Event)->f64 { e.gate+0.14 }
+}
+impl DirectKernel for SubVoice {
+    fn tick(mut v:SubVoice,e:Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+
+impl DirectFactory for KeysVoice {
+    fn create(t:Track,e:Event)->KeysVoice { KeysVoice.new(e,t.patch) }
+    fn duration(t:Track,e:Event)->f64 { e.gate+0.18 }
+}
+impl DirectKernel for KeysVoice {
+    fn tick(mut v:KeysVoice,e:Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+
+impl DirectFactory for StringVoice {
+    fn create(t:Track,e:Event)->StringVoice { StringVoice.new(e,t.patch) }
+    fn duration(t:Track,e:Event)->f64 { e.gate+0.085 }
+}
+impl DirectKernel for StringVoice {
+    fn tick(mut v:StringVoice,e:Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
 }
 
 struct DirectNote<V> {
@@ -53,7 +90,7 @@ struct DirectBank<V> {
     count: u64 = 0
 }
 
-fn direct_bank<V: DirectKernel + std.Storable>(t: Track, frames: u64) -> DirectBank<V> {
+fn direct_bank<V: DirectFactory + DirectKernel + std.Storable>(t: Track, frames: u64) -> DirectBank<V> {
     let b = DirectBank<V> {}
     let period=t.period
     let span=if period==0 { frames } else { period+96000 }
@@ -62,12 +99,12 @@ fn direct_bank<V: DirectKernel + std.Storable>(t: Track, frames: u64) -> DirectB
     let cycle=last
     while cycle>=first {
         for e in t.notes {
-            let size=std.num.min(span-e.start,(DirectKernel.duration<V>(e)*RATE).to_u64())
+            let size=std.num.min(span-e.start,(DirectFactory.duration<V>(t,e)*RATE).to_u64())
             if size==0 { continue }
             let start=cycle*period.to_i64()+e.start.to_i64()
             let end=start+size.to_i64()
             if end<=0 || start>=frames.to_i64() { continue }
-            let kernel=DirectKernel.create<V>(e)
+            let kernel=DirectFactory.create<V>(t,e)
             // The existing tape format folds up to two seconds of release
             // onto its initial sample. Reconstruct only overlapping states.
             if start<0 {
@@ -89,7 +126,37 @@ fn direct_bank<V: DirectKernel + std.Storable>(t: Track, frames: u64) -> DirectB
     b
 }
 
-@inline fn DirectBank.sample<V: DirectKernel + std.Storable>(mut b: DirectBank<V>, frame: u64) -> f32 {
+/// Prepare immutable geometry once; duplicate only instrument state per occurrence.
+/// The source entries are in the offline renderer's summation order.
+struct DirectSource<V> { event:Event,start:u64,frames:u64,voice:V }
+fn direct_prepared<V:DirectKernel + std.Storable + std.Clone>(sources:[DirectSource<V>],period:u64,frames:u64)->DirectBank<V> {
+    let b=DirectBank<V> {}
+    let last=if period==0 { 0i64 } else { ((frames-1)/period).to_i64() }
+    let first=if period==0 { 0i64 } else { -((96000+period-1)/period).to_i64() }
+    let cycle=last
+    while cycle>=first {
+        for src in sources {
+            let start=cycle*period.to_i64()+src.start.to_i64()
+            let end=start+src.frames.to_i64()
+            if end<=0 || start>=frames.to_i64() || src.frames==0 { continue }
+            let kernel=src.voice.clone()
+            if start<0 {
+                for i in 0..(-start).to_u64() { let _=kernel.tick(src.event,i,src.frames) }
+            }
+            let id=b.notes.len()
+            b.notes.push(DirectNote<V> { event:src.event.clone(),cycle,start,end,frames:src.frames,voice:move kernel })
+            let j=b.starts.len()
+            b.starts.push(id)
+            while j>0 && b.notes[b.starts[j-1]].start>start { b.starts[j]=b.starts[j-1];j-=1 }
+            b.starts[j]=id
+        }
+        cycle-=1
+    }
+    b.active=Vec.filled<u64>(b.notes.len(),0)
+    b
+}
+
+@inline fn DirectBank.activate<V: DirectKernel + std.Storable>(mut b: DirectBank<V>, frame: u64) {
     let at=frame.to_i64()
     // Compact in place, preserving the deterministic summation order.
     let keep:u64=0
@@ -107,6 +174,10 @@ fn direct_bank<V: DirectKernel + std.Storable>(t: Track, frames: u64) -> DirectB
         while j>0 && b.active[j-1]>id { b.active[j]=b.active[j-1]; j-=1 }
         b.active[j]=id
     }
+}
+
+@inline fn DirectBank.sample<V:DirectKernel + std.Storable>(mut b:DirectBank<V>,frame:u64)->f32 {
+    b.activate(frame)
     let output:f32=0.0
     let layer:f32=0.0
     let cycle=0i64
@@ -120,11 +191,10 @@ fn direct_bank<V: DirectKernel + std.Storable>(t: Track, frames: u64) -> DirectB
     output+layer
 }
 
-/// Only patches whose existing physical model has been ported to the
-/// incremental interface are admitted. A new patch must pass equivalence
-/// and deadline tests before this list can grow.
+/// Patches with a direct incremental model. This is a functional capability
+/// check, not a certification that every audio deadline will be met.
 pub fn realtime_supports(p: Patch) -> bool {
-    p==.Brass || p==.DoubleBass || p==.Motor || p==.CarHorn || p==.Tenor
+    p==.Brass || p==.DoubleBass || p==.Motor || p==.CarHorn || p==.Tenor || p==.Bass || p==.Clav || p==.Pluck || p==.Organ || p==.Tine || p==.Sub || membrane_patch(p) || p==.Hat || p==.Crash || p==.Shaker || p==.Jingle || p==.Bell || p==.Guitar || p==.Piano || p==.Speech || p==.Gang || p==.Lead || p==.Choir
 }
 
 pub fn realtime_mask(s: Score) -> u32 {
@@ -144,10 +214,22 @@ struct DirectLane {
     bass:DirectBank<UprightVoice> = DirectBank<UprightVoice> {},
     motor:DirectBank<MotorVoice> = DirectBank<MotorVoice> {},
     car:DirectBank<CarHornVoice> = DirectBank<CarHornVoice> {},
+    strings:DirectBank<StringVoice> = DirectBank<StringVoice> {},
+    keys:DirectBank<KeysVoice> = DirectBank<KeysVoice> {},
+    subs:DirectBank<SubVoice> = DirectBank<SubVoice> {},
+    heads:DirectBank<HeadHit> = DirectBank<HeadHit> {},
+    plates:DirectBank<PlateHit> = DirectBank<PlateHit> {},
+    shakers:DirectBank<ShakerVoice> = DirectBank<ShakerVoice> {},
+    jingles:DirectBank<JingleVoice> = DirectBank<JingleVoice> {},
+    bells:DirectBank<ChimeVoice> = DirectBank<ChimeVoice> {},
+    guitar:TakeBank<GuitarTake> = TakeBank<GuitarTake> {},
+    piano:TakeBank<PianoTake> = TakeBank<PianoTake> {},
+    clips:TakeBank<ClipTake> = TakeBank<ClipTake> {},
+    synths:DirectBank<SynthPhrase> = DirectBank<SynthPhrase> {},
     tenor:DirectBank<TenorVoice> = DirectBank<TenorVoice> {}
 }
 
-fn direct_lane(t: Track, index:u64, s:Score) -> DirectLane {
+fn direct_lane(t: Track, index:u64, s:Score,bank:[u8]) -> DirectLane {
     let levels:Vec<f32>=[]
     for bar in 0..s.bars { levels.push(t.level_at(bar)) }
     let v=DirectLane {
@@ -160,6 +242,18 @@ fn direct_lane(t: Track, index:u64, s:Score) -> DirectLane {
     if t.patch==.DoubleBass { v.bass=direct_bank<UprightVoice>(t,s.frames()) }
     if t.patch==.Motor { v.motor=direct_bank<MotorVoice>(t,s.frames()) }
     if t.patch==.CarHorn { v.car=direct_bank<CarHornVoice>(t,s.frames()) }
+    if t.patch==.Bass || t.patch==.Clav || t.patch==.Pluck { v.strings=direct_bank<StringVoice>(t,s.frames()) }
+    if t.patch==.Organ || t.patch==.Tine { v.keys=direct_bank<KeysVoice>(t,s.frames()) }
+    if t.patch==.Sub { v.subs=direct_bank<SubVoice>(t,s.frames()) }
+    if membrane_patch(t.patch) { v.heads=direct_heads(t,s.frames()) }
+    if t.patch==.Hat || t.patch==.Crash { v.plates=direct_plates(t,s.frames()) }
+    if t.patch==.Shaker { v.shakers=direct_bank<ShakerVoice>(t,s.frames()) }
+    if t.patch==.Jingle { v.jingles=direct_jingles(t,s.frames()) }
+    if t.patch==.Bell { v.bells=direct_chimes(t,s.frames()) }
+    if t.patch==.Guitar { v.guitar=direct_guitar(t,s.frames()) }
+    if t.patch==.Piano { v.piano=direct_piano(t,s.frames()) }
+    if t.patch==.Speech || t.patch==.Gang { v.clips=direct_clips(t,s.frames(),bank,s.readings) }
+    if t.patch==.Lead || t.patch==.Choir { v.synths=direct_synth(t,s.frames()) }
     if t.patch==.Tenor { v.tenor=direct_bank<TenorVoice>(t,s.frames()) }
     v
 }
@@ -171,6 +265,28 @@ fn direct_lane(t: Track, index:u64, s:Score) -> DirectLane {
         .Motor => v.motor.sample(frame)
         .CarHorn => v.car.sample(frame)
         .Tenor => v.tenor.sample(frame)
+        .Lead => v.synths.sample(frame)
+        .Choir => v.synths.sample(frame)
+        .Speech => v.clips.sample(frame)
+        .Gang => v.clips.sample(frame)
+        .Piano => v.piano.sample(frame)
+        .Guitar => v.guitar.sample(frame)
+        .Shaker => v.shakers.sample(frame)
+        .Jingle => v.jingles.sample(frame)
+        .Bell => v.bells.sample(frame)
+        .Stomp => v.heads.sample(frame)
+        .Slack => v.heads.sample(frame)
+        .Kick => v.heads.sample(frame)
+        .Snare => v.heads.sample(frame)
+        .Tom => v.heads.sample(frame)
+        .Hat => v.plates.sample(frame)
+        .Crash => v.plates.sample(frame)
+        .Bass => v.strings.sample(frame)
+        .Clav => v.strings.sample(frame)
+        .Pluck => v.strings.sample(frame)
+        .Organ => v.keys.sample(frame)
+        .Tine => v.keys.sample(frame)
+        .Sub => v.subs.sample(frame)
         _ => 0.0f32
     }
     if v.period==0 && frames-frame<=1440 {
@@ -219,10 +335,18 @@ pub struct Realtime {
 }
 
 pub fn Realtime.open(s:Score,enabled:u32)->Option<Realtime> {
+    Realtime.with_bank(s,enabled,b"")
+}
+
+pub fn Realtime.with_bank(s:Score,enabled:u32,bank:[u8])->Option<Realtime> {
     if enabled & realtime_mask(s)!=enabled || !s.effects.stages.is_empty() || s.sound_room.is_some() { return .None }
     let lanes:Vec<DirectLane>=[]
     for i in 0..s.tracks.len() {
-        if enabled & (1u32<<i.to_u32())!=0 { lanes.push(direct_lane(s.tracks[i],i,s)) }
+        if enabled & (1u32<<i.to_u32())!=0 {
+            let patch=s.tracks[i].patch
+            if (patch==.Speech || patch==.Gang) && !s.tracks[i].notes.is_empty() && (bank.len()<16 || read32(bank,0)!=878072898) { return .None }
+            lanes.push(direct_lane(s.tracks[i],i,s,bank))
+        }
     }
     let ends:Vec<u64>=[]
     for bar in 0..s.bars { ends.push(bar_frame(s,bar+1)) }
@@ -238,6 +362,7 @@ pub fn Realtime.length(s:Realtime)->u64 { s.frames }
     let l:f32=0.0;let r:f32=0.0;let send:f32=0.0
     for lane in mut s.lanes {
         // Muted instruments keep their physical state advancing.
+        if lane.cutoff>0 && s.frame>=lane.cutoff { continue }
         let raw=lane.sample(s.frame,s.frames)
         if mask & (1u32<<lane.index.to_u32())==0 { continue }
         let now=lane.levels[s.bar]

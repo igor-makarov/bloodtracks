@@ -1,14 +1,19 @@
 // Web Audio pulls one quantum at a time. The WASM memory below is scratch space
 // for the current quantum only, never a queue or a pre-rendered track.
 class BloodRealtime extends AudioWorkletProcessor {
-  constructor({processorOptions:{module,mask,length}}){
+  constructor({processorOptions:{module,mask,length,bank}}){
     super();
     this.playing=false;this.frame=0;this.length=length;this.mask=mask;this.fault=null;
     try {
       if(sampleRate!==48000)throw Error('The direct engine requires 48 kHz');
       const x=this.x=new WebAssembly.Instance(module).exports;
       x.__wasm_call_ctors();
-      this.handle=x.bt_rt_open(mask);
+      const bytes=bank?new Uint8Array(bank):new Uint8Array(0);
+      const ptr=bytes.length?x.blood_alloc(bytes.length,16):0;
+      if(bytes.length && !ptr)throw Error('Source bank allocation failed');
+      if(ptr)new Uint8Array(x.memory.buffer,ptr,bytes.length).set(bytes);
+      this.handle=x.bt_rt_open_bank?x.bt_rt_open_bank(mask,ptr,bytes.length):x.bt_rt_open(mask);
+      if(ptr)x.blood_free(ptr,bytes.length);
       if(!this.handle)throw Error('Unsupported instrument selection');
       this.capacity=1024;
       this.pL=x.blood_alloc(this.capacity*4,16);

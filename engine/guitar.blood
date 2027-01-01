@@ -123,8 +123,31 @@ fn wire_modes(g: Tele, s: SteelString, pick: f64, palm: bool) -> Vec<WireMode> {
 
 // Pluck the two pickup positions at once. The same moving string induces
 // different voltages in the two coils. Both measure changes of magnetic flux.
-fn guitar_note(mut bridge: [f32], mut neck: [f32], e: Event, g: Tele, j: u64, end: u64) {
-    if e.gain<=0.0 || e.start>=end { return }
+@derive(Copy)
+struct WirePair {
+    q:simd<f64,2>,old:simd<f64,2>,a:simd<f64,2>,b:simd<f64,2>,bend:simd<f64,2>,stretch:simd<f64,2>,
+    near:simd<f64,2>,far:simd<f64,2>,fret:simd<f64,2>,tip:simd<f64,2>,weight:simd<f64,2>
+}
+fn wire_pairs(modes:[WireMode])->Vec<WirePair> {
+    let out:Vec<WirePair>=[]
+    let zero=WireMode { q:0.0,old:0.0,a:0.0,b:0.0,bend:0.0,stretch:0.0,near:0.0,far:0.0,fret:0.0,tip:0.0,weight:0.0 }
+    let z=std.simd.f64x2.splat(0.0)
+    let i:u64=0
+    while i<modes.len() {
+        let a=modes[i]
+        let b=if i+1<modes.len() { modes[i+1] } else { zero }
+        out.push(WirePair { q:z,old:z,a:std.simd.f64x2.from_array([a.a,b.a]),b:std.simd.f64x2.from_array([a.b,b.b]),bend:std.simd.f64x2.from_array([a.bend,b.bend]),stretch:std.simd.f64x2.from_array([a.stretch,b.stretch]),near:std.simd.f64x2.from_array([a.near,b.near]),far:std.simd.f64x2.from_array([a.far,b.far]),fret:std.simd.f64x2.from_array([a.fret,b.fret]),tip:std.simd.f64x2.from_array([a.tip,b.tip]),weight:std.simd.f64x2.from_array([a.weight,b.weight]) })
+        i+=2
+    }
+    out
+}
+struct GuitarVoice {
+    rng:Noise,bank:Vec<WirePair>,flex:f64,force:f64,displacement:f64,release:f64,window:u64,
+    edge_speed:f64,rugged:f64,turns:f64,width:f64,glide:f64,speed:f64,alpha:f64,compliance:f64,blade:f64,
+    tip_b:f64,tip_a:f64,tip_fret:f64,strain:f64,b:f64,a:f64,fb:f64,fa:f64,clearance:f64,
+    strength:f64,cut:f64,held:f64,prev_b:f64,prev_a:f64,g:Tele
+}
+fn GuitarVoice.new(e:Event,g:Tele,j:u64)->GuitarVoice {
     let s=steel_string(g,e,j)
     let rng=Noise { state:e.seed }
     let d=if e.palm { 0.74 } else { 1.0 }
@@ -144,7 +167,6 @@ fn guitar_note(mut bridge: [f32], mut neck: [f32], e: Event, g: Tele, j: u64, en
     let edge_speed=0.000013+0.000027*ramp(1.0-force*0.78)
     let rugged=if j>=3 { 0.07 } else { 0.027 }
     let turns=if j>=3 { 2400.0+560.0*rng.next() } else { 4000.0+840.0*rng.next() }
-    let span=std.num.min(end-e.start,((e.gate+0.165)*RATE).to_u64())
     let width=std.f64.clamp(e.gate*0.44,0.041,0.122)
     let glide=(-e.bend*0.1155245300933242).exp()-1.0
     let speed=5.37+0.55*rng.next()
@@ -172,54 +194,67 @@ fn guitar_note(mut bridge: [f32], mut neck: [f32], e: Event, g: Tele, j: u64, en
     let held: f64=1.0
     let prev_b=flux(b)
     let prev_a=flux(a)
-    for i in 0..span {
+    GuitarVoice { rng,bank:wire_pairs(bank),flex,force,displacement,release,window,edge_speed,rugged,turns,width,glide,speed,alpha,compliance,blade,tip_b,tip_a,tip_fret,strain,b,a,fb,fa,clearance,strength,cut,held,prev_b,prev_a,g }
+}
+@inline fn GuitarVoice.sample(mut state:GuitarVoice,e:Event,i:u64,span:u64)->(f32,f32) {
         let t=i.to_f64()/RATE
-        let slide=ramp(1.0-t/width)
-        let sway=if e.palm || t<0.086 { 0.0 } else { 0.009*sine(t*speed)*ramp((t-0.086)*6.0) }
+        let slide=ramp(1.0-t/state.width)
+        let sway=if e.palm || t<0.086 { 0.0 } else { 0.009*sine(t*state.speed)*ramp((t-0.086)*6.0) }
         let lift=ramp((t-e.gate)/0.053)
-        let tension=glide*slide*slide*(3.0-2.0*slide)+sway+std.f64.min(strain,0.053)-0.032*lift
+        let tension=state.glide*slide*slide*(3.0-2.0*slide)+sway+std.f64.min(state.strain,0.053)-0.032*lift
         let stretch: f64=0.0
         let fret: f64=0.0
-        b=0.0; a=0.0
-        for k in 0..bank.len() {
-            let m=bank[k]
-            let v=(m.a+tension*m.bend)*m.q-m.b*m.old
-            bank[k].old=m.q
-            bank[k].q=v
-            b+=m.near*v
-            a+=m.far*v
-            stretch+=m.stretch*v*v
-            fret+=m.fret*v
+        state.b=0.0; state.a=0.0
+        let tension2=std.simd.f64x2.splat(tension)
+        for m in mut state.bank {
+            let x=(m.a+tension2*m.bend)*m.q-m.b*m.old
+            m.old=m.q;m.q=x
+            state.b=ordered_pair(state.b,m.near*x)
+            state.a=ordered_pair(state.a,m.far*x)
+            stretch=ordered_pair(stretch,m.stretch*x*x)
+            fret=ordered_pair(fret,m.fret*x)
         }
-        if i<window {
+        if i<state.window {
             let contact: f64=0.0
-            for m in bank { contact+=m.q*m.tip*m.weight }
-            let travel=displacement*t/release
+            for m in state.bank { contact=ordered_pair(contact,m.q*m.tip*m.weight) }
+            let travel=state.displacement*t/state.release
             // Rolling over the edge and the windings perturbs the contact
             // force. This disturbance travels along the same string.
-            let ridge=rugged*flex*force*(sine(t*turns)+0.45*rng.next())
-            let pressure=std.f64.max(0.0,(travel+ridge-contact)/blade)
-            let step=alpha*pressure*ramp((release-t)/edge_speed)
-            for k in 0..bank.len() { bank[k].q+=step*bank[k].tip }
-            b+=tip_b*step; a+=tip_a*step
-            fret+=tip_fret*step
+            let ridge=state.rugged*state.flex*state.force*(sine(t*state.turns)+0.45*state.rng.next())
+            let pressure=std.f64.max(0.0,(travel+ridge-contact)/state.blade)
+            let step=state.alpha*pressure*ramp((state.release-t)/state.edge_speed)
+            let step2=std.simd.f64x2.splat(step)
+            for m in mut state.bank { m.q=m.q+step2*m.tip }
+            state.b+=state.tip_b*step; state.a+=state.tip_a*step
+            fret+=state.tip_fret*step
         }
         // Unilateral collision with the next fret. Solve the spring and
         // effective modal compliance together to avoid a stiff explicit kick.
-        if fret< -clearance {
-            let step=alpha*(-clearance-fret)/compliance
-            for k in 0..bank.len() { bank[k].q+=step*bank[k].fret }
-            b+=fb*step; a+=fa*step
+        if fret< -state.clearance {
+            let step=state.alpha*(-state.clearance-fret)/state.compliance
+            let step2=std.simd.f64x2.splat(step)
+            for m in mut state.bank { m.q=m.q+step2*m.fret }
+            state.b+=state.fb*step; state.a+=state.fa*step
         }
-        strain+=0.034*(stretch-strain)
-        let now_b=flux(b)
-        let now_a=flux(a)
+        state.strain+=0.034*(stretch-state.strain)
+        let now_b=flux(state.b)
+        let now_a=flux(state.a)
         let edge=std.f64.min(1.0,(span-i).to_f64()/144.0)
-        let gain=strength*RATE*held*edge
-        bridge[e.start+i]+=((now_b-prev_b)*gain).to_f32()
-        if g.pickup!=.Bridge { neck[e.start+i]+=((now_a-prev_a)*0.74*gain).to_f32() }
-        prev_b=now_b; prev_a=now_a
-        if t>=e.gate { held*=cut }
+        let gain=state.strength*RATE*state.held*edge
+        let near=((now_b-state.prev_b)*gain).to_f32()
+        let far=if state.g.pickup!=.Bridge { ((now_a-state.prev_a)*0.74*gain).to_f32() } else { 0.0f32 }
+        state.prev_b=now_b; state.prev_a=now_a
+        if t>=e.gate { state.held*=state.cut }
+        (near,far)
+}
+fn guitar_note(mut bridge:[f32],mut neck:[f32],e:Event,g:Tele,j:u64,end:u64) {
+    if e.gain<=0.0 || e.start>=end { return }
+    let span=std.num.min(end-e.start,((e.gate+0.165)*RATE).to_u64())
+    let state=GuitarVoice.new(e,g,j)
+    for i in 0..span {
+        let (b,a)=state.sample(e,i,span)
+        bridge[e.start+i]+=b
+        if g.pickup!=.Bridge { neck[e.start+i]+=a }
     }
 }
 

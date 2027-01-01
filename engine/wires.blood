@@ -44,26 +44,25 @@ fn snare_bed(d: Drum) -> Snares {
 // Read all incident velocity waves before advancing the head. Store the
 // displacement the wire would reach without contact, retaining a small
 // leak to suppress displacement drift in the velocity waveguides.
-fn Snares.incident(mut bed: Snares) {
-    for i in 0..bed.lines.len() {
-        let line=bed.lines[i]
+@inline(always) fn Snares.incident(mut bed: Snares) {
+    for line in mut bed.lines {
         let start=line.offset+line.cursor*12
         for j in 0..5 {
             let v=(bed.waves[start+2*j]+bed.waves[start+2*j+3])*line.loss
             line.displacement[j]=line.displacement[j]*0.999725+v/RATE
         }
-        bed.lines[i]=line
     }
 }
 
-@inline fn response(line: Strand, j: u64, x: f64) -> f64 {
-    std.f64.max(0.0,x-line.displacement[j]-line.clearance[j])/line.compliance
+@inline(always) fn response(line: Strand, j: u64, x: f64) -> f64 {
+    let overlap=x-line.displacement[j]-line.clearance[j]
+    if overlap<=0.0 { 0.0 } else { overlap/line.compliance }
 }
 
 // The diagonal of the head's inverse mass dominates. Solve each contact
 // implicitly on that diagonal, iterating the remaining terms. Recompute
 // the active set after each correction. No wire can pull the membrane.
-fn Snares.balance(bed: Snares, head: [f64;5], g: [[f64;5];5],
+@inline(always) fn Snares.balance(bed: Snares, head: [f64;5], g: [[f64;5];5],
                   previous: [f64;5]) -> [f64;5] {
     let force=previous
     for j in 0..5 {
@@ -82,10 +81,9 @@ fn Snares.balance(bed: Snares, head: [f64;5], g: [[f64;5];5],
 
 /// Apply equal and opposite forces at the *corrected* contact positions.
 /// Outgoing waves gain F/(2Z). Both end blocks reflect with reversed sign.
-fn Snares.scatter(mut bed: Snares, head: [f64;5]) -> [f64;5] {
+@inline(always) fn Snares.scatter(mut bed: Snares, head: [f64;5]) -> [f64;5] {
     let reaction=[0.0f64;5]
-    for i in 0..bed.lines.len() {
-        let line=bed.lines[i]
+    for line in mut bed.lines {
         let start=line.offset+line.cursor*12
         let next=[0.0f64;12]
         next[0]= -0.96*bed.waves[start+1]
@@ -101,7 +99,6 @@ fn Snares.scatter(mut bed: Snares, head: [f64;5]) -> [f64;5] {
         for k in 0..12 { bed.waves[start+k]=next[k] }
         line.cursor+=1
         if line.cursor==line.span { line.cursor=0 }
-        bed.lines[i]=line
     }
     reaction
 }

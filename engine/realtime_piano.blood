@@ -1,0 +1,214 @@
+namespace bloodtracks
+
+// Modal bridge force; pulse is the short physical hammer contact force
+// at 96 kHz, not audio. Each mode advances the original recurrence.
+@derive(Copy)
+struct CourseMode {
+    a:f64,b:f64,d:f64,loss:f64,shared:f64,tap:f64,pair:f64,triple:f64,twice:f64,stop:u64,pad:f64,
+    x:f64=0.0,y:f64=0.0,z:f64=0.0,u:f64=0.0,v:f64=0.0,r:f64=0.0
+}
+fn course_mode(c:Course,m:PianoMode,board:[BoardMode],pad:f64)->CourseMode {
+    let hz=m.hz
+    let w=hz/RATE
+    let intrinsic=0.52+0.00068*hz+0.00000041*hz*hz
+    let g=mobility(board,hz)*c.tension/(c.span*RATE)
+    CourseMode {
+        a:2.0*sine(w*(if c.wires==1 { 1.0 } else { c.low })+0.25),b:2.0*sine(w*c.high+0.25),d:2.0*sine(w+0.25),
+        loss:(-intrinsic/RATE).exp(),shared:g/(1.0+c.wires.to_f64()*g),tap:m.push*m.bridge,
+        pair:if c.wires>=2 { 1.0 } else { 0.0 },triple:if c.wires==3 { 1.0 } else { 0.0 },
+        twice:m.twice,stop:(9.0*RATE/intrinsic).to_u64(),pad:(-pad/RATE).exp()
+    }
+}
+@inline fn CourseMode.sample(mut m:CourseMode,i:u64,gate:u64,pulse:[f64])->f32 {
+    if i>=m.stop { return 0.0 }
+    let force=if i*2+1<pulse.len() {
+        let before=if i==0 { 0.0 } else { pulse[2*i-1] }
+        m.tap*(m.twice*pulse[2*i]+before+pulse[2*i+1])
+    } else { 0.0 }
+    if i==gate { m.loss*=m.pad }
+    let l=m.loss*(m.a*m.x-m.loss*m.u)+force
+    let right=m.loss*(m.b*m.y-m.loss*m.v)+force*m.pair
+    let center=m.loss*(m.d*m.z-m.loss*m.r)+force*m.triple
+    let common=m.shared*((l-m.u)+(right-m.v)+(center-m.r))
+    m.u=m.x; m.v=m.y; m.r=m.z
+    m.x=l-common; m.y=right-m.pair*common; m.z=center-m.triple*common
+    (m.x+m.y+m.z).to_f32()
+}
+@derive(Copy)
+struct CoursePair { a:simd<f64,2>,b:simd<f64,2>,d:simd<f64,2>,loss:simd<f64,2>,shared:simd<f64,2>,tap:simd<f64,2>,pair:simd<f64,2>,triple:simd<f64,2>,twice:simd<f64,2>,pad:simd<f64,2>,x:simd<f64,2>,y:simd<f64,2>,z:simd<f64,2>,u:simd<f64,2>,v:simd<f64,2>,r:simd<f64,2>,stop:[u64;2] }
+fn course_pairs(modes:[CourseMode])->Vec<CoursePair> {
+    let out:Vec<CoursePair>=[]
+    let i:u64=0
+    let zero=CourseMode { a:0.0,b:0.0,d:0.0,loss:0.0,shared:0.0,tap:0.0,pair:0.0,triple:0.0,twice:0.0,pad:0.0,stop:0 }
+    while i<modes.len() {
+        let a=modes[i]
+        let b=if i+1<modes.len() { modes[i+1] } else { zero }
+        out.push(CoursePair { a:std.simd.f64x2.from_array([a.a,b.a]),b:std.simd.f64x2.from_array([a.b,b.b]),d:std.simd.f64x2.from_array([a.d,b.d]),loss:std.simd.f64x2.from_array([a.loss,b.loss]),shared:std.simd.f64x2.from_array([a.shared,b.shared]),tap:std.simd.f64x2.from_array([a.tap,b.tap]),pair:std.simd.f64x2.from_array([a.pair,b.pair]),triple:std.simd.f64x2.from_array([a.triple,b.triple]),twice:std.simd.f64x2.from_array([a.twice,b.twice]),pad:std.simd.f64x2.from_array([a.pad,b.pad]),x:std.simd.f64x2.from_array([a.x,b.x]),y:std.simd.f64x2.from_array([a.y,b.y]),z:std.simd.f64x2.from_array([a.z,b.z]),u:std.simd.f64x2.from_array([a.u,b.u]),v:std.simd.f64x2.from_array([a.v,b.v]),r:std.simd.f64x2.from_array([a.r,b.r]),stop:[a.stop,b.stop] })
+        i+=2
+    }
+    out
+}
+@inline(always) fn CoursePair.sample(mut m:CoursePair,i:u64,gate:u64,pulse:[f64])->(f32,f32) {
+    if i>=m.stop[0] && i>=m.stop[1] { return (0.0,0.0) }
+    let force=if i*2+1<pulse.len() {
+        let before=if i==0 { 0.0 } else { pulse[2*i-1] }
+        m.tap*(m.twice*std.simd.f64x2.splat(pulse[2*i])+std.simd.f64x2.splat(before)+std.simd.f64x2.splat(pulse[2*i+1]))
+    } else { std.simd.f64x2.splat(0.0) }
+    if i==gate { m.loss=m.loss*m.pad }
+    let l=m.loss*(m.a*m.x-m.loss*m.u)+force
+    let right=m.loss*(m.b*m.y-m.loss*m.v)+force*m.pair
+    let center=m.loss*(m.d*m.z-m.loss*m.r)+force*m.triple
+    let common=m.shared*((l-m.u)+(right-m.v)+(center-m.r))
+    m.u=m.x;m.v=m.y;m.r=m.z
+    m.x=l-common;m.y=right-m.pair*common;m.z=center-m.triple*common
+    let sum=std.simd.f64x2.to_array(m.x+m.y+m.z)
+    (if i<m.stop[0] { sum[0].to_f32() } else { 0.0 },if i<m.stop[1] { sum[1].to_f32() } else { 0.0 })
+}
+struct KeyVoice {
+    modes:Vec<CoursePair>,pulse:Vec<f64>,size:u64,gate:u64,damped:bool,speed:f64,
+    rng:Noise,variation:f64,action:Svf,knock:f64,level:f64,at:u64,width:f64
+}
+fn KeyVoice.new(e:Event,p:Spinet,board:[BoardMode],size:u64,gate:u64,speed:f64,damped:bool)->KeyVoice {
+    let c=piano_scale(p,e.midi)
+    let bank=piano_modes(c)
+    let pulse=hammer_pulse(c,mut bank,speed)
+    let modes:Vec<CourseMode>=[]
+    for j in 0..bank.len() {
+        let node=sine(0.5*0.216*(j+1).to_f64())
+        let pad=if damped { (11.0+18.0*node*node)*p.dampers } else { 0.0 }
+        modes.push(course_mode(c,bank[j],board,pad))
+    }
+    let rng=Noise { state:e.seed }
+    let variation=1.0+0.021*rng.next()
+    let action=Svf.new(635.0+88.0*rng.next(),1.44)
+    let knock=decay(0.0095)
+    let level=speed*4.95
+    let at=(82.0+51.0*rng.next()).to_u64()
+    let width=0.00136*RATE/speed.sqrt()
+    KeyVoice { modes:course_pairs(modes),pulse:move pulse,size,gate,damped,speed,rng,variation,action,knock,level,at,width }
+}
+fn KeyVoice.reset_action(mut v:KeyVoice,e:Event) {
+    let rng=Noise { state:e.seed }
+    v.variation=1.0+0.021*rng.next()
+    v.action=Svf.new(635.0+88.0*rng.next(),1.44)
+    v.level=v.speed*4.95
+    v.at=(82.0+51.0*rng.next()).to_u64()
+    v.rng=rng
+}
+impl DirectKernel for KeyVoice {
+    fn tick(mut v:KeyVoice,e:Event,i:u64,n:u64)->f32 {
+        let bridge:f32=0.0
+        for m in mut v.modes { let (a,b)=m.sample(i,v.gate,v.pulse);bridge+=a;bridge+=b }
+        if v.damped && i==v.gate { v.level+=1.15*v.speed.sqrt() }
+        let end=ramp((v.size-i).to_f64()/1800.0)
+        let thud=if v.level>0.00001 { v.action.run(v.rng.next()).band*v.level } else { 0.0 }
+        let t=(i.to_f64()-v.at.to_f64())/v.width
+        if t>0.0 && t<1.0 { thud+=v.speed*8.8*sine(0.5*t) }
+        if t>6.0 && t<8.0 { thud-=v.speed*1.7*sine(0.25*(t-6.0)) }
+        let output=((bridge.to_f64()*v.variation+thud)*end).to_f32()
+        v.level*=v.knock
+        output
+    }
+}
+
+@derive(Copy)
+struct BoardRing { a:f64,b:f64,g:f64,x:f64=0.0,y:f64=0.0 }
+fn BoardRing.new(hz:f64,sigma:f64,weight:f64)->BoardRing {
+    let a=(-sigma/RATE).exp()
+    BoardRing { a,b:2.0*a*sine(hz/RATE+0.25),g:weight/(2.0*RATE) }
+}
+@inline fn BoardRing.sample(mut v:BoardRing,input:f32)->f32 {
+    let next=v.b*v.x-v.a*v.a*v.y+v.g*input.to_f64()
+    let out=(next-v.y).to_f32()
+    v.y=v.x;v.x=next
+    out
+}
+@derive(Copy)
+struct BoardPair { a:simd<f64,2>,b:simd<f64,2>,g:simd<f64,2>,x:simd<f64,2>,y:simd<f64,2> }
+fn board_pairs(modes:[BoardRing])->Vec<BoardPair> {
+    let out:Vec<BoardPair>=[]
+    let z=std.simd.f64x2.splat(0.0)
+    let zero=BoardRing { a:0.0,b:0.0,g:0.0 }
+    let i:u64=0
+    while i<modes.len() {
+        let a=modes[i]
+        let b=if i+1<modes.len() { modes[i+1] } else { zero }
+        out.push(BoardPair { a:std.simd.f64x2.from_array([a.a,b.a]),b:std.simd.f64x2.from_array([a.b,b.b]),
+            g:std.simd.f64x2.from_array([a.g,b.g]),x:z,y:z })
+        i+=2
+    }
+    out
+}
+@inline(always) fn BoardPair.sample(mut v:BoardPair,input:simd<f64,2>)->(f32,f32) {
+    let next=v.b*v.x-v.a*v.a*v.y+v.g*input
+    let out=std.simd.f64x2.to_array(next-v.y)
+    v.y=v.x;v.x=next
+    (out[0].to_f32(),out[1].to_f32())
+}
+struct BoardVoice {
+    board:Vec<BoardPair>,open:Vec<BoardPair>,local:Svf,case_low:Svf,case_high:Svf,
+    reflections:[f32;246]=[0.0f32;246],level:f64
+}
+fn BoardVoice.new(board:[BoardMode],p:Spinet)->BoardVoice {
+    let rings:Vec<BoardRing>=[]
+    let open:Vec<BoardRing>=[]
+    for m in board { rings.push(BoardRing.new(m.hz,m.sigma,m.weight)) }
+    for key in 89..109 {
+        let c=piano_scale(p,key)
+        let rate=3.0*mobility(board,c.hz)*c.tension/c.span
+        open.push(BoardRing.new(c.hz,4.0+rate,-0.48*rate))
+    }
+    BoardVoice { board:board_pairs(rings),open:board_pairs(open),local:Svf.new(2430.0,0.68),
+        case_low:Svf.new(150.0,0.77),case_high:Svf.new(7600.0,0.72),level:p.level }
+}
+@inline fn BoardVoice.sample(mut v:BoardVoice,i:u64,input:f32)->f32 {
+    let motion:f32=0.0
+    let drive2=std.simd.f64x2.splat(input.to_f64())
+    for mode in mut v.board { let (a,b)=mode.sample(drive2);motion+=a;motion+=b }
+    let drive=input.to_f64()
+    motion+=(0.00034*drive+0.0021*v.local.run(drive).band).to_f32()
+    let out:f32=0.0
+    let motion2=std.simd.f64x2.splat(motion.to_f64())
+    for mode in mut v.open { let (a,b)=mode.sample(motion2);out+=a;out+=b }
+    let air=motion.to_f64()+out.to_f64()
+    let sound=v.case_high.run(v.case_low.run(air).high).low
+    let mic=sound
+    if i>=39 { mic-=0.24*v.reflections[(i-39)%246].to_f64() }
+    if i>=89 { mic+=0.29*v.reflections[(i-89)%246].to_f64() }
+    if i>=157 { mic-=0.19*v.reflections[(i-157)%246].to_f64() }
+    if i>=246 { mic+=0.16*v.reflections[(i-246)%246].to_f64() }
+    v.reflections[i%246]=sound.to_f32()
+    (v.level*52.0*mic).to_f32()
+}
+struct PianoTake { keys:DirectBank<KeyVoice>,board:BoardVoice }
+impl TakeKernel for PianoTake {
+    fn tick(mut v:PianoTake,frame:u64)->f32 {
+        let force=v.keys.sample(frame)
+        v.board.sample(frame,force)
+    }
+}
+struct PianoPreset { midi:u64,gate:u64,speed:f64,voice:KeyVoice }
+fn direct_piano(t:Track,frames:u64)->TakeBank<PianoTake> {
+    let p=t.piano
+    let board=soundboard()
+    let span=if t.period==0 { frames } else { t.period+96000 }
+    let sources:Vec<DirectSource<KeyVoice>>=[]
+    let presets:Vec<PianoPreset>=[]
+    for e in t.notes {
+        if e.start>=span || e.gain==0.0 { continue }
+        let damped=e.midi<89 && p.dampers>0.0
+        let speed=std.f64.min(5.5,3.72*e.gain)
+        let gate=std.num.min(span,(e.gate*RATE).to_u64())
+        let tail=if damped { std.f64.clamp(0.28/p.dampers,0.30,1.85) } else { 1.85 }
+        let size=std.num.min(span,gate+(tail*RATE).to_u64())
+        let n=std.num.min(span-e.start,size)
+        let hit=presets.len()
+        for j in 0..presets.len() { if presets[j].midi==e.midi && presets[j].gate==gate && presets[j].speed==speed { hit=j;break } }
+        if hit==presets.len() { presets.push(PianoPreset { midi:e.midi,gate,speed,voice:KeyVoice.new(e,p,board,size,gate,speed,damped) }) }
+        let voice=presets[hit].voice.clone()
+        voice.reset_action(e)
+        sources.push(DirectSource<KeyVoice> { event:e.clone(),start:e.start,frames:n,voice:move voice })
+    }
+    let take=PianoTake { keys:direct_prepared<KeyVoice>(sources,0,span),board:BoardVoice.new(board,p) }
+    wrap_take<PianoTake>(take,t.period,frames)
+}

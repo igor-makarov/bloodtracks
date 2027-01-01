@@ -1,0 +1,178 @@
+namespace bloodtracks
+
+struct ShakeLane { r:Rattle,time:f64,phase:f64 }
+fn shake_lane(e:Event,discs:bool,mut rng:Noise)->ShakeLane {
+    let r=rattle(rng.next(),discs,e.gain)
+    let length=if e.gate>0.2 { 0.057 } else { 0.032 }
+    let time=length*(1.0+0.17*rng.next())
+    for i in 0..r.count {
+        r.v[i]*=1.0+0.24*rng.next()
+        r.x[i]+=0.45*rng.next()*r.free/r.count.to_f64()
+    }
+    ShakeLane { r,time,phase:rng.next() }
+}
+@inline fn ShakeLane.sample(mut lane:ShakeLane,i:u64,discs:bool)->(f64,f64) {
+    let t=i.to_f64()/(RATE*lane.time)
+    let a:f64= -9.81
+    if t<1.0 { a-=std.f64.PI*lane.r.speed/lane.time*sine(t) }
+    let f=lane.r.advance(a,1.0/RATE)
+    if f[0]+f[1]+f[2]<0.003 { return (0.0,0.0) }
+    if discs { (f[0]-f[2],f[2]-f[1]) }
+    else { (f[0]-f[1],lane.phase*(f[0]+f[1]+0.1*f[2])) }
+}
+@derive(Copy)
+struct RattleMode { a:f64,b:f64,drive:f64,first:bool,now:f64=0.0,prev:f64=0.0 }
+fn rattle_mode(mut modes:Vec<RattleMode>,hz:f64,loss:f64,gain:f64,first:bool) {
+    if hz<=0.0 || hz>16400.0 { return }
+    let omega=std.f64.TAU*hz/RATE
+    let r=(-loss/RATE).exp()
+    modes.push(RattleMode { a:2.0*r*omega.cos(),b:r*r,drive:gain*omega.sin()/omega,first })
+}
+@inline fn RattleMode.sample(mut m:RattleMode,a:f64,b:f64)->f64 {
+    let pulse=if m.first { a } else { b }
+    let x=m.a*m.now-m.b*m.prev+m.drive*pulse
+    let y=x-m.now
+    m.prev=m.now
+    m.now=x
+    y
+}
+struct ShakerVoice { lanes:Vec<ShakeLane>,modes:Vec<RattleMode>,mic:Svf }
+fn ShakerVoice.new(e:Event)->ShakerVoice {
+    let rng=Noise { state:e.seed }
+    let lanes:Vec<ShakeLane>=[]
+    for i in 0..22 { lanes.push(shake_lane(e,false,mut rng)) }
+    let modes:Vec<RattleMode>=[]
+    let radius=0.021
+    for m in 0..4 {
+        for j in 0..4 {
+            let z=std.f64.PI*j.to_f64()/0.071
+            let r=WALL[m*5]/radius
+            let hz=SOUND_SPEED*(z*z+r*r).sqrt()/std.f64.TAU
+            let gain=0.006*hz/(hz+2200.0)
+            rattle_mode(mut modes,hz,if j%2==1 { 1780.0 } else { 1850.0 },gain,j%2==1)
+        }
+    }
+    let breathing=(2.3e9f64/(1380.0*0.86)).sqrt()/(std.f64.TAU*radius)
+    rattle_mode(mut modes,breathing,2490.0,0.016,false)
+    ShakerVoice { lanes:move lanes,modes:move modes,mic:Svf.new(3200.0,0.72) }
+}
+impl DirectFactory for ShakerVoice {
+    fn create(t:Track,e:Event)->ShakerVoice { ShakerVoice.new(e) }
+    fn duration(t:Track,e:Event)->f64 { if e.gate>0.2 { 0.26 } else { 0.22 } }
+}
+impl DirectKernel for ShakerVoice {
+    fn tick(mut v:ShakerVoice,e:Event,i:u64,n:u64)->f32 {
+        let a:f64=0.0;let b:f64=0.0
+        for lane in mut v.lanes {
+            let (x,y)=lane.sample(i,false)
+            a+=x;b+=y
+        }
+        let wave:f64=0.0
+        for m in mut v.modes { wave+=m.sample(a,b) }
+        note_sample(e,i,n,limit(5.7*v.mic.run(wave).high))
+    }
+}
+
+struct JinglePair { lane:ShakeLane,modes:Vec<RattleMode> }
+struct JingleVoice { pairs:Vec<JinglePair>,mic:Svf }
+fn JingleVoice.new(e:Event,t:Track,model:[DiscMode])->JingleVoice {
+    let rng=Noise { state:e.seed }
+    let frame=Noise { state:35728 }
+    let pairs:Vec<JinglePair>=[]
+    for pair in 0..7 {
+        let lane=shake_lane(e,true,mut rng)
+        let a=1.0+0.043*frame.next()
+        let b=1.0+0.043*frame.next()
+        let modes:Vec<RattleMode>=[]
+        for mode in model {
+            let loss=(54.0+0.006*mode.hz)*t.bronze.damping
+            let gain=0.0000016*mode.gain
+            rattle_mode(mut modes,mode.hz*a,loss,gain,true)
+            rattle_mode(mut modes,mode.hz*b,loss,gain,false)
+        }
+        pairs.push(JinglePair { lane:move lane,modes:move modes })
+    }
+    JingleVoice { pairs:move pairs,mic:Svf.new(3380.0,0.68) }
+}
+impl DirectKernel for JingleVoice {
+    fn tick(mut v:JingleVoice,e:Event,i:u64,n:u64)->f32 {
+        let wave:f64=0.0
+        for pair in mut v.pairs {
+            let (a,b)=pair.lane.sample(i,true)
+            for m in mut pair.modes { wave+=m.sample(a,b) }
+        }
+        note_sample(e,i,n,limit(5.7*v.mic.run(wave).high))
+    }
+}
+fn direct_jingles(t:Track,frames:u64)->DirectBank<JingleVoice> {
+    let model=disc_modes(t.bronze)
+    let span=if t.period==0 { frames } else { t.period+96000 }
+    let sources:Vec<DirectSource<JingleVoice>>=[]
+    for e in t.notes {
+        let n=std.num.min(span-e.start,(0.31*RATE).to_u64())
+        sources.push(DirectSource<JingleVoice> { event:e.clone(),start:e.start,frames:n,voice:JingleVoice.new(e,t,model) })
+    }
+    direct_prepared<JingleVoice>(sources,t.period,frames)
+}
+
+struct ChimeVoice {
+    bank:Vec<ChimeMode>,inv_m:f64,mobility:f64,stiffness:f64,
+    travel:f64=0.0,speed:f64,felt:f64,last:f64=0.0
+}
+fn ChimeVoice.new(e:Event,tube:Modes)->ChimeVoice {
+    let ratio=1.99*pitch(e.midi)/tube.omega2[5].sqrt()
+    let rng=Noise { state:e.seed }
+    let pos=0.032+0.005*rng.next()
+    let scale=std.f64.clamp(ratio*std.f64.TAU,0.20,5.0)
+    let stiffness=1.7e8*scale*scale*scale.sqrt()
+    let bank:Vec<ChimeMode>=[]
+    let inv_m=1.0/0.035
+    let mobility=inv_m
+    for j in 2..30 {
+        let f=ratio*tube.omega2[j].sqrt()
+        if f>=16300.0 { break }
+        let omega=std.f64.TAU*f/RATE
+        let damp=(-(0.61+0.00082*f)/RATE).exp()
+        let norm=(damp*omega.sin()/omega).sqrt()
+        let tip=norm*tube_point(tube,j,pos)
+        let radiation=f/(f+960.0*scale)
+        let mic=norm*tube_point(tube,j,0.691)*radiation*radiation
+        mobility+=tip*tip
+        bank.push(ChimeMode { a:2.0*damp*omega.cos(),b:damp*damp,tip,mic })
+    }
+    ChimeVoice { bank:move bank,inv_m,mobility,stiffness,speed:1.45+2.75*ramp(e.gain),felt:decay(0.17) }
+}
+impl DirectKernel for ChimeVoice {
+    fn tick(mut v:ChimeVoice,e:Event,i:u64,n:u64)->f32 {
+        let seat:f64=0.0
+        let damper=if i.to_f64()<e.gate*RATE { 1.0 } else { v.felt }
+        for m in mut v.bank {
+            let y=damper*(m.a*m.now-m.b*m.prev)
+            m.prev=damper*m.now
+            m.now=y
+            seat+=m.tip*y
+        }
+        v.travel+=v.speed/RATE
+        let f=hertz(v.travel-seat,v.stiffness,v.mobility/(RATE*RATE))
+        v.speed-=f*v.inv_m/RATE
+        v.travel-=f*v.inv_m/(RATE*RATE)
+        let sound:f64=0.0
+        for m in mut v.bank {
+            m.now+=m.tip*f/(RATE*RATE)
+            sound+=m.mic*m.now
+        }
+        let y=note_sample(e,i,n,limit(10.4*RATE*(sound-v.last)))
+        v.last=sound
+        y
+    }
+}
+fn direct_chimes(t:Track,frames:u64)->DirectBank<ChimeVoice> {
+    let tube=tube_modes(1.32,0.025,0.002)
+    let span=if t.period==0 { frames } else { t.period+96000 }
+    let sources:Vec<DirectSource<ChimeVoice>>=[]
+    for e in t.notes {
+        let n=std.num.min(span-e.start,((e.gate+1.7)*RATE).to_u64())
+        sources.push(DirectSource<ChimeVoice> { event:e.clone(),start:e.start,frames:n,voice:ChimeVoice.new(e,tube) })
+    }
+    direct_prepared<ChimeVoice>(sources,t.period,frames)
+}

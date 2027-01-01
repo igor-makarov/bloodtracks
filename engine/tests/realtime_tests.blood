@@ -87,8 +87,34 @@ test "realtime seek and future score edits reconstruct the correct state" {
 
 test "realtime refuses unsupported physical kernels rather than substituting silence" {
     let s=realtime_fixture(72)
-    let lane=s.track("Unsupported",.Piano,0.3,0.0,0.0)
+    let lane=s.track("Unsupported",.Sound,0.3,0.0,0.0)
     assert realtime_mask(s)==31
     assert Realtime.open(s,31 | (1u32<<lane.to_u32())).is_none()
     assert Realtime.open(s,31).is_some()
+}
+
+test "realtime all physical and synthetic patches match offline independent of block partitions" {
+    let patches:[Patch;25]=[.Kick,.Snare,.Hat,.Shaker,.Tom,.Bass,.Sub,.Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar,.Motor,.DoubleBass,.CarHorn,.Tenor,.Crash]
+    for p in patches {
+        let s=Score { title:"All patches",bpm:240,bars:2,beats:1,master:0.81,warmth:0.28 }
+        let id=s.track("Instrument",p,0.30,-0.13,0.12)
+        s.put(id,0.5,55,1.6,0.63,"ven")
+        s.put(id,2.5,60,1.0,0.81,"ma")
+        let expected=realtime_oracle(s,1)
+        let .Some(rt)=Realtime.open(s,1) else { assert false; return }
+        let l=Vec.filled<f32>(257,0.0)
+        let r=Vec.filled<f32>(257,0.0)
+        let at:u64=0
+        let maximum:f32=0.0
+        while at<s.frames() {
+            let n=std.num.min(257u64,s.frames()-at)
+            rt.process(1,mut l[0..n],mut r[0..n])
+            for i in 0..n {
+                maximum=std.f32.max(maximum,(l[i]-expected[at+i]).abs())
+                maximum=std.f32.max(maximum,(r[i]-expected[s.frames()+at+i]).abs())
+            }
+            at+=n
+        }
+        assert maximum<0.000001
+    }
 }

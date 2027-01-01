@@ -1,0 +1,169 @@
+namespace bloodtracks
+
+struct PhoneWindow { p:Phone,start:u64,end:u64 }
+struct SynthNote {
+    event:Event,start:u64,n:u64,seconds:f64,last:bool,choir:bool,rng:Noise,key:f64,scale:f64,lean:f64,
+    grit:f64,drop:f64,attack:f64,rasp:f64,push:f64,force:f64,phones:Vec<PhoneWindow>,cursor:u64=0,configured:bool=false
+}
+fn SynthNote.new(e:Event,start:u64,n:u64,last:bool,singer:u64,choir:bool)->SynthNote {
+    let word = if e.syllable.is_empty() { "a" } else { e.syllable.clone() }
+    let vowels: u64 = 0
+    let consonants: f64 = 0.0
+    for k in 0..word.len() {
+        let p = phone(word.byte(k))
+        if p.seconds==0.0 { vowels += 1 } else { consonants += p.seconds }
+    }
+    let seconds = n.to_f64()/RATE
+    let budget = if vowels==0 { seconds } else { std.f64.min(seconds*0.58,consonants) }
+    let stretch = if consonants>0.0 { budget/consonants } else { 1.0 }
+    let per_vowel = if vowels>0 { (seconds-budget)/vowels.to_f64() } else { 0.0 }
+    let rng = Noise { state: e.seed + 50243*singer }
+    let sizes: [f64;5] = [0.96,1.19,0.90,1.08,1.14]
+    let ratios: [f64;5] = [1.0,2.018,0.971,1.024,1.958]
+    let key = pitch(e.midi)*ratios[singer]*(if choir { 1.0 } else { 1.023 })*(1.0+0.038*rng.next())
+    let scale = sizes[singer]+0.036*rng.next()+0.022
+    let lean = rng.next()
+    let accent = rng.next()
+    let push = if choir { 0.6 } else { 1.0 }
+    let lift = 0.17*lean*push
+    let grit = 0.11+0.07*accent
+    let end_drop = if last { 0.19 } else { 0.037 }
+    let force = (1.0+0.13*accent)*e.gain*(if choir { 0.405 } else { 1.0 })
+    let drop = end_drop+lift
+    let attack = if choir { 0.061 } else if e.gain>0.90 { 0.224 } else { 0.089 }
+    let rasp: f64 = if choir { 0.085 } else { 0.163 }
+    let cursor:f64=0.0
+    let a:u64=0
+    let phones:Vec<PhoneWindow>=[]
+    for k in 0..word.len() {
+        let p=phone(word.byte(k))
+        cursor+=if p.seconds==0.0 { per_vowel } else { p.seconds*stretch }
+        let end=if k+1==word.len() { n } else { std.num.min(n,(cursor*RATE).to_u64()) }
+        phones.push(PhoneWindow { p,start:a,end })
+        a=end
+    }
+    SynthNote { event:e.clone(),start,n,seconds,last,choir,rng,key,scale,lean,grit,drop,attack,rasp,push,force,phones:move phones }
+}
+@inline fn SynthNote.sample(mut note:SynthNote,mut v:Singer,i:u64)->f32 {
+    if i==0 && !note.event.linked { v.hz=note.key*0.82 }
+    while !note.configured || note.phones[note.cursor].end<=i {
+        if note.configured { note.cursor+=1 }
+        let p=note.phones[note.cursor].p
+        v.fric.set(p.band*note.scale,1.36)
+        note.configured=true
+    }
+    let segment=note.phones[note.cursor]
+    let p=segment.p
+    let a=segment.start
+    let end=segment.end
+    let e=note.event
+            let t = i.to_f64()/RATE
+            let u = t/note.seconds
+            let local = (i-a).to_f64()/RATE
+            let remaining = (end-i).to_f64()/RATE
+            let breath = note.rng.next()
+            if (i-a)%24==0 {
+                v.glide(p,note.scale*(1.0+0.047*sine(u*0.68)-0.034*u))
+                v.flutter += 0.082*(breath-v.flutter)
+                let arc = note.attack*sine(u*0.72+0.07) - note.drop*ramp((u-0.42)*1.81) +
+                          note.push*0.046*sine(1.2*u+note.lean)*ramp(t*20.0)
+                let target = note.key*(1.0+arc+0.080*v.flutter+0.012*sine(t*5.1))
+                v.hz = between(v.hz,target,0.037)
+            }
+            let old = v.throat.phase
+            let phase = v.throat.step(v.hz)
+            if old>phase { v.odd = !v.odd; v.grain = breath }
+            // Differentiated glottal flow. Slow opening, quick closure.
+            // Vary the open quotient and the pressure on each cycle.
+            let opening = 0.39+0.047*v.grain
+            let shut = 0.17+0.022*v.grain+0.025*u
+            let pulse = if phase<opening { 0.55*sine(phase*0.5/opening) }
+                else if phase<opening+shut { -0.55*opening/shut*sine((phase-opening)*0.5/shut) }
+                else { 0.0 }
+            let rough = 1.0+0.28*v.grain+(if v.odd { note.rasp } else { -note.rasp })
+            let reed = (0.55*pulse+0.395*(2.0*phase-1.0))*rough
+            let air = note.grit+0.18*(1.0-v.tract.buzz)+0.08*u
+            v.lip += 0.82*(reed*v.tract.buzz+air*breath-v.lip)
+            let tone = v.f1.run(v.lip).band*v.f1.k - 1.08*v.f2.run(v.lip).band*v.f2.k +
+                       1.13*v.f3.run(v.lip).band*v.f3.k
+            let friction = if p.stop {
+                let release = std.f64.min(0.013,(end-a).to_f64()/RATE*0.47)
+                ramp((release-remaining)*1600.0)*ramp(remaining*290.0)
+            } else { ramp(local*240.0)*ramp(remaining*210.0) }
+            let jet = v.fric.run(breath).band*p.air*friction
+            let attack_time = if e.linked { 59.0 } else { 80.0 }
+            let punch = (0.55+0.69*ramp(t*attack_time))*(1.0-0.22*ramp((u-0.75)*4.0))
+            let gain = note.force*punch*(1.0-(0.34+0.14*note.lean)*u)
+            v.pressure += 0.0034*(gain-v.pressure)
+            let gate = if note.last { ramp((note.seconds-t)*42.0) } else { 1.0 }
+            let aspirate = 0.17*breath*ramp(1.0-t*13.0)
+            let voice = 2.59*tone + 0.033*v.lip + 0.022*sine(phase)*v.tract.buzz + aspirate
+            let x = limit(1.79*(voice+1.27*jet))*v.pressure*gate
+            x.to_f32()
+}
+struct BreathVoice { lung:Noise,throat:Svf,teeth:Svf }
+fn BreathVoice.new(e:Event)->BreathVoice {
+    BreathVoice { lung:Noise { state:e.seed },throat:Svf.new(1280.0,1.65),teeth:Svf.new(3560.0,1.35) }
+}
+@inline fn BreathVoice.sample(mut v:BreathVoice,i:u64)->f32 {
+    let x=v.lung.next()
+    let amp=sine(0.5*i.to_f64()/9800.0)
+    let air=v.throat.run(x).band+0.41*v.teeth.run(x).band
+    (air*amp*amp*0.19).to_f32()
+}
+struct SynthPhrase { notes:Vec<SynthNote>=[],singer:Singer=Singer {},cursor:u64=0,breath:Vec<BreathVoice>=[] }
+impl DirectKernel for SynthPhrase {
+    fn tick(mut v:SynthPhrase,e:Event,i:u64,n:u64)->f32 {
+        if !v.breath.is_empty() {
+            let y=v.breath[0].sample(i)
+            return y
+        }
+        while v.cursor<v.notes.len() && i>=v.notes[v.cursor].start+v.notes[v.cursor].n { v.cursor+=1 }
+        if v.cursor>=v.notes.len() || i<v.notes[v.cursor].start { return 0.0 }
+        let local=i-v.notes[v.cursor].start
+        v.notes[v.cursor].sample(mut v.singer,local)
+    }
+}
+fn direct_synth(t:Track,frames:u64)->DirectBank<SynthPhrase> {
+    let span=if t.period==0 { frames } else { t.period+96000 }
+    let crowd=t.patch==.Choir
+    let offsets:[u64;5]=[0,735,1410,397,1861]
+    let size:u64=if crowd { 5 } else { 1 }
+    let sources:Vec<DirectSource<SynthPhrase>>=[]
+    for member in 0..size {
+        let delay=offsets[member]
+        let at=0u64
+        while at<t.notes.len() {
+            let first=t.notes[at]
+            if first.start+delay>=span { at+=1;continue }
+            if !crowd && !first.linked && at>0 {
+                let before=t.notes[at-1]
+                let prev_end=before.start+(before.gate*RATE).to_u64()
+                if first.start>prev_end+12700 {
+                    sources.push(DirectSource<SynthPhrase> { event:first.clone(),start:first.start-11600,frames:9800,voice:SynthPhrase { breath:[BreathVoice.new(first)] } })
+                }
+            }
+            let onset=first.start+delay
+            let notes:Vec<SynthNote>=[]
+            let end=onset
+            while at<t.notes.len() {
+                let e=t.notes[at]
+                let last=at+1==t.notes.len() || !t.notes[at+1].linked
+                let count=if last { (e.gate*RATE+0.5).to_u64() } else { t.notes[at+1].start-e.start }
+                if e.start+delay<span {
+                    let n=std.num.min(count,span-e.start-delay)
+                    if n>0 {
+                        notes.push(SynthNote.new(e,e.start+delay-onset,n,last,member,crowd))
+                        end=e.start+delay+n
+                    }
+                }
+                at+=1
+                if last { break }
+            }
+            if end>onset {
+                sources.push(DirectSource<SynthPhrase> { event:first.clone(),start:onset,frames:end-onset,voice:SynthPhrase { notes:move notes } })
+            }
+        }
+    }
+    direct_prepared<SynthPhrase>(sources,t.period,frames)
+}

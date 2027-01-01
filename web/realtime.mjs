@@ -1,12 +1,19 @@
 const $=id=>document.getElementById(id);
 const play=$('rt-play'), stop=$('rt-stop'), status=$('rt-status'), clock=$('rt-clock'), allocs=$('rt-allocs');
-let context,node,interval,length,mask,selection,loading=false,module;
+let context,node,interval,length,mask,selection,loading=false,module,bank;
 const label=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 async function inspect(){
   const manifest=await (await fetch('/release.json',{cache:'no-store'})).json();
-  const bytes=await (await fetch('/engine.wasm?v='+manifest['engine.wasm'])).arrayBuffer();
-  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-  if(hash!==manifest['engine.wasm'])throw Error('Release changed; reload the page');
+  async function checked(name){
+    const res=await fetch('/'+name+'?v='+manifest[name]);
+    if(!res.ok)throw Error('Asset unavailable: '+name);
+    const bytes=await res.arrayBuffer();
+    const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+    if(hash!==manifest[name])throw Error('Release changed; reload the page');
+    return bytes;
+  }
+  const [bytes,...layers]=await Promise.all(['engine.wasm','a2.btv','e3.btv','a3.btv'].map(checked));
+  bank=await new Blob(layers).arrayBuffer();
   module=await WebAssembly.compile(bytes);
   const x=new WebAssembly.Instance(module).exports;x.__wasm_call_ctors();
   mask=selection=x.bt_rt_mask();if(!mask)throw Error('No real-time instruments in this score');
@@ -38,9 +45,9 @@ async function start(){
   try {
     context=new AudioContext({sampleRate:48000,latencyHint:'interactive'});
     await context.resume();await context.audioWorklet.addModule('/rt-worklet.mjs');
-    node=new AudioWorkletNode(context,'blood-realtime',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{module,mask,length}});
+    node=new AudioWorkletNode(context,'blood-realtime',{numberOfInputs:0,numberOfOutputs:1,outputChannelCount:[2],processorOptions:{module,mask,length,bank}});
     await new Promise((resolve,reject)=>{
-      const timer=setTimeout(()=>reject(Error('AudioWorklet did not become ready')),15000);
+      const timer=setTimeout(()=>reject(Error('AudioWorklet did not become ready')),60000);
       node.onprocessorerror=()=>{clearTimeout(timer);reject(Error('AudioWorklet error'));};
       node.port.onmessage=({data})=>{
         if(data.type==='ready'){clearTimeout(timer);resolve();}

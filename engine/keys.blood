@@ -1,37 +1,43 @@
 namespace bloodtracks
 
 /// Short, bright muted strings. Two pickups and a velocity-sensitive envelope filter.
-fn string_note(mut out: [f32], e: Event, patch: Patch) {
-    let bass = patch == .Bass
-    let wah = patch == .Clav
-    let hz = pitch(e.midi)
-    let n = length(out, e, e.gate + 0.085)
-    let a = Osc {}; let b = Osc {}
-    let f = Svf {}; let pick = Svf.new(if bass { 970.0 } else { 1750.0 }, 1.28)
-    let rng = Noise { state: e.seed }
-    let env = Adsr { attack: 0.0015, decay: if bass { 0.55 } else { 0.27 }, sustain: if bass { 0.53 } else { 0.22 }, release: 0.08 }
-    let ring: f64 = 1.0; let bright: f64 = 1.0
-    let fall = decay(if wah { 0.068 } else { 0.10 })
-    let pluck = decay(0.008)
-    for i in 0..n {
+@derive(Copy)
+struct StringVoice {
+    bass:bool,wah:bool,hz:f64,a:Osc,b:Osc,f:Svf,pick:Svf,rng:Noise,env:Adsr,
+    ring:f64=1.0,bright:f64=1.0,fall:f64,pluck:f64
+}
+fn StringVoice.new(e:Event,patch:Patch)->StringVoice {
+    let bass=patch==.Bass
+    let wah=patch==.Clav
+    StringVoice { bass,wah,hz:pitch(e.midi),a:Osc {},b:Osc {},f:Svf {},
+        pick:Svf.new(if bass { 970.0 } else { 1750.0 },1.28),rng:Noise { state:e.seed },
+        env:Adsr { attack:0.0015,decay:if bass { 0.55 } else { 0.27 },sustain:if bass { 0.53 } else { 0.22 },release:0.08 },
+        fall:decay(if wah { 0.068 } else { 0.10 }),pluck:decay(0.008) }
+}
+@inline fn StringVoice.sample(mut v:StringVoice,e:Event,i:u64,n:u64)->f32 {
         let t = i.to_f64()/RATE
         if i % 32 == 0 {
-            let sweep = if bass { 560.0 } else if wah { 2120.0 } else { 3200.0 }
-            f.set(1.5*hz + sweep*bright*e.gain, if wah { 2.4 } else { 0.74 })
+            let sweep = if v.bass { 560.0 } else if v.wah { 2120.0 } else { 3200.0 }
+            v.f.set(1.5*v.hz + sweep*v.bright*e.gain, if v.wah { 2.4 } else { 0.74 })
         }
-        let click = pick.run(rng.next()).band * ring
-        let key = hz*(1.0 + 0.014*ring)
-        let x = if bass {
-            0.72*sine(a.step(key)) + 0.44*b.pulse(key*1.001,0.34) + 0.38*click
+        let click = v.pick.run(v.rng.next()).band * v.ring
+        let key = v.hz*(1.0 + 0.014*v.ring)
+        let x = if v.bass {
+            0.72*sine(v.a.step(key)) + 0.44*v.b.pulse(key*1.001,0.34) + 0.38*click
         } else {
-            a.pulse(key,0.23 + 0.08*bright)*0.54 + b.saw(key*1.998)*0.28 + 0.51*click
+            v.a.pulse(key,0.23 + 0.08*v.bright)*0.54 + v.b.saw(key*1.998)*0.28 + 0.51*click
         }
-        let y = f.run(x)
-        let tone = if wah { 0.63*y.band + 0.25*y.low } else { y.low }
-        add(mut out, e, i, n, limit(1.35*tone + 0.17*click)*env.at(t,e.gate))
-        ring *= pluck
-        bright *= fall
-    }
+        let y = v.f.run(x)
+        let tone = if v.wah { 0.63*y.band + 0.25*y.low } else { y.low }
+        let result=note_sample(e,i,n,limit(1.35*tone + 0.17*click)*v.env.at(t,e.gate))
+        v.ring *= v.pluck
+        v.bright *= v.fall
+        result
+}
+fn string_note(mut out:[f32],e:Event,patch:Patch) {
+    let n=length(out,e,e.gate+0.085)
+    let v=StringVoice.new(e,patch)
+    for i in 0..n { out[e.start+i]+=v.sample(e,i,n) }
 }
 
 @derive(Copy)
@@ -83,23 +89,28 @@ fn horn(mut out: [f32], e: Event) {
     for i in 0..n { out[e.start+i]+=v.sample(e,i,n) }
 }
 
-fn keys(mut out: [f32], e: Event, patch: Patch) {
-    let organ = patch == .Organ
-    let n = length(out, e, e.gate + 0.18)
-    let hz = pitch(e.midi)
-    let amp = Adsr { attack: 0.004, decay: 0.75, sustain: if organ { 0.81 } else { 0.21 }, release: 0.18 }
-    for i in 0..n {
+@derive(Copy)
+struct KeysVoice { organ:bool,hz:f64,amp:Adsr }
+fn KeysVoice.new(e:Event,patch:Patch)->KeysVoice {
+    let organ=patch==.Organ
+    KeysVoice { organ,hz:pitch(e.midi),amp:Adsr { attack:0.004,decay:0.75,sustain:if organ { 0.81 } else { 0.21 },release:0.18 } }
+}
+@inline fn KeysVoice.sample(v:KeysVoice,e:Event,i:u64,n:u64)->f32 {
         let t = i.to_f64()/RATE
-        let p = hz*t
-        let x = if organ {
+        let p = v.hz*t
+        let x = if v.organ {
             (sine(p)+0.6*sine(p*2.003)+0.29*sine(p*3.0)+0.16*sine(4.0*p))*(0.4+0.056*sine(5.8*t))
         } else {
             let ratio = 2.0
             let fm = 0.22*e.gain*fall(t,0.21)*sine(p*ratio)
             0.77*sine(p+fm) + 0.22*sine(p*5.01)*fall(t,0.13)
         }
-        add(mut out, e, i, n, amp.at(t,e.gate)*x)
-    }
+        note_sample(e,i,n,v.amp.at(t,e.gate)*x)
+}
+fn keys(mut out:[f32],e:Event,patch:Patch) {
+    let n=length(out,e,e.gate+0.18)
+    let v=KeysVoice.new(e,patch)
+    for i in 0..n { out[e.start+i]+=v.sample(e,i,n) }
 }
 
 fn play_note(mut out: [f32], e: Event, patch: Patch) {

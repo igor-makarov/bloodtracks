@@ -6,8 +6,11 @@ namespace demo
 pub fn rt_mask()->u32 { bloodtracks.realtime_mask(render_score()) }
 
 @export("bt_rt_open")
-pub fn rt_open(mask:u32)->u64 {
-    let .Some(engine)=bloodtracks.Realtime.open(render_score(),mask) else { return 0 }
+pub fn rt_open(mask:u32)->u64 { rt_open_bank(mask,b"") }
+
+@export("bt_rt_open_bank")
+pub fn rt_open_bank(mask:u32,bank:[u8])->u64 {
+    let .Some(engine)=bloodtracks.Realtime.with_bank(render_score(),mask,bank) else { return 0 }
     let holder:Vec<bloodtracks.Realtime>=Vec.with_capacity(1)
     holder.push(move engine)
     let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()

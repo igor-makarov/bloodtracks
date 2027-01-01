@@ -26,7 +26,7 @@
 <main class="rt">
 <p>Experimental player</p>
 <h1>Sound in real time.</h1>
-<p>The audio thread calculates the next samples on demand. No song, stem or strike is rendered to an audio buffer before playback. This experiment uses the five original instrument models currently supported by the direct renderer; the rest remain available in the <a href="/studio/">full track viewer</a>.</p>
+<p>The audio thread calculates the next samples on demand. No song, stem or strike is rendered to an audio buffer before playback. This experiment runs all original instruments, including the two voices. The existing <a href="/studio/">track viewer</a> still uses its proven offline renderer while the direct engine is being tuned to meet the real-time deadline.</p>
 <section aria-label="Playback">
 <h2>Brackaday! — direct instrument mix</h2>
 <div class="rt-controls"><button id="rt-play" disabled>Play</button><button id="rt-stop" disabled>Stop</button><span><span id="rt-clock">0:00</span> / <span id="rt-total">—</span></span></div>
@@ -35,5 +35,5 @@
 <p class="rt-note">Blood heap allocations while playing: <strong id="rt-allocs">0</strong> · 48 kHz stereo</p>
 </section>
 <section><h2>Instruments</h2><div id="rt-tracks"></div></section>
-<p class="rt-note">This is a separate prototype, not the complete song. Note and filter states persist between audio callbacks. Web Audio still uses its normal hardware render quantum; this player does not add a playback queue. Seeking and live code swapping are not yet enabled here.</p>
+<p class="rt-note">This prototype plays the complete original composition. On slower devices the physical models can miss the audio deadline; the standard player remains unchanged. Note and filter states persist between audio callbacks. Web Audio still uses its normal hardware render quantum; this player does not add a playback queue. Seeking and live code swapping are not yet enabled here.</p>
 </main></body></html>

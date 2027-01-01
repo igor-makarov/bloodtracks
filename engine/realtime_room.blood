@@ -1,0 +1,52 @@
+namespace bloodtracks
+
+/// Short physical microphone reflection paths. Delay-line history stores
+/// only the past samples necessary to model the room, not a strike cache.
+struct EarlyPath {
+    delay:Vec<f64>, fraction:f64, high:f64, low:f64, spread:f64,
+    memory:f64=0.0, previous:f64=0.0, at:u64=0
+}
+struct EarlyRoom { paths:Vec<EarlyPath>=[] }
+fn early_room(bass:bool)->EarlyRoom {
+    let boundary:[f64;3]=[6.3,7.8,3.12]
+    let source:[f64;3]=if bass { [1.86,2.40,0.31] } else { [1.45,2.08,0.84] }
+    let mic:[f64;3]=if bass { [1.89,2.63,0.50] } else { [2.01,2.23,1.13] }
+    let direct=separation(source,mic)
+    let low:[f64;6]=[0.82,0.73,0.69,0.81,0.39,0.74]
+    let high:[f64;6]=[0.55,0.27,0.31,0.58,0.054,0.37]
+    let room=EarlyRoom {}
+    for face in 0..6 {
+        let axis=face/2
+        let image=source
+        let wall=if face%2==0 { 0.0 } else { boundary[axis] }
+        image[axis]=2.0*wall-source[axis]
+        let distance=separation(image,mic)
+        let delay=(distance-direct)*RATE/SOUND_SPEED
+        let frames=delay.to_u64()
+        let fraction=delay-frames.to_f64()
+        let axis_dot:f64=0.0
+        for k in 0..3 { axis_dot+=(source[k]-mic[k])*(image[k]-mic[k]) }
+        let polar=if bass { 0.5 } else { 0.22 }
+        let spread=direct/distance*(1.0-polar+polar*axis_dot/(direct*distance))
+        room.paths.push(EarlyPath { delay:Vec.filled<f64>(frames,0.0),fraction,high:high[face],low:low[face],spread })
+    }
+    room
+}
+@inline fn EarlyRoom.sample(mut room:EarlyRoom,dry:f32)->f32 {
+    let early:f64=0.0
+    for path in mut room.paths {
+        let x=dry.to_f64()
+        path.memory+=0.31*(x-path.memory)
+        let y=path.spread*(path.high*x+(path.low-path.high)*path.memory)
+        let v=y+path.fraction*(path.previous-y)
+        path.previous=y
+        if path.delay.is_empty() { early+=v }
+        else {
+            early+=path.delay[path.at]
+            path.delay[path.at]=v
+            path.at+=1
+            if path.at==path.delay.len() { path.at=0 }
+        }
+    }
+    dry+early.to_f32()
+}

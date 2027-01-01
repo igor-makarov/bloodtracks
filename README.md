@@ -190,19 +190,21 @@ The code-first workflow follows Bloodshot. The browser build follows the client-
 
 ### Experimental direct playback
 
-[/realtime/](https://bloodtracks.thedarkchef.workers.dev/realtime/) is an independent AudioWorklet player for the original brass, upright bass, starter motor, car horn and tenor sax models. The existing full-score studio and Blood Sound comparison remain on the established renderer.
+[/realtime/](https://bloodtracks.thedarkchef.workers.dev/realtime/) is an independent AudioWorklet player for all 27 original Bloodtracks patch types, including both recorded-source voice patches. The full 13-track demo can play through this path. The established full-score studio and Blood Sound comparison remain unchanged.
 
-The direct path shares the original per-sample instrument calculations, tape-release folding, channel automation and master mixer. It allocates note state at setup, then computes the requested samples directly into the caller's stereo output. It retains filter and delay state, not rendered strikes, stems or song buffers. The Blood callback is annotated with a zero-heap-allocation budget. The browser still has its normal hardware and AudioWorklet output quantum.
+The direct path shares the original per-sample instrument calculations, tape-release folding, channel automation and master mixer. It allocates physical and note state at setup, then computes the requested samples into the caller's stereo output. It retains filter/delay state and the supplied BTV4 voice source recordings, not rendered strikes, stems or song buffers. BTV3 voice banks are not supported in this direct path. Folded tape effects require reconstructing prior physical state at initialization. The Blood callback has a zero-heap-allocation budget. The browser still has its normal hardware and AudioWorklet output quantum.
 
-The remaining instruments, sampled voices and Blood Sound adapters are **not** migrated; the engine explicitly refuses unsupported masks or master effects. Seeking reconstructs physical state from the beginning in the engine test API and can take longer than a single quantum. Instant seeking and hot-swapping a live AudioWorklet are not proven, and neither is exposed by the experimental player. Do not replace either production playback path before full-score and timing equivalence is established.
+**Experimental, not hard-real-time certified:** the complete demo was sample-identical to the previous offline engine across 11,520,000 stereo sample values, with no callback allocations or WASM memory growth. On the test host, the median block took 1.24 ms and the 99th percentile 5.31 ms, exceeding the 2.67 ms deadline; 4,140 of 45,000 blocks missed it. State setup took about 6.7 seconds. These timings depend on hardware and load; do not switch production playback to the direct path until the strict deadline test passes on target devices. Seeking reconstructs physical state; instant seeking and hot-swapping a live AudioWorklet are not yet exposed.
 
 Regression commands (from the repository root, after building):
 
 ```sh
 blood --frozen test bloodtracks --release -k realtime
 node tools/verify-realtime.mjs dist/engine.wasm
-# Check that every deadline is met on a dedicated performance runner:
-RT_STRICT_DEADLINE=1 node tools/verify-realtime.mjs dist/engine.wasm
+# Entire score including supplied recorded-source voice banks:
+node tools/full-realtime-oracle.mjs previous-engine.wasm dist/engine.wasm
+# Reject any missed audio deadline (use a dedicated performance runner):
+RT_STRICT_DEADLINE=1 node tools/full-realtime-oracle.mjs previous-engine.wasm dist/engine.wasm
 # Compare unchanged offline rendering to a known-good earlier build:
 node tools/compare-output.mjs previous-engine.wasm dist/engine.wasm 0
 # Optional real browser adapter test (requires Playwright and Chromium):
@@ -211,4 +213,4 @@ python3 -m http.server 8000 -d dist
 CHROMIUM_PATH=/path/to/chromium node tools/realtime-browser.cjs http://127.0.0.1:8000
 ```
 
-The native tests exercise loop boundaries, overlapping notes, automation, six block sizes, unsupported-instrument rejection, and state equivalence after seeking/future score changes. The WASM test compares the supported full-song mix against the offline oracle, then varies the block sizes, tests seeks and solos, and checks for heap allocations or memory growth. It prints p99 and worst block duration and late-block counts, with a p99 ceiling of 2.67 ms (128 frames at 48 kHz). Strict mode rejects any missed deadline; shared or preempted hosts are not suitable for proving hard real-time behavior. The browser smoke test exercises play/pause/resume/stop and compares 96,000 samples from a real AudioWorklet to direct WASM output.
+Native tests cover all 25 non-recorded original patch types, loop boundaries, overlapping notes, automation, varied block sizes, unsupported-instrument rejection, and state equivalence after seeking/future score changes. The full WASM test compares all tracks, including both recorded-source voices, to the offline oracle and checks for heap allocations or memory growth. It reports median, p99, worst block duration and late-block counts. Strict mode rejects any missed deadline. The browser smoke test exercises full-score play/pause/resume/stop and compares 96,000 samples from a real AudioWorklet to direct WASM output.

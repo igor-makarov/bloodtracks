@@ -1,0 +1,171 @@
+namespace bloodtracks
+
+// A clip plan references decoded original source recordings. Retuning
+// records read positions, and WSOLA records source grain locations.
+// No rendered phrase, stem, or overlap-add output is stored.
+struct ClipPlan {
+    source:Vec<f32>,positions:Vec<f64>=[],grains:Vec<u64>=[],count:u64,aligned:u64=0
+}
+@inline fn ClipPlan.raw(v:ClipPlan,i:u64)->f32 {
+    if v.positions.is_empty() { return v.source[i] }
+    let pos=v.positions[i]
+    let k=pos.to_u64()
+    v.source[k]+(pos-k.to_f64()).to_f32()*(v.source[k+1]-v.source[k])
+}
+@inline fn ClipPlan.sample(v:ClipPlan,i:u64)->f32 {
+    if v.grains.is_empty() { return v.raw(i) }
+    let grain=i/480
+    let j=i%480
+    if grain==0 { return v.raw(v.grains[0]+j) }
+    if grain==v.grains.len() { return v.raw(v.grains[grain-1]+480+j) }
+    if grain>v.grains.len() { return 0.0 }
+    let a=v.raw(v.grains[grain-1]+480+j)
+    let b=v.raw(v.grains[grain]+j)
+    a+j.to_f32()/480.0*(b-a)
+}
+fn retune_plan(mut v:ClipPlan,mut points:[Point]) {
+    let pos=0.0
+    let index:u64=0
+    while pos<v.source.len().to_f64()-1.0 {
+        while index+1<points.len() && pos>=points[index+1].source.to_f64() {
+            index+=1
+            points[index].source=v.positions.len()
+        }
+        let before=points[index].rate
+        let speed=before
+        if index+1<points.len() {
+            let next=points[index+1]
+            let t=ease(1.0-(next.source.to_f64()-pos)/1560.0)
+            speed+=t*(next.rate-before)
+        }
+        v.positions.push(pos)
+        pos+=speed
+    }
+    for i in index+1..points.len() { points[i].source=v.positions.len() }
+    v.count=v.positions.len()
+}
+fn align_plan(mut v:ClipPlan,points:[Point]) {
+    let total=points[points.len()-1].target
+    let p:u64=0
+    let i:u64=0
+    while i<total {
+        while p+2<points.len() && points[p+1].target<=i { p+=1 }
+        let a=points[p]
+        let b=points[p+1]
+        let ideal=a.source+(i-a.target)*(b.source-a.source)/std.num.max(1u64,b.target-a.target)
+        let goal=std.num.min(ideal,v.count-960)
+        let chosen=0u64
+        if i>0 {
+            let lo=goal-std.num.min(goal,197u64)
+            let hi=std.num.min(goal+197,v.count-960)
+            let previous=v.grains[v.grains.len()-1]+480
+            let high:f32= -2.0
+            chosen=goal
+            let k=lo
+            while k<=hi {
+                let dot:f32=0.0
+                let power:f32=0.00001
+                let j:u64=0
+                while j<480 {
+                    let x=v.raw(k+j)
+                    dot+=v.raw(previous+j)*x
+                    power+=x*x
+                    j+=6
+                }
+                let merit=dot/power.sqrt()
+                if merit>high { high=merit;chosen=k }
+                k+=2
+            }
+        }
+        v.grains.push(chosen)
+        i+=480
+    }
+    v.aligned=total+960
+}
+
+struct ClipVoice { plan:ClipPlan,j0:u64,n:u64,gain:f64,hp:Svf,edge:Svf,body:Svf }
+fn clip_source(e:Event,bank:[u8],word:Reading,role:u64,span:u64)->DirectSource<ClipVoice> {
+    let notes=singing_notes(e,articulate(word.sounds,e.shape,e.spans))
+    let at=singer_take(bank,role,pronunciation(word.sounds),notes,e.delivery,e.inhale)
+    let grid=at+read32(bank,at+4)
+    let start=at+read32(bank,at+12)
+    let count=read32(bank,at+16)
+    let pad=read32(bank,at+20)
+    let gate=read32(bank,at+24)
+    assert count>=960 && start+(count+1)/2<=bank.len() && pad+gate<=count
+    let plan=ClipPlan { source:unpack(bank,start,count),count }
+    let frames=(e.gate*24000.0).round().to_u64()
+    let size=count-gate+frames
+    let altered=frames!=gate
+    let shifted=false
+    let points:Vec<Point>=[]
+    for j in 0..notes.len() {
+        let pos=grid+j*8
+        let delta=notes[j].pitch-read32(bank,pos+4).to_f64()/100.0
+        let ratio=(std.f64.clamp(delta,-24.0,24.0)*0.057762265).exp()
+        let source=pad+read32(bank,pos)
+        let target=pad+(notes[j].at*24000.0).round().to_u64()
+        if j==0 { points.push(Point { source:0,target:0,rate:ratio }) }
+        points.push(Point { source,target,rate:ratio })
+        if delta.abs()>0.005 { shifted=true }
+        if source!=target { altered=true }
+    }
+    let last=points[points.len()-1].rate
+    points.push(Point { source:pad+gate,target:pad+frames,rate:last })
+    points.push(Point { source:count,target:size,rate:last })
+    if shifted { retune_plan(mut plan,mut points) }
+    if (altered || shifted) && plan.count>=960 { align_plan(mut plan,points) }
+    let lag=if role==2 { 538u64 } else { 0u64 }
+    let gain=e.gain*(if role==0 { 1.0 } else if role==1 { 0.89 } else { 0.63 })
+    let len=if plan.grains.is_empty() { plan.count } else { plan.aligned }
+    let n=2*(std.num.min(size,len)-1)
+    let j0=if e.start+lag<pad*2 { pad*2-e.start-lag } else { 0u64 }
+    let onset=e.start+lag+j0-pad*2
+    let remaining=if n>j0 && span>onset { std.num.min(n-j0,span-onset) } else { 0u64 }
+    DirectSource<ClipVoice> { event:e.clone(),start:onset,frames:remaining,
+        voice:ClipVoice { plan:move plan,j0,n,gain,hp:Svf.new(if role==0 { 106.0 } else { 128.0 },0.72),edge:Svf.new(2670.0,0.82),body:Svf.new(2060.0,0.71) } }
+}
+impl DirectKernel for ClipVoice {
+    fn tick(mut v:ClipVoice,e:Event,i:u64,n:u64)->f32 {
+        let j=v.j0+i
+        let a=v.plan.sample(j/2)
+        let x=if j%2==0 { a } else { 0.5f32*(a+v.plan.sample(j/2+1)) }
+        let dry=v.hp.run(x.to_f64()).high
+        let tape=limit(1.88*(dry+0.31*v.edge.run(dry).band))
+        let presence=tape+0.39*v.body.run(tape).high
+        let window=ramp(j.to_f64()/440.0)*ramp((v.n-j).to_f64()/1540.0)
+        (v.gain*window*presence).to_f32()
+    }
+}
+
+struct CrowdRoom { delay:[f32;2071]=[0.0f32;2071] }
+@inline fn CrowdRoom.sample(mut r:CrowdRoom,i:u64,input:f32)->f32 {
+    let x=input
+    if i>=319 { x+=0.21*r.delay[(i-319)%2071] }
+    if i>=557 { x-=0.17*r.delay[(i-557)%2071] }
+    if i>=921 { x+=0.145*r.delay[(i-921)%2071] }
+    if i>=1517 { x+=0.11*r.delay[(i-1517)%2071] }
+    if i>=2071 { x-=0.084*r.delay[(i-2071)%2071] }
+    r.delay[i%2071]=input
+    x
+}
+struct ClipTake { bank:DirectBank<ClipVoice>,crowd:bool,room:CrowdRoom=CrowdRoom {} }
+impl TakeKernel for ClipTake {
+    fn tick(mut v:ClipTake,frame:u64)->f32 {
+        let raw=v.bank.sample(frame)
+        if v.crowd { v.room.sample(frame,raw) } else { raw }
+    }
+}
+fn direct_clips(t:Track,frames:u64,bank:[u8],words:[Reading])->TakeBank<ClipTake> {
+    let span=if t.period==0 { frames } else { t.period+96000 }
+    let crowd=t.patch==.Gang
+    let sources:Vec<DirectSource<ClipVoice>>=[]
+    for e in t.notes {
+        let word=words[e.unit]
+        if crowd {
+            sources.push(clip_source(e,bank,word,1,span))
+            sources.push(clip_source(e,bank,word,2,span))
+        } else { sources.push(clip_source(e,bank,word,0,span)) }
+    }
+    wrap_take<ClipTake>(ClipTake { bank:direct_prepared<ClipVoice>(sources,0,span),crowd },t.period,frames)
+}

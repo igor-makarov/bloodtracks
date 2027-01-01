@@ -54,7 +54,11 @@ fn Tank.ring(mut t: Tank, input: f64) -> f64 {
     wet
 }
 
-fn amplify(mut take: [f32], amp: TwinTwelve) {
+struct AmpVoice {
+    valves:Valves,speakers:TwinCabinet,reverb:Tank,flutter:Osc,lamp:f64,delay:[f32;4831],
+    tape:Svf,rumble:Svf,volume:f64,amp:TwinTwelve
+}
+fn AmpVoice.new(amp:TwinTwelve)->AmpVoice {
     for value in [amp.volume,amp.bass,amp.treble,amp.tremolo,amp.spring,amp.slap] {
         assert value>=0.0 && value<=1.0
     }
@@ -68,19 +72,24 @@ fn amplify(mut take: [f32], amp: TwinTwelve) {
     let tape=Svf.new(3250.0,0.69)
     let rumble=Svf.new(146.0,0.70)
     let volume=amp.volume*amp.volume
-    for i in 0..take.len() {
-        let dry=take[i].to_f64()
+    AmpVoice { valves:move valves,speakers:move speakers,reverb:move reverb,flutter,lamp,delay,tape,rumble,volume,amp }
+}
+@inline fn AmpVoice.sample(mut state:AmpVoice,i:u64,input:f32)->f32 {
+        let dry=input.to_f64()
         let slot=i%4831
-        let echo=delay[slot].to_f64()
-        delay[slot]=rumble.run(tape.run(dry+0.142*echo).low).high.to_f32()
-        let send=dry+amp.slap*echo
-        let wet=if amp.spring>0.0 { reverb.ring(send) } else { 0.0 }
+        let echo=state.delay[slot].to_f64()
+        state.delay[slot]=state.rumble.run(state.tape.run(dry+0.142*echo).low).high.to_f32()
+        let send=dry+state.amp.slap*echo
+        let wet=if state.amp.spring>0.0 { state.reverb.ring(send) } else { 0.0 }
         // Unequal lamp attack and decay soften the oscillator's peaks.
-        let intensity=0.5+0.5*sine(flutter.step(amp.speed))
-        lamp+=(intensity-lamp)*(if intensity>lamp { 0.0021 } else { 0.00058 })
-        let light=1.0-amp.tremolo*lamp
-        let volts=valves.step(send+amp.spring*wet,volume,light)
-        let mic=speakers.pressure(volts)
-        take[i]=(amp.level*limit(0.057*mic)).to_f32()
-    }
+        let intensity=0.5+0.5*sine(state.flutter.step(state.amp.speed))
+        state.lamp+=(intensity-state.lamp)*(if intensity>state.lamp { 0.0021 } else { 0.00058 })
+        let light=1.0-state.amp.tremolo*state.lamp
+        let volts=state.valves.step(send+state.amp.spring*wet,state.volume,light)
+        let mic=state.speakers.pressure(volts)
+        (state.amp.level*limit(0.057*mic)).to_f32()
+}
+fn amplify(mut take:[f32],amp:TwinTwelve) {
+    let state=AmpVoice.new(amp)
+    for i in 0..take.len() { take[i]=state.sample(i,take[i]) }
 }

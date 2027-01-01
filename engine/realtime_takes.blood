@@ -1,0 +1,79 @@
+namespace bloodtracks
+
+// Patch-local processing (soundboard, amplifier, room) belongs to a tape
+// pass: the offline contract folds each completed pass, not its raw notes.
+trait TakeKernel { fn tick(mut v:Self,frame:u64)->f32 }
+struct TakeInstance<V> { start:i64,end:i64,voice:V }
+struct TakeBank<V> { takes:Vec<TakeInstance<V>>=[] }
+fn wrap_take<V:TakeKernel + std.Storable + std.Clone>(prototype:V,period:u64,frames:u64)->TakeBank<V> {
+    let b=TakeBank<V> {}
+    let span=if period==0 { frames } else { period+96000 }
+    let last=if period==0 { 0i64 } else { ((frames-1)/period).to_i64() }
+    let first=if period==0 { 0i64 } else { -((96000+period-1)/period).to_i64() }
+    let cycle=last
+    while cycle>=first {
+        let start=cycle*period.to_i64()
+        let end=start+span.to_i64()
+        if end>0 && start<frames.to_i64() {
+            let voice=prototype.clone()
+            if start<0 {
+                // The original tape contains its own release at the
+                // beginning. Reconstruct the model state, without storing
+                // any output. This setup is not part of the audio callback.
+                for i in 0..(-start).to_u64() { let _=voice.tick(i) }
+            }
+            b.takes.push(TakeInstance<V> { start,end,voice:move voice })
+        }
+        cycle-=1
+    }
+    b
+}
+@inline fn TakeBank.sample<V:TakeKernel + std.Storable>(mut b:TakeBank<V>,frame:u64)->f32 {
+    let out:f32=0.0
+    let at=frame.to_i64()
+    for t in mut b.takes {
+        if t.start<=at && at<t.end { out+=t.voice.tick((at-t.start).to_u64()) }
+    }
+    out
+}
+
+impl DirectKernel for GuitarVoice {
+    fn tick(mut v:GuitarVoice,e:Event,i:u64,n:u64)->f32 {
+        let (a,_)=v.sample(e,i,n)
+        a
+    }
+}
+@inline fn DirectNote.guitar_sample(mut note:DirectNote<GuitarVoice>,frame:u64)->(f32,f32) {
+    note.voice.sample(note.event,(frame.to_i64()-note.start).to_u64(),note.frames)
+}
+@inline fn guitar_pickups(mut b:DirectBank<GuitarVoice>,frame:u64)->(f32,f32) {
+    b.activate(frame)
+    let near:f32=0.0;let far:f32=0.0
+    for j in 0..b.count {
+        let id=b.active[j]
+        let (x,y)=b.notes[id].guitar_sample(frame)
+        near+=x;far+=y
+    }
+    (near,far)
+}
+struct GuitarTake { notes:DirectBank<GuitarVoice>,circuit:Harness,amp:AmpVoice }
+impl TakeKernel for GuitarTake {
+    fn tick(mut v:GuitarTake,frame:u64)->f32 {
+        let (a,b)=guitar_pickups(mut v.notes,frame)
+        let x=v.circuit.read(a.to_f64(),b.to_f64()).to_f32()
+        v.amp.sample(frame,x)
+    }
+}
+fn direct_guitar(t:Track,frames:u64)->TakeBank<GuitarTake> {
+    let span=if t.period==0 { frames } else { t.period+96000 }
+    let g=t.guitar
+    let sources:Vec<DirectSource<GuitarVoice>>=[]
+    for hit in fingering(t,span) {
+        let e=t.notes[hit.note]
+        if e.gain<=0.0 || e.start>=hit.end { continue }
+        let n=std.num.min(hit.end-e.start,((e.gate+0.165)*RATE).to_u64())
+        sources.push(DirectSource<GuitarVoice> { event:e.clone(),start:e.start,frames:n,voice:GuitarVoice.new(e,g,hit.wire) })
+    }
+    let take=GuitarTake { notes:direct_prepared<GuitarVoice>(sources,0,span),circuit:harness(g),amp:AmpVoice.new(t.amp) }
+    wrap_take<GuitarTake>(take,t.period,frames)
+}
