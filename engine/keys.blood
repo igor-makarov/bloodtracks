@@ -34,8 +34,21 @@ fn string_note(mut out: [f32], e: Event, patch: Patch) {
     }
 }
 
-fn horn(mut out: [f32], e: Event) {
-    let n = length(out, e, e.gate + 0.095)
+@derive(Copy)
+struct HornVoice {
+    hz: f64,
+    a: Osc,
+    b: Osc,
+    rng: Noise,
+    breath: f64,
+    lip: f64,
+    bell: Svf,
+    edge: Svf,
+    f: Svf,
+    env: Adsr
+}
+
+fn HornVoice.new(e: Event) -> HornVoice {
     let hz = pitch(e.midi)
     let a = Osc {}; let b = Osc {}
     let rng = Noise { state: e.seed }
@@ -46,19 +59,28 @@ fn horn(mut out: [f32], e: Event) {
     let edge = Svf.new(2270.0+210.0*rng.next(),1.63)
     let f = Svf.new(1400.0,0.78)
     let env = Adsr { attack, decay: 0.17, sustain: 0.66, release: 0.09 }
-    for i in 0..n {
-        let t = i.to_f64()/RATE
-        let v = env.at(t,e.gate)
-        let scoop = (0.137+breath)*(1.0-ramp(t*23.0))
-        let falloff = 0.081*ramp((t-e.gate+0.053)*11.0)
-        let freq = hz*lip*(1.0-scoop-falloff+0.009*sine(t*5.4)*ramp(t*4.0))
-        if i % 32 == 0 { f.set(410.0 + 2360.0*v*e.gain,0.82) }
-        let noise = rng.next()*(0.047+0.20*(1.0-ramp(t*21.0)))
-        let pressure = a.saw(freq)*0.74 + b.pulse(freq*1.003, 0.30)*0.24 + noise
-        let y = f.run(pressure).low
-        let resonant = 0.85*bell.run(y).band+0.50*edge.run(y).band
-        add(mut out, e, i, n, v * limit(1.49*y + resonant))
-    }
+    HornVoice { hz, a, b, rng, breath, lip, bell, edge, f, env }
+}
+
+@inline fn HornVoice.sample(mut voice_state: HornVoice, e: Event, i: u64, n: u64) -> f32 {
+    let t = i.to_f64()/RATE
+    let v = voice_state.env.at(t,e.gate)
+    let scoop = (0.137+voice_state.breath)*(1.0-ramp(t*23.0))
+    let falloff = 0.081*ramp((t-e.gate+0.053)*11.0)
+    let freq = voice_state.hz*voice_state.lip*(1.0-scoop-falloff+0.009*sine(t*5.4)*ramp(t*4.0))
+    if i % 32 == 0 { voice_state.f.set(410.0 + 2360.0*v*e.gain,0.82) }
+    let noise = voice_state.rng.next()*(0.047+0.20*(1.0-ramp(t*21.0)))
+    let pressure = voice_state.a.saw(freq)*0.74 + voice_state.b.pulse(freq*1.003, 0.30)*0.24 + noise
+    let y = voice_state.f.run(pressure).low
+    let resonant = 0.85*voice_state.bell.run(y).band+0.50*voice_state.edge.run(y).band
+    let output = note_sample(e,i,n,v * limit(1.49*y + resonant))
+    output
+}
+
+fn horn(mut out: [f32], e: Event) {
+    let n = length(out, e, e.gate + 0.095)
+    let v=HornVoice.new(e)
+    for i in 0..n { out[e.start+i]+=v.sample(e,i,n) }
 }
 
 fn keys(mut out: [f32], e: Event, patch: Patch) {
@@ -117,8 +139,27 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
 
 /// The cylinders share a crankshaft. Alternating banks send a slightly
 /// different pulse down the exhaust. Short notes cough, long ones rev.
-fn motor(mut out: [f32], e: Event) {
-    let n = length(out,e,e.gate)
+@derive(Copy)
+struct MotorVoice {
+    top: f64,
+    flutter: Noise,
+    pipe: Svf,
+    rasp: Svf,
+    metal: Svf,
+    air: Svf,
+    shaft: Osc,
+    crank: Osc,
+    pulse: f64,
+    pressure: f64,
+    ignition: f64,
+    hammer: f64,
+    fuel: f64,
+    cylinder: u64,
+    strength: [f64;8],
+    cough: bool
+}
+
+fn MotorVoice.new(e: Event) -> MotorVoice {
     let top = pitch(e.midi)
     let flutter = Noise { state: e.seed }
     let pipe = Svf.new(116.0,3.9)
@@ -135,37 +176,75 @@ fn motor(mut out: [f32], e: Event) {
     let cylinder: u64 = 0
     let strength: [f64;8] = [1.0,0.51,0.81,0.42,0.90,0.85,0.52,0.71]
     let cough = e.gate<0.45
-    for i in 0..n {
-        let x = i.to_f64()/n.to_f64()
-        let up = ramp(x*2.35)
-        let down = ramp((1.0-x)*1.76)
-        let throttle = if cough { (1.0-x)*(1.0-x) } else { up*down }
-        let speed = (0.28+0.72*throttle)*top*(1.0+0.033*sine(3.0*x))
-        let p = shaft.step(speed)
-        if p>shaft.phase {
-            cylinder = (cylinder+1)%8
-            pressure = strength[cylinder]*(0.93+0.12*flutter.next())
-            pulse = pressure
-        }
-        let noise = flutter.next()
-        let burst = pulse*(1.0+0.53*noise)
-        let exhaust = pipe.run(burst).band*2.4+rasp.run(burst).band*1.23
-        let gear = crank.step(speed*0.5)
-        let whine = sine(gear*11.0)+0.48*sine(gear*17.0)
-        let grind = metal.run(pulse*noise+ignition*noise).band
-        let engine = 0.47*sine(p)*pressure+0.18*sine(gear)+0.095*whine
-        let drive = 1.16*exhaust+engine+2.4*grind+0.53*ignition*noise
-        let level = if cough { (0.24+0.76*throttle)*ramp((1.0-x)*3.0) } else { 0.41+0.59*throttle }
-        let fade = ramp((n-i).to_f64()/980.0)
-        add(mut out,e,i,n,air.run(limit(drive*1.53)).low*level*fade)
-        pulse *= fuel
-        ignition *= hammer
+    MotorVoice { top, flutter, pipe, rasp, metal, air, shaft, crank, pulse, pressure, ignition, hammer, fuel, cylinder, strength, cough }
+}
+
+@inline fn MotorVoice.sample(mut voice_state: MotorVoice, e: Event, i: u64, n: u64) -> f32 {
+    let x = i.to_f64()/n.to_f64()
+    let up = ramp(x*2.35)
+    let down = ramp((1.0-x)*1.76)
+    let throttle = if voice_state.cough { (1.0-x)*(1.0-x) } else { up*down }
+    let speed = (0.28+0.72*throttle)*voice_state.top*(1.0+0.033*sine(3.0*x))
+    let p = voice_state.shaft.step(speed)
+    if p>voice_state.shaft.phase {
+        voice_state.cylinder = (voice_state.cylinder+1)%8
+        voice_state.pressure = voice_state.strength[voice_state.cylinder]*(0.93+0.12*voice_state.flutter.next())
+        voice_state.pulse = voice_state.pressure
     }
+    let noise = voice_state.flutter.next()
+    let burst = voice_state.pulse*(1.0+0.53*noise)
+    let exhaust = voice_state.pipe.run(burst).band*2.4+voice_state.rasp.run(burst).band*1.23
+    let gear = voice_state.crank.step(speed*0.5)
+    let whine = sine(gear*11.0)+0.48*sine(gear*17.0)
+    let grind = voice_state.metal.run(voice_state.pulse*noise+voice_state.ignition*noise).band
+    let engine = 0.47*sine(p)*voice_state.pressure+0.18*sine(gear)+0.095*whine
+    let drive = 1.16*exhaust+engine+2.4*grind+0.53*voice_state.ignition*noise
+    let level = if voice_state.cough { (0.24+0.76*throttle)*ramp((1.0-x)*3.0) } else { 0.41+0.59*throttle }
+    let fade = ramp((n-i).to_f64()/980.0)
+    let output = note_sample(e,i,n,voice_state.air.run(limit(drive*1.53)).low*level*fade)
+    voice_state.pulse *= voice_state.fuel
+    voice_state.ignition *= voice_state.hammer
+    output
+}
+
+fn motor(mut out: [f32], e: Event) {
+    let n = length(out,e,e.gate)
+    let v=MotorVoice.new(e)
+    for i in 0..n { out[e.start+i]+=v.sample(e,i,n) }
 }
 
 /// An upright bass. The finger first pulls the string away from the neck,
 /// then it hits the fingerboard. A short muted note plays the board alone.
-fn double_bass(mut out: [f32], e: Event) {
+@derive(Copy)
+struct UprightVoice {
+    f: f64,
+    ghost: bool,
+    rng: Noise,
+    phase: f64,
+    delay: u64,
+    belly: Svf,
+    back: Svf,
+    bridge: Svf,
+    board: Svf,
+    snap: Svf,
+    damp: f64,
+    fundamental: f64,
+    string: f64,
+    wire: f64,
+    pressure: f64,
+    tick: f64,
+    knock: f64,
+    base: f64,
+    middle: f64,
+    treble: f64,
+    bend: f64,
+    click: f64,
+    slap: f64,
+    second: f64,
+    third: f64
+}
+
+fn UprightVoice.new(e: Event) -> UprightVoice {
     let f = pitch(e.midi)
     let ghost = e.gate<0.084
     let rng = Noise { state: e.seed }
@@ -175,7 +254,6 @@ fn double_bass(mut out: [f32], e: Event) {
     let pull = 0.185+0.038*rng.next()
     let touch = 1.0+0.09*rng.next()
     let delay = ((0.012+0.002*rng.next())*RATE).to_u64()
-    let n = length(out,e,e.gate+0.145)
     let belly = Svf.new(97.0,2.1)
     let back = Svf.new(186.0,3.1)
     let bridge = Svf.new(465.0,1.67)
@@ -192,39 +270,61 @@ fn double_bass(mut out: [f32], e: Event) {
     let bend: f64 = 1.0; let click: f64 = 1.0; let slap: f64 = 0.0
     let second = sine(pull)*0.472
     let third = sine(pull*1.5)*0.32
-    for i in 0..n {
-        let t = i.to_f64()/RATE
-        let p = phase
-        phase+=f*(1.0+0.039*bend)/RATE
-        let noise = rng.next()
-        if i==delay { slap=1.0 }
-        let motion = if ghost { 0.0 } else {
-            let soft = 0.52*sine(p)*base
-            let bright = (second*sine(2.0*p)+third*sine(3.0*p))*middle
-            let edge = (0.19*sine(4.001*p)-0.15*sine(6.005*p)-0.105*sine(9.02*p))*treble
-            (soft+bright+edge)*ramp(t*410.0)
-        }
-        let air = belly.run(motion+0.17*noise*slap).band
-        let wood = back.run(motion+0.47*noise*slap).band
-        let clack = board.run(noise*(click*0.56+slap)).band+0.54*snap.run(noise*slap).band
-        let neck = bridge.run(noise*(click+slap)).band
-        let slap_gain = if ghost { 2.69 } else { 1.62+0.26*e.gain }
-        let y = motion*0.85+air*0.28+wood*0.29+(0.72*neck+clack)*slap_gain
-        add(mut out,e,i,n,limit(1.47*y))
-        bend*=pressure
-        click*=tick
-        slap*=knock
-        base*=fundamental
-        middle*=string
-        treble*=wire
-        if t>e.gate { base*=damp; middle*=damp; treble*=damp }
+    UprightVoice { f, ghost, rng, phase, delay, belly, back, bridge, board, snap, damp, fundamental, string, wire, pressure, tick, knock, base, middle, treble, bend, click, slap, second, third }
+}
+
+@inline fn UprightVoice.sample(mut voice_state: UprightVoice, e: Event, i: u64, n: u64) -> f32 {
+    let t = i.to_f64()/RATE
+    let p = voice_state.phase
+    voice_state.phase+=voice_state.f*(1.0+0.039*voice_state.bend)/RATE
+    let noise = voice_state.rng.next()
+    if i==voice_state.delay { voice_state.slap=1.0 }
+    let motion = if voice_state.ghost { 0.0 } else {
+        let soft = 0.52*sine(p)*voice_state.base
+        let bright = (voice_state.second*sine(2.0*p)+voice_state.third*sine(3.0*p))*voice_state.middle
+        let edge = (0.19*sine(4.001*p)-0.15*sine(6.005*p)-0.105*sine(9.02*p))*voice_state.treble
+        (soft+bright+edge)*ramp(t*410.0)
     }
+    let air = voice_state.belly.run(motion+0.17*noise*voice_state.slap).band
+    let wood = voice_state.back.run(motion+0.47*noise*voice_state.slap).band
+    let clack = voice_state.board.run(noise*(voice_state.click*0.56+voice_state.slap)).band+0.54*voice_state.snap.run(noise*voice_state.slap).band
+    let neck = voice_state.bridge.run(noise*(voice_state.click+voice_state.slap)).band
+    let slap_gain = if voice_state.ghost { 2.69 } else { 1.62+0.26*e.gain }
+    let y = motion*0.85+air*0.28+wood*0.29+(0.72*neck+clack)*slap_gain
+    let output = note_sample(e,i,n,limit(1.47*y))
+    voice_state.bend*=voice_state.pressure
+    voice_state.click*=voice_state.tick
+    voice_state.slap*=voice_state.knock
+    voice_state.base*=voice_state.fundamental
+    voice_state.middle*=voice_state.string
+    voice_state.treble*=voice_state.wire
+    if t>e.gate { voice_state.base*=voice_state.damp; voice_state.middle*=voice_state.damp; voice_state.treble*=voice_state.damp }
+    output
+}
+
+fn double_bass(mut out: [f32], e: Event) {
+    let n = length(out,e,e.gate+0.145)
+    let v=UprightVoice.new(e)
+    for i in 0..n { out[e.start+i]+=v.sample(e,i,n) }
 }
 
 /// Two diaphragm horns share one switch. The smaller horn speaks a few
 /// milliseconds late. Drive bends the tone as each contact closes.
-fn car_horn(mut out: [f32], e: Event) {
-    let n = length(out,e,e.gate+0.14)
+@derive(Copy)
+struct CarHornVoice {
+    f: f64,
+    a: Osc,
+    b: Osc,
+    rng: Noise,
+    bell: Svf,
+    body: Svf,
+    reed: Svf,
+    attack: f64,
+    fall: f64,
+    tail: f64
+}
+
+fn CarHornVoice.new(e: Event) -> CarHornVoice {
     let f = pitch(e.midi)
     let a = Osc {}
     let b = Osc {}
@@ -235,19 +335,28 @@ fn car_horn(mut out: [f32], e: Event) {
     let attack = 0.013+0.003*rng.next()
     let fall = decay(0.021)
     let tail: f64 = 1.0
-    for i in 0..n {
-        let t = i.to_f64()/RATE
-        let p = ramp(t/attack)
-        let q = ramp((t-0.008)/(attack+0.003))
-        if t>e.gate { tail*=fall }
-        let voltage = 0.964+0.036*tail+0.0017*sine(t*13.0)
-        let pa = a.step(f*voltage*(0.93+0.07*p))
-        let pb = b.step(f*voltage*1.247*(0.90+0.10*q))
-        let first = p*(sine(pa)+0.51*sine(2.0*pa)+0.31*sine(3.0*pa)+0.17*sine(4.0*pa))
-        let next = q*(sine(pb)+0.46*sine(2.0*pb)+0.55*sine(3.0*pb)+0.13*sine(5.0*pb))
-        let contact = reed.run(rng.next()).band*(0.038+1.29*p*(1.0-p))
-        let x = 0.60*first+0.52*next+contact
-        let y = body.run(x+0.52*bell.run(x).band).low
-        add(mut out,e,i,n,limit(1.44*y)*tail)
-    }
+    CarHornVoice { f, a, b, rng, bell, body, reed, attack, fall, tail }
+}
+
+@inline fn CarHornVoice.sample(mut voice_state: CarHornVoice, e: Event, i: u64, n: u64) -> f32 {
+    let t = i.to_f64()/RATE
+    let p = ramp(t/voice_state.attack)
+    let q = ramp((t-0.008)/(voice_state.attack+0.003))
+    if t>e.gate { voice_state.tail*=voice_state.fall }
+    let voltage = 0.964+0.036*voice_state.tail+0.0017*sine(t*13.0)
+    let pa = voice_state.a.step(voice_state.f*voltage*(0.93+0.07*p))
+    let pb = voice_state.b.step(voice_state.f*voltage*1.247*(0.90+0.10*q))
+    let first = p*(sine(pa)+0.51*sine(2.0*pa)+0.31*sine(3.0*pa)+0.17*sine(4.0*pa))
+    let next = q*(sine(pb)+0.46*sine(2.0*pb)+0.55*sine(3.0*pb)+0.13*sine(5.0*pb))
+    let contact = voice_state.reed.run(voice_state.rng.next()).band*(0.038+1.29*p*(1.0-p))
+    let x = 0.60*first+0.52*next+contact
+    let y = voice_state.body.run(x+0.52*voice_state.bell.run(x).band).low
+    let output = note_sample(e,i,n,limit(1.44*y)*voice_state.tail)
+    output
+}
+
+fn car_horn(mut out: [f32], e: Event) {
+    let n = length(out,e,e.gate+0.14)
+    let v=CarHornVoice.new(e)
+    for i in 0..n { out[e.start+i]+=v.sample(e,i,n) }
 }

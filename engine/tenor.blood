@@ -47,9 +47,35 @@ fn tone_table(mut wood: [f64], mut bark: [f64], hz: f64, salt: u64) {
 
 /// The same breath controls the pitch scoop and the reed attack.
 /// A hard honk adds a second, slower throat vibration to the airflow.
-fn tenor_note(mut out: [f32], e: Event) {
+@derive(Copy)
+struct TenorVoice {
+    hz: f64,
+    rng: Noise,
+    wood: [f64;257],
+    bark: [f64;257],
+    bite: f64,
+    rough: f64,
+    slide: f64,
+    push: f64,
+    lip: f64,
+    flutter: f64,
+    throat: f64,
+    fall_time: f64,
+    air: Svf,
+    pop: Svf,
+    bell: Svf,
+    reed: Osc,
+    voice: Osc,
+    dirt: f64,
+    burst: f64,
+    tap: f64,
+    pressure: f64,
+    wind: f64,
+    dc: f64
+}
+
+fn TenorVoice.new(e: Event) -> TenorVoice {
     let hz = std.f64.clamp(pitch(e.midi),44.0,3951.0)
-    let n = length(out,e,e.gate+0.098)
     let rng = Noise { state: e.seed }
     let wood: [f64;257] = [0.0;257]
     let bark: [f64;257] = [0.0;257]
@@ -73,35 +99,44 @@ fn tenor_note(mut out: [f32], e: Event) {
     let pressure: f64 = 0.0
     let wind: f64 = 0.0
     let dc: f64 = 0.0
-    for i in 0..n {
-        let t = i.to_f64()/RATE
-        let time = t/e.gate
-        let attack = ramp(t/push)
-        let hold = ramp(1.0-(t-e.gate)/fall_time)
-        let airspeed = attack*attack*(3.0-2.0*attack)*hold*hold
-        let breath = rng.next()
-        wind+=0.003*(breath-wind)
-        dirt+=0.046*(breath-dirt)
-        let drop = ramp((t-e.gate+fall_time*0.56)/(fall_time*1.32))
-        let vib = sine(t*flutter)*(0.0024+0.014*ramp((t-0.10)*5.0))*1.12
-        let scoop = 1.28*(0.022+0.081*bite)*ramp(1.0-t/(0.032+0.028*slide))
-        let pitch_bend = 1.0-scoop+vib-(0.085+0.048*bite)*slide*drop*drop+wind*0.058
-        let growl = sine(voice.step(throat*(1.0+wind)))
-        let buzz = growl*rough*(0.43+0.57*ramp(t*11.0))
-        let phase = reed.step(hz*lip*pitch_bend*(1.0+0.047*buzz))
-        let x = phase*256.0
-        let j = x.to_u64()
-        let mellow = between(wood[j],wood[j+1],x-j.to_f64())
-        let rasp = between(bark[j],bark[j+1],x-j.to_f64())
-        let flow = 0.64+0.32*bite+0.25*buzz+0.748*dirt-0.20*ramp(time)
-        let jet = 0.089*air.run(breath).band*(0.81+0.80*bite+2.0*burst)
-        let key = pop.run(breath).band*burst*0.72
-        pressure+=0.003*(airspeed-pressure)
-        let mouth = (mellow+rasp*flow*pressure)*(1.0+0.19*buzz+0.272*dirt)
-        let wave = limit((mouth+jet+0.21*key)*airspeed*0.6)
-        let radiated = wave+0.31*bell.run(wave).band
-        dc+=0.002*(radiated-dc)
-        add(mut out,e,i,n,1.17*(radiated-dc)+0.19*key)
-        burst*=tap
-    }
+    TenorVoice { hz, rng, wood, bark, bite, rough, slide, push, lip, flutter, throat, fall_time, air, pop, bell, reed, voice, dirt, burst, tap, pressure, wind, dc }
+}
+
+@inline fn TenorVoice.sample(mut voice_state: TenorVoice, e: Event, i: u64, n: u64) -> f32 {
+    let t = i.to_f64()/RATE
+    let time = t/e.gate
+    let attack = ramp(t/voice_state.push)
+    let hold = ramp(1.0-(t-e.gate)/voice_state.fall_time)
+    let airspeed = attack*attack*(3.0-2.0*attack)*hold*hold
+    let breath = voice_state.rng.next()
+    voice_state.wind+=0.003*(breath-voice_state.wind)
+    voice_state.dirt+=0.046*(breath-voice_state.dirt)
+    let drop = ramp((t-e.gate+voice_state.fall_time*0.56)/(voice_state.fall_time*1.32))
+    let vib = sine(t*voice_state.flutter)*(0.0024+0.014*ramp((t-0.10)*5.0))*1.12
+    let scoop = 1.28*(0.022+0.081*voice_state.bite)*ramp(1.0-t/(0.032+0.028*voice_state.slide))
+    let pitch_bend = 1.0-scoop+vib-(0.085+0.048*voice_state.bite)*voice_state.slide*drop*drop+voice_state.wind*0.058
+    let growl = sine(voice_state.voice.step(voice_state.throat*(1.0+voice_state.wind)))
+    let buzz = growl*voice_state.rough*(0.43+0.57*ramp(t*11.0))
+    let phase = voice_state.reed.step(voice_state.hz*voice_state.lip*pitch_bend*(1.0+0.047*buzz))
+    let x = phase*256.0
+    let j = x.to_u64()
+    let mellow = between(voice_state.wood[j],voice_state.wood[j+1],x-j.to_f64())
+    let rasp = between(voice_state.bark[j],voice_state.bark[j+1],x-j.to_f64())
+    let flow = 0.64+0.32*voice_state.bite+0.25*buzz+0.748*voice_state.dirt-0.20*ramp(time)
+    let jet = 0.089*voice_state.air.run(breath).band*(0.81+0.80*voice_state.bite+2.0*voice_state.burst)
+    let key = voice_state.pop.run(breath).band*voice_state.burst*0.72
+    voice_state.pressure+=0.003*(airspeed-voice_state.pressure)
+    let mouth = (mellow+rasp*flow*voice_state.pressure)*(1.0+0.19*buzz+0.272*voice_state.dirt)
+    let wave = limit((mouth+jet+0.21*key)*airspeed*0.6)
+    let radiated = wave+0.31*voice_state.bell.run(wave).band
+    voice_state.dc+=0.002*(radiated-voice_state.dc)
+    let output = note_sample(e,i,n,1.17*(radiated-voice_state.dc)+0.19*key)
+    voice_state.burst*=voice_state.tap
+    output
+}
+
+fn tenor_note(mut out: [f32], e: Event) {
+    let n = length(out,e,e.gate+0.098)
+    let v=TenorVoice.new(e)
+    for i in 0..n { out[e.start+i]+=v.sample(e,i,n) }
 }

@@ -1,0 +1,67 @@
+/// Persistent, typed real-time engine. No score construction or heap-backed
+/// audio in the callback. All output is written into caller-owned slices.
+namespace demo
+
+@export("bt_rt_mask")
+pub fn rt_mask()->u32 { bloodtracks.realtime_mask(render_score()) }
+
+@export("bt_rt_open")
+pub fn rt_open(mask:u32)->u64 {
+    let .Some(engine)=bloodtracks.Realtime.open(render_score(),mask) else { return 0 }
+    let holder:Vec<bloodtracks.Realtime>=Vec.with_capacity(1)
+    holder.push(move engine)
+    let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
+    match std.hot.try_box_new_shared_with_key<Vec<bloodtracks.Realtime>>(move holder,key) {
+        .Ok(h)=>h
+        .Err(_)=>0
+    }
+}
+
+@export("bt_rt_process")
+pub fn rt_process(handle:u64,mask:u32,mut left:[f32],mut right:[f32])->u32 {
+    if left.len()!=right.len() { return 0 }
+    let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
+    match std.hot.try_box_lease<Vec<bloodtracks.Realtime>>(handle,key) {
+        .Claimed { value } => {
+            let (lease,holder)=move value
+            holder[0].process(mask,mut left,mut right)
+            std.hot.box_restore<Vec<bloodtracks.Realtime>>(move lease,move holder)
+            1
+        }
+        .Busy=>0
+        .Invalid=>0
+    }
+}
+
+@export("bt_rt_advance")
+pub fn rt_advance(handle:u64,mask:u32,to:u64)->u32 {
+    let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
+    match std.hot.try_box_lease<Vec<bloodtracks.Realtime>>(handle,key) {
+        .Claimed { value } => {
+            let (lease,holder)=move value
+            let ok=to>=holder[0].position() && to<=holder[0].length()
+            if ok { holder[0].advance(mask,to) }
+            std.hot.box_restore<Vec<bloodtracks.Realtime>>(move lease,move holder)
+            if ok { 1 } else { 0 }
+        }
+        .Busy=>0
+        .Invalid=>0
+    }
+}
+
+@export("bt_rt_close")
+pub fn rt_close(handle:u64)->u32 {
+    let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
+    match std.hot.try_box_lease<Vec<bloodtracks.Realtime>>(handle,key) {
+        .Claimed { value } => {
+            let (lease,_holder)=move value
+            std.hot.box_retire<Vec<bloodtracks.Realtime>>(move lease)
+            1
+        }
+        .Busy=>0
+        .Invalid=>0
+    }
+}
+
+@export("bt_rt_allocs")
+pub fn rt_allocs()->u64 { std.perf.heap_allocs() }

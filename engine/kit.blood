@@ -18,9 +18,12 @@ fn decay(seconds: f64) -> f64 { (-1.0 / (RATE * seconds)).exp() }
 fn length(out: [f32], e: Event, dur: f64) -> u64 {
     std.num.min(out.len() - e.start, (dur * RATE).to_u64())
 }
-@inline fn add(mut out: [f32], e: Event, i: u64, n: u64, x: f64) {
+@inline fn note_sample(e: Event, i: u64, n: u64, x: f64) -> f32 {
     let release = std.f64.min(1.0, (n - i).to_f64() / 120.0)
-    out[e.start+i] += (x * e.gain * release).to_f32()
+    (x * e.gain * release).to_f32()
+}
+@inline fn add(mut out: [f32], e: Event, i: u64, n: u64, x: f64) {
+    out[e.start+i] += note_sample(e,i,n,x)
 }
 
 fn sub_bass(mut out: [f32], e: Event) {

@@ -10,6 +10,8 @@ dist = Path('dist')
 home = Path('web/index.html').read_text()
 studio = Path('web/studio.html').read_text()
 (dist/'studio').mkdir(exist_ok=True)
+(dist/'realtime').mkdir(exist_ok=True)
+(dist/'realtime/index.html').write_text(Path('web/realtime.html').read_text())
 for path, page in [('index.html', 'home'), ('studio/index.html', 'studio')]:
     html = home.replace('<!-- studio -->',studio).replace('data-page="home"',f'data-page="{page}"')
     if page=='studio':

@@ -187,3 +187,28 @@ Keep rendered mixes, the original voice models, build outputs and credentials ou
 Synthetic vocals by [Alex Floarea](https://github.com/AlexFloareaVT/Alex_Floarea_DS) and [CHiAKi](https://chiaki.ch/en/character/chiaki) (DiffSinger). See the [voice credits](licenses/Voicebank.txt).
 
 The code-first workflow follows Bloodshot. The browser build follows the client-rendered Jaffa 1944 project. Oscillators, filters, envelopes and parts of the drum and sub voices adapt [Retake's DSP](https://github.com/nodetool-ai/retake/blob/b1cf7ec2b1d2bcc5b1b25b030e49674bb1c59c5d/engine/dsp.blood) and [modern instruments](https://github.com/nodetool-ai/retake/blob/b1cf7ec2b1d2bcc5b1b25b030e49674bb1c59c5d/instruments/modern.blood), © 2026 nodetool-ai, under the [MIT license](licenses/Retake.txt). The typography follows the Blood site. [Anton](licenses/Anton.txt) and [OpenMono](licenses/OpenMono.txt) ship under the SIL Open Font License.
+
+### Experimental direct playback
+
+[/realtime/](https://bloodtracks.thedarkchef.workers.dev/realtime/) is an independent AudioWorklet player for the original brass, upright bass, starter motor, car horn and tenor sax models. The existing full-score studio and Blood Sound comparison remain on the established renderer.
+
+The direct path shares the original per-sample instrument calculations, tape-release folding, channel automation and master mixer. It allocates note state at setup, then computes the requested samples directly into the caller's stereo output. It retains filter and delay state, not rendered strikes, stems or song buffers. The Blood callback is annotated with a zero-heap-allocation budget. The browser still has its normal hardware and AudioWorklet output quantum.
+
+The remaining instruments, sampled voices and Blood Sound adapters are **not** migrated; the engine explicitly refuses unsupported masks or master effects. Seeking reconstructs physical state from the beginning in the engine test API and can take longer than a single quantum. Instant seeking and hot-swapping a live AudioWorklet are not proven, and neither is exposed by the experimental player. Do not replace either production playback path before full-score and timing equivalence is established.
+
+Regression commands (from the repository root, after building):
+
+```sh
+blood --frozen test bloodtracks --release -k realtime
+node tools/verify-realtime.mjs dist/engine.wasm
+# Check that every deadline is met on a dedicated performance runner:
+RT_STRICT_DEADLINE=1 node tools/verify-realtime.mjs dist/engine.wasm
+# Compare unchanged offline rendering to a known-good earlier build:
+node tools/compare-output.mjs previous-engine.wasm dist/engine.wasm 0
+# Optional real browser adapter test (requires Playwright and Chromium):
+python3 -m http.server 8000 -d dist
+# In a second terminal:
+CHROMIUM_PATH=/path/to/chromium node tools/realtime-browser.cjs http://127.0.0.1:8000
+```
+
+The native tests exercise loop boundaries, overlapping notes, automation, six block sizes, unsupported-instrument rejection, and state equivalence after seeking/future score changes. The WASM test compares the supported full-song mix against the offline oracle, then varies the block sizes, tests seeks and solos, and checks for heap allocations or memory growth. It prints p99 and worst block duration and late-block counts, with a p99 ceiling of 2.67 ms (128 frames at 48 kHz). Strict mode rejects any missed deadline; shared or preempted hosts are not suitable for proving hard real-time behavior. The browser smoke test exercises play/pause/resume/stop and compares 96,000 samples from a real AudioWorklet to direct WASM output.

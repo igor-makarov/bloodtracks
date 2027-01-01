@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Real-time experiment · Bloodtracks</title>
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/home.css">
+<style>
+.rt {max-width:780px;margin:0 auto;padding:46px 24px 60px}
+.rt h1 {font-size:clamp(44px,8vw,84px);line-height:1;margin:20px 0}
+.rt p{max-width:64ch;line-height:1.6}
+.rt section{border-top:1px solid currentColor;padding:24px 0;margin-top:24px}
+.rt-controls{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin:18px 0}
+.rt-controls button{padding:12px 20px;border:1px solid currentColor;color:inherit;background:transparent;cursor:pointer}
+.rt-controls button:disabled{opacity:.4;cursor:default}
+.rt progress{width:100%;height:8px;accent-color:#fc344b}
+#rt-tracks{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px}
+#rt-tracks label{display:flex;align-items:center;gap:8px;font-size:13px}
+#rt-tracks label:has(input:disabled){opacity:.5}
+#rt-tracks input{accent-color:#ee3647}
+.rt-note{font-size:13px;opacity:.75}
+</style>
+<script type="module" src="/realtime.mjs"></script>
+</head>
+<body>
+<header><nav class="wrap" aria-label="Main"><a class="brand" href="/"><img src="/drop.svg" width="30" height="37" alt="">Bloodtracks</a><a href="/studio/">Track viewer</a><a href="/comparison/">Blood Sound</a></nav></header>
+<main class="rt">
+<p>Experimental player</p>
+<h1>Sound in real time.</h1>
+<p>The audio thread calculates the next samples on demand. No song, stem or strike is rendered to an audio buffer before playback. This experiment uses the five original instrument models currently supported by the direct renderer; the rest remain available in the <a href="/studio/">full track viewer</a>.</p>
+<section aria-label="Playback">
+<h2>Brackaday! — direct instrument mix</h2>
+<div class="rt-controls"><button id="rt-play" disabled>Play</button><button id="rt-stop" disabled>Stop</button><span><span id="rt-clock">0:00</span> / <span id="rt-total">—</span></span></div>
+<progress id="rt-progress" max="1" value="0" aria-label="Playback progress"></progress>
+<p id="rt-status" role="status">Loading engine…</p>
+<p class="rt-note">Blood heap allocations while playing: <strong id="rt-allocs">0</strong> · 48 kHz stereo</p>
+</section>
+<section><h2>Instruments</h2><div id="rt-tracks"></div></section>
+<p class="rt-note">This is a separate prototype, not the complete song. Note and filter states persist between audio callbacks. Web Audio still uses its normal hardware render quantum; this player does not add a playback queue. Seeking and live code swapping are not yet enabled here.</p>
+</main></body></html>

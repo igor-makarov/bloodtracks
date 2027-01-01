@@ -1,0 +1,270 @@
+/// Strict pull renderer. No audio cache, no per-note PCM, and no allocations
+/// in the callback. Unsupported lanes are refused, never silently substituted.
+namespace bloodtracks
+
+trait DirectKernel {
+    fn create(e: Event) -> Self from {}
+    fn duration(e: Event) -> f64
+    fn tick(mut v: Self, e: Event, i: u64, n: u64) -> f32
+}
+
+impl DirectKernel for HornVoice {
+    fn create(e: Event) -> HornVoice { HornVoice.new(e) }
+    fn duration(e: Event) -> f64 { e.gate+0.095 }
+    fn tick(mut v: HornVoice,e: Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+impl DirectKernel for UprightVoice {
+    fn create(e: Event) -> UprightVoice { UprightVoice.new(e) }
+    fn duration(e: Event) -> f64 { e.gate+0.145 }
+    fn tick(mut v: UprightVoice,e: Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+impl DirectKernel for MotorVoice {
+    fn create(e: Event) -> MotorVoice { MotorVoice.new(e) }
+    fn duration(e: Event) -> f64 { e.gate }
+    fn tick(mut v: MotorVoice,e: Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+impl DirectKernel for CarHornVoice {
+    fn create(e: Event) -> CarHornVoice { CarHornVoice.new(e) }
+    fn duration(e: Event) -> f64 { e.gate+0.14 }
+    fn tick(mut v: CarHornVoice,e: Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+impl DirectKernel for TenorVoice {
+    fn create(e: Event) -> TenorVoice { TenorVoice.new(e) }
+    fn duration(e: Event) -> f64 { e.gate+0.098 }
+    fn tick(mut v: TenorVoice,e: Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+
+struct DirectNote<V> {
+    event: Event, cycle: i64, start: i64, end: i64, frames: u64, voice: V
+}
+
+@inline fn DirectNote.sample<V: DirectKernel + std.Storable>(mut note: DirectNote<V>, frame: u64) -> f32 {
+    note.voice.tick(note.event,(frame.to_i64()-note.start).to_u64(),note.frames)
+}
+
+/// Notes are in mix order (newest tape pass first, then authored insertion
+/// order). A separate sorted start index activates only currently audible
+/// notes. All storage and any negative-time release state are prepared once.
+struct DirectBank<V> {
+    notes: Vec<DirectNote<V>> = [],
+    starts: Vec<u64> = [],
+    active: Vec<u64> = [],
+    cursor: u64 = 0,
+    count: u64 = 0
+}
+
+fn direct_bank<V: DirectKernel + std.Storable>(t: Track, frames: u64) -> DirectBank<V> {
+    let b = DirectBank<V> {}
+    let period=t.period
+    let span=if period==0 { frames } else { period+96000 }
+    let last=if period==0 { 0i64 } else { ((frames-1)/period).to_i64() }
+    let first=if period==0 { 0i64 } else { -((96000+period-1)/period).to_i64() }
+    let cycle=last
+    while cycle>=first {
+        for e in t.notes {
+            let size=std.num.min(span-e.start,(DirectKernel.duration<V>(e)*RATE).to_u64())
+            if size==0 { continue }
+            let start=cycle*period.to_i64()+e.start.to_i64()
+            let end=start+size.to_i64()
+            if end<=0 || start>=frames.to_i64() { continue }
+            let kernel=DirectKernel.create<V>(e)
+            // The existing tape format folds up to two seconds of release
+            // onto its initial sample. Reconstruct only overlapping states.
+            if start<0 {
+                for i in 0..(-start).to_u64() { let _=kernel.tick(e,i,size) }
+            }
+            let id=b.notes.len()
+            b.notes.push(DirectNote<V> { event:e.clone(),cycle,start,end,frames:size,voice:move kernel })
+            let j=b.starts.len()
+            b.starts.push(id)
+            while j>0 && b.notes[b.starts[j-1]].start>start {
+                b.starts[j]=b.starts[j-1]
+                j-=1
+            }
+            b.starts[j]=id
+        }
+        cycle-=1
+    }
+    b.active=Vec.filled<u64>(b.notes.len(),0)
+    b
+}
+
+@inline fn DirectBank.sample<V: DirectKernel + std.Storable>(mut b: DirectBank<V>, frame: u64) -> f32 {
+    let at=frame.to_i64()
+    // Compact in place, preserving the deterministic summation order.
+    let keep:u64=0
+    for j in 0..b.count {
+        let id=b.active[j]
+        if b.notes[id].end>at { b.active[keep]=id; keep+=1 }
+    }
+    b.count=keep
+    while b.cursor<b.starts.len() && b.notes[b.starts[b.cursor]].start<=at {
+        let id=b.starts[b.cursor]
+        b.cursor+=1
+        if b.notes[id].end<=at { continue }
+        let j=b.count
+        b.count+=1
+        while j>0 && b.active[j-1]>id { b.active[j]=b.active[j-1]; j-=1 }
+        b.active[j]=id
+    }
+    let output:f32=0.0
+    let layer:f32=0.0
+    let cycle=0i64
+    for j in 0..b.count {
+        let id=b.active[j]
+        let take=b.notes[id].cycle
+        if j>0 && take!=cycle { output+=layer; layer=0.0 }
+        cycle=take
+        layer+=b.notes[id].sample(frame)
+    }
+    output+layer
+}
+
+/// Only patches whose existing physical model has been ported to the
+/// incremental interface are admitted. A new patch must pass equivalence
+/// and deadline tests before this list can grow.
+pub fn realtime_supports(p: Patch) -> bool {
+    p==.Brass || p==.DoubleBass || p==.Motor || p==.CarHorn || p==.Tenor
+}
+
+pub fn realtime_mask(s: Score) -> u32 {
+    let mask=0u32
+    for i in 0..s.tracks.len() {
+        if realtime_supports(s.tracks[i].patch) && s.tracks[i].effects.stages.is_empty() {
+            mask|=1u32<<i.to_u32()
+        }
+    }
+    mask
+}
+
+struct DirectLane {
+    index:u64, patch:Patch, period:u64, cutoff:u64,
+    left:f32, right:f32, send:f32, levels:Vec<f32>,
+    horns:DirectBank<HornVoice> = DirectBank<HornVoice> {},
+    bass:DirectBank<UprightVoice> = DirectBank<UprightVoice> {},
+    motor:DirectBank<MotorVoice> = DirectBank<MotorVoice> {},
+    car:DirectBank<CarHornVoice> = DirectBank<CarHornVoice> {},
+    tenor:DirectBank<TenorVoice> = DirectBank<TenorVoice> {}
+}
+
+fn direct_lane(t: Track, index:u64, s:Score) -> DirectLane {
+    let levels:Vec<f32>=[]
+    for bar in 0..s.bars { levels.push(t.level_at(bar)) }
+    let v=DirectLane {
+        index,patch:t.patch,period:t.period,cutoff:t.cutoff,
+        left:(t.gain*(0.5-0.5*t.pan).sqrt()).to_f32(),
+        right:(t.gain*(0.5+0.5*t.pan).sqrt()).to_f32(),
+        send:(t.gain*t.send).to_f32(),levels:move levels
+    }
+    if t.patch==.Brass { v.horns=direct_bank<HornVoice>(t,s.frames()) }
+    if t.patch==.DoubleBass { v.bass=direct_bank<UprightVoice>(t,s.frames()) }
+    if t.patch==.Motor { v.motor=direct_bank<MotorVoice>(t,s.frames()) }
+    if t.patch==.CarHorn { v.car=direct_bank<CarHornVoice>(t,s.frames()) }
+    if t.patch==.Tenor { v.tenor=direct_bank<TenorVoice>(t,s.frames()) }
+    v
+}
+
+@inline fn DirectLane.sample(mut v:DirectLane,frame:u64,frames:u64)->f32 {
+    let y=match v.patch {
+        .Brass => v.horns.sample(frame)
+        .DoubleBass => v.bass.sample(frame)
+        .Motor => v.motor.sample(frame)
+        .CarHorn => v.car.sample(frame)
+        .Tenor => v.tenor.sample(frame)
+        _ => 0.0f32
+    }
+    if v.period==0 && frames-frame<=1440 {
+        y*= (frames-frame-1).to_f32()/std.num.min(frames,1440u64).to_f32()
+    }
+    y
+}
+
+/// This is signal-processing memory (short feedback delays and filters),
+/// not cached output. Its size is fixed independently of song length.
+struct DirectBus {
+    left:[f32;2161]=[0.0;2161],right:[f32;2767]=[0.0;2767],slap:[f32;5693]=[0.0;5693],
+    a:f32=0.0,b:f32=0.0,dc_l:f32=0.0,dc_r:f32=0.0,
+    low_l:f32=0.0,low_r:f32=0.0,mid:f32=0.0
+}
+
+@inline fn DirectBus.sample(mut v:DirectBus, i:u64,n:u64,l:f32,r:f32,dry:f32,drive:f32,color:f32)->(f32,f32) {
+    let slap=v.slap[i%5693]*0.44
+    v.slap[i%5693]=dry
+    v.a+=0.36*(v.left[i%2161]-v.a)
+    v.b+=0.41*(v.right[i%2767]-v.b)
+    v.left[i%2161]=dry+0.47*v.b+0.23*v.a
+    v.right[i%2767]=dry+0.52*v.a-0.25*v.b
+    let a=l+v.a*0.59+slap
+    let b=r+v.b*0.59+slap*0.74
+    if color>0.0 {
+        v.low_l+=0.63*(a-v.low_l)
+        v.low_r+=0.63*(b-v.low_r)
+        v.mid+=0.077*(0.5*(v.low_l+v.low_r)-v.mid)
+        a+=color*(v.low_l-a+0.065*v.mid)
+        b+=color*(v.low_r-b+0.065*v.mid)
+    }
+    v.dc_l+=0.0019*(a-v.dc_l)
+    v.dc_r+=0.0019*(b-v.dc_r)
+    let fade=std.f32.min(1.0,(n-i-1).to_f32()/2400.0)
+    (master((a-v.dc_l)*drive)*fade,master((b-v.dc_r)*drive)*fade)
+}
+
+/// Stateful clock, voices and mixer. Calling with arbitrary block lengths
+/// must produce the same samples as one contiguous uninterrupted call.
+pub struct Realtime {
+    lanes:Vec<DirectLane>,
+    ends:Vec<u64>,
+    frame:u64=0,bar:u64=0,frames:u64,enabled:u32,
+    drive:f32,color:f32,bus:DirectBus=DirectBus {}
+}
+
+pub fn Realtime.open(s:Score,enabled:u32)->Option<Realtime> {
+    if enabled & realtime_mask(s)!=enabled || !s.effects.stages.is_empty() || s.sound_room.is_some() { return .None }
+    let lanes:Vec<DirectLane>=[]
+    for i in 0..s.tracks.len() {
+        if enabled & (1u32<<i.to_u32())!=0 { lanes.push(direct_lane(s.tracks[i],i,s)) }
+    }
+    let ends:Vec<u64>=[]
+    for bar in 0..s.bars { ends.push(bar_frame(s,bar+1)) }
+    .Some(Realtime { lanes:move lanes,ends:move ends,frames:s.frames(),enabled,drive:s.master.to_f32(),color:ramp(s.warmth).to_f32() })
+}
+
+pub fn Realtime.position(s:Realtime)->u64 { s.frame }
+pub fn Realtime.length(s:Realtime)->u64 { s.frames }
+
+@inline fn Realtime.sample(mut s:Realtime,mask:u32)->(f32,f32) {
+    if s.frame>=s.frames { return (0.0,0.0) }
+    while s.frame>=s.ends[s.bar] { s.bar+=1 }
+    let l:f32=0.0;let r:f32=0.0;let send:f32=0.0
+    for lane in mut s.lanes {
+        // Muted instruments keep their physical state advancing.
+        let raw=lane.sample(s.frame,s.frames)
+        if mask & (1u32<<lane.index.to_u32())==0 { continue }
+        let now=lane.levels[s.bar]
+        let next=if s.bar+1<lane.levels.len() { lane.levels[s.bar+1] } else { now }
+        if now==0.0 && next==0.0 { continue }
+        let x=raw*channel_gain(now,next,s.ends[s.bar]-s.frame)*tail_gain(lane.cutoff,s.frame)
+        l+=lane.left*x; r+=lane.right*x; send+=lane.send*x
+    }
+    let pair=s.bus.sample(s.frame,s.frames,l,r,send,s.drive,s.color)
+    s.frame+=1
+    pair
+}
+
+@budget(max_heap_allocs: 0)
+pub fn Realtime.process(mut s:Realtime,mask:u32,mut left:[f32],mut right:[f32]) {
+    assert left.len()==right.len()
+    for i in 0..left.len() {
+        let (l,r)=s.sample(mask)
+        left[i]=l
+        right[i]=r
+    }
+}
+
+/// Advance physical state without retaining generated audio. A host may
+/// clone a checkpoint on its non-audio thread and use this to finish a seek.
+@budget(max_heap_allocs: 0)
+pub fn Realtime.advance(mut s:Realtime,mask:u32,to:u64) {
+    assert to>=s.frame && to<=s.frames
+    while s.frame<to { let _=s.sample(mask) }
+}
