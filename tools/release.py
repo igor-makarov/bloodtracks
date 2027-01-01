@@ -1,7 +1,9 @@
 """Publish an atomic revision marker after a successful local build."""
 from hashlib import sha256
 from pathlib import Path
+import gzip
 import json
+import os
 
 dist = Path('dist')
 # Both URLs work on a fresh visit. In-page navigation keeps the audio graph alive.
@@ -32,3 +34,45 @@ marker = dist/'release.tmp'
 marker.write_text(json.dumps(release)+'\n')
 marker.replace(dist/'release.json')
 print('Published local revision',release['id'][:12])
+
+if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
+    alternate = dist/'comparison'
+    alternate.mkdir(exist_ok=True)
+    html = home.replace('<!-- studio -->',studio).replace(
+        'data-page="home"', 'data-page="studio" data-variant="comparison"')
+    # Cross-engine navigation must reload, while the original home/studio
+    # links still share a single transport.
+    html = html.replace(' data-route', '').replace(
+        '<title>Bloodtracks</title>', '<title>Blood Sound comparison · Bloodtracks</title>').replace(
+        'data-original aria-current="page"', 'data-original').replace(
+        'data-comparison>Blood Sound', 'data-comparison aria-current="page">Blood Sound').replace(
+        'Same score, alternate instruments.',
+        'Blood Sound brass, bass, tenor sax and jazz drums. Original piano, guitar, voices and car effects.')
+    (alternate/'index.html').write_text(html)
+    sources['profile'] = Path('examples/profiles/comparison.blood').read_text()
+    (alternate/'sources.json').write_text(json.dumps(sources,ensure_ascii=False,separators=(',',':')))
+    # The large upstream catalog is compressed and split into content-addressed
+    # chunks. Only the comparison downloads it; hot reload validates each piece
+    # and the complete decompressed wasm before replacing a running session.
+    raw = Path('build/comparison-engine.wasm').read_bytes()
+    packed = gzip.compress(raw,compresslevel=6,mtime=0)
+    parts = []
+    for start in range(0,len(packed),1024*1024):
+        data = packed[start:start+1024*1024]
+        digest = sha256(data).hexdigest()
+        name = 'engine-'+digest[:24]+'.bin'
+        (alternate/name).write_bytes(data)
+        parts.append(dict(name=name,hash=digest))
+    comparison = {name: release[name] for name in ('a2.btv','e3.btv','a3.btv')}
+    comparison['sources.json'] = sha256((alternate/'sources.json').read_bytes()).hexdigest()
+    comparison['engine.wasm'] = sha256(raw).hexdigest()
+    comparison['engine_parts'] = parts
+    comparison['id'] = sha256(json.dumps(comparison,sort_keys=True).encode()).hexdigest()
+    marker = alternate/'release.tmp'
+    marker.write_text(json.dumps(comparison)+'\n')
+    marker.replace(alternate/'release.json')
+    # Don't upload obsolete catalog chunks. A tab holding the old manifest
+    # can retry against the new manifest rather than load mismatched code.
+    for p in alternate.glob('engine-*.bin'):
+        if p.name not in {part['name'] for part in parts}: p.unlink()
+    print('Published comparison',comparison['id'][:12],f'({len(packed):,} compressed bytes)')

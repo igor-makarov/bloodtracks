@@ -10,7 +10,7 @@ async function run(){
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     page.on('console',e=>{if(e.type()==='error') errors.push(e.text())});
-    page.setDefaultTimeout(40000);
+    page.setDefaultTimeout(Number(process.env.PLAYER_TIMEOUT||40000));
     await page.goto(process.argv[2]||'http://127.0.0.1:8776/studio/');
     const ready=()=>page.waitForSelector('#wav:enabled');
     const $=s=>page.locator(s);
@@ -24,6 +24,12 @@ async function run(){
     const lanes=await $('.track').count();
     assert(lanes>1);
     assert.equal(await $('.lane').count(),lanes);
+    const comparison=await page.locator('body').getAttribute('data-variant')==='comparison';
+    if(comparison){
+      assert.equal(await $('.take-nav [aria-current=page]').textContent(),'Blood Sound');
+      assert.equal(await $('.label[title*="Blood Sound:"]').count(),7);
+      assert.equal(await $('.take-nav [data-original]').getAttribute('href'),'/studio/');
+    }
     await $('#toggle').click();
     await page.waitForFunction(()=>document.querySelector('#current').textContent!=='0:00');
     await $('#loop').click();
@@ -54,6 +60,10 @@ async function run(){
     await $('.label').first().click();
     await page.waitForSelector('#listing .selected');
     await shot('code');
+    if(comparison){
+      await $('#file').selectOption('profile');
+      await page.waitForFunction(()=>document.querySelector('#listing').textContent.includes('brass_section'));
+    }
     await $('#file').selectOption('voice');
     await page.waitForFunction(()=>document.querySelector('#listing').textContent.includes('fn sing('));
     await $('#file').selectOption('tenor');

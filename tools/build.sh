@@ -13,5 +13,8 @@ elif ! python3 tools/singers.py; then
   python3 tools/singers.py --source "$BLOODTRACKS_SINGERS"
 fi
 blood --frozen build demo.main --release --target wasm32-unknown-unknown --emit cdylib -o build/engine.wasm
+if [[ ${BLOODTRACKS_BUILD_COMPARISON:-1} == 1 ]]; then
+  ./tools/build-comparison.sh
+fi
 cp build/engine.wasm web/brackaday/assets/*.btv web/*.{woff2,mjs,css,svg} web/brackaday/roadster.svg licenses/*.txt dist/
 python3 tools/release.py

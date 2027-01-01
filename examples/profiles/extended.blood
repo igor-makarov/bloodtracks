@@ -1,6 +1,8 @@
 /// Extended player profile: all blood-sound engines, same host/stem ABI.
 namespace demo
 
+pub fn render_score() -> bloodtracks.Score { compose() }
+
 pub fn render_lane(s: bloodtracks.Score, lane: u64, mut dst: [f32], bank: [u8]) {
     bloodtracks.render_with_bank(s,lane,mut dst,bank)
 }

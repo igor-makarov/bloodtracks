@@ -25,7 +25,7 @@ lines[a],lines[b] = lines[b],lines[a]
 p.write_text('\n'.join(lines)+'\n')
 PY
   export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$work/.cache}"
-  ./tools/build.sh
+  BLOODTRACKS_BUILD_COMPARISON=0 ./tools/build.sh
 )
 node tools/live.cjs "$other/dist"
 node tools/landing.cjs "$other/dist"

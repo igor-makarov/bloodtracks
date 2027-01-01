@@ -1,6 +1,8 @@
 /// Lean player profile: no references to the extended instrument renderer.
 namespace demo
 
+pub fn render_score() -> bloodtracks.Score { compose() }
+
 pub fn render_lane(s: bloodtracks.Score, lane: u64, mut dst: [f32], bank: [u8]) {
     bloodtracks.render_legacy_with_bank(s,lane,mut dst,bank)
 }

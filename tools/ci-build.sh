@@ -65,6 +65,9 @@ mkdir -p "$BLOOD_CACHE_DIR"
 # Test the engine and the exact score/renderer uploaded to production.
 blood --frozen test bloodtracks --release
 blood --frozen test demo --release
-./tools/build.sh
+BLOODTRACKS_COMPARISON_NATIVE=1 ./tools/build.sh
 ./build/bloodtracks render build/mix.wav
 VERIFY_ALL_STEMS=1 node tools/verify.mjs build/mix.wav
+
+./build/comparison-native render build/comparison-mix.wav
+node tools/verify-comparison.mjs build/comparison-mix.wav

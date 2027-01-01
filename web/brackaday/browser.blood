@@ -16,7 +16,7 @@ struct View {
 /// Read-only transport metadata serialized in memory. It is never an input.
 @export("bt_view")
 pub fn view_data(mut dst: [u8]) -> u32 {
-    let s = compose()
+    let s = render_score()
     let v = View { title: s.title.clone(), credit: s.credit.clone(), bpm: s.bpm, beats: s.beats, bars: s.bars,
         frames: s.frames(), rate: bloodtracks.RATE.to_u64(), tracks: [], sections: [] }
     for t in s.tracks {
@@ -52,7 +52,7 @@ pub fn view_data(mut dst: [u8]) -> u32 {
 
 @export("bt_track")
 pub fn track_data(id: u32, mut dst: [f32], mut preview: [f32], bank: [u8]) -> u32 {
-    let s = compose()
+    let s = render_score()
     if id.to_u64() >= s.tracks.len() || dst.len()!=s.frames_on(id.to_u64()) { return 0u32 }
     render_lane(s, id.to_u64(), mut dst, bank)
     bloodtracks.timeline_peaks(s,id.to_u64(),dst,mut preview)
@@ -61,7 +61,7 @@ pub fn track_data(id: u32, mut dst: [f32], mut preview: [f32], bank: [u8]) -> u3
 
 @export("bt_mix")
 pub fn mix_data(src: [f32], mask: u32, mut dst: [f32]) -> u32 {
-    let s = compose()
+    let s = render_score()
     if src.len()!=s.storage() || dst.len()!=s.frames()*3 { return 0u32 }
     mix_lanes(s,src,mask,mut dst)
     1u32
@@ -69,7 +69,7 @@ pub fn mix_data(src: [f32], mask: u32, mut dst: [f32]) -> u32 {
 
 @export("bt_wav")
 pub fn wav_data(src: [f32], mut dst: [u8]) -> u32 {
-    let n = compose().frames()
+    let n = render_score().frames()
     if src.len()<n*2 || dst.len()<n*4+44 { return 0u32 }
     let bytes = bloodtracks.wav(src,n)
     for i in 0..bytes.len() { dst[i] = bytes[i] }

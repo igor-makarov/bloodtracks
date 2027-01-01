@@ -16,6 +16,7 @@ const icons={
   Default:'M3 10v4m4-9v14m5-12v10m5-13v16m4-10v4'
 };
 Object.assign(icons,{Piano:icons.Clav,DoubleBass:icons.Bass,Guitar:'M12 7l5-5 3 3-5 5c2 4-2 5-3 7s-2 5-6 4c-3-1-5-4-4-7s4-2 5-5c1-2 3-3 5-2Zm-3 6a2 2 0 1 0 4 0 2 2 0 0 0-4 0Zm-3 3 2 2m5-7 6-6',Speech:icons.Lead,Gang:icons.Choir,Stomp:icons.Kick,Slack:icons.Snare,Jingle:icons.Hat});
+Object.assign(icons,{brass_section:icons.Brass,upright_bass:icons.Bass,tenor_sax:icons.Tenor,kick:icons.Kick,snare:icons.Snare,hat_closed:icons.Hat,crash:icons.Hat});
 function el(type,cls,text){
   const node=document.createElement(type);
   node.className=cls;
@@ -85,7 +86,7 @@ export function display(x,score,monitor,openCode){
     const label=el('button','label','');
     label.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+(icons[patch.split('.').pop()]||icons.Default)+'"/></svg>';
     label.append(el('span','',name));
-    label.title='View '+name+' source';
+    label.title='View '+name+' source'+(!patch.startsWith('Patch.')?' · Blood Sound: '+patch:'');
     label.onclick=()=>openCode(name);
     row.append(label);
     function control(action){

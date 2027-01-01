@@ -1,0 +1,41 @@
+/// Alternate Brackaday renderer: same score, only seven instrument models change.
+namespace demo
+
+pub fn render_score() -> bloodtracks.Score {
+    let s = compose()
+    s.credit = "${s.credit} · Blood Sound"
+    for i in 0..s.tracks.len() {
+        let patch = s.tracks[i].patch
+        let id = match patch {
+            .Brass => "brass_section"
+            .DoubleBass => "upright_bass"
+            .Tenor => "tenor_sax"
+            _ => ""
+        }
+        if id != "" {
+            s.tracks[i].patch = .Sound
+            s.tracks[i].sound.id = id
+        }
+        if patch==.Stomp || patch==.Slack || patch==.Hat || patch==.Crash {
+            let piece: sounds.DrumPiece = match patch {
+                .Stomp => .Kick
+                .Slack => .Snare
+                .Hat => .HatClosed
+                _ => .Crash
+            }
+            s.tracks[i].patch = .SoundDrum
+            s.tracks[i].sound.drums.style = .JazzStick
+            s.tracks[i].sound.piece = piece
+            s.tracks[i].sound.id = piece.name()
+        }
+    }
+    s
+}
+
+pub fn render_lane(s: bloodtracks.Score, lane: u64, mut dst: [f32], bank: [u8]) {
+    bloodtracks.render_with_bank(s,lane,mut dst,bank)
+}
+
+pub fn mix_lanes(s: bloodtracks.Score, stems: [f32], mask: u32, mut bus: [f32]) {
+    bloodtracks.mix(s,stems,mask,mut bus)
+}

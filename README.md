@@ -11,6 +11,14 @@ Bloodtracks is a code-first music workstation written in [Blood](https://blood-l
 - [web/brackaday/](web/brackaday) is the website's demo package. It depends on the engine and owns the composition, lyrics, samples, artwork, song tests and native and WebAssembly entry points.
 - [tools/](tools) builds and checks the demo, watches for edits and runs browser tests.
 
+## Compare instrument engines
+
+[Original Brackaday](https://bloodtracks.thedarkchef.workers.dev/studio/) · [Blood Sound comparison](https://bloodtracks.thedarkchef.workers.dev/comparison/)
+
+Both pages play the same Blood score, with the same notes, timing, track levels, panning and mixer. The alternate profile substitutes Blood Sound's brass section, upright bass, tenor sax and Jazz Stick kick, snare, hi-hat and crash. Caller, crowd, period spinet, Telecaster/amp, starter and car horn retain the original synthesis. Use solo and mute to compare a single part, or download each mix as WAV. Blood Sound's library includes modeled instruments and measured drum data; it is not an exclusively physical renderer.
+
+The standard build compiles both profiles and publishes separate release manifests. The original remains lean; the alternate downloads the compressed catalog only when opened. Each profile follows the same authored score on hot reload. Use `BLOODTRACKS_BUILD_COMPARISON=0 ./tools/build.sh` for original-only local work. The comparison profile lives in [examples/profiles/comparison.blood](examples/profiles/comparison.blood). For native verification, build with `BLOODTRACKS_COMPARISON_NATIVE=1 ./tools/build.sh`. Run `./build/comparison-native render build/comparison-mix.wav` then `node tools/verify-comparison.mjs build/comparison-mix.wav` to confirm that all authored timing and the six retained stems agree, that the replacements produce sound, and that native and browser WAV agree.
+
 ## Website demo
 
 **Brackaday! · Take 19** is an original two-minute hot-rod parody in 72 bars at 144 BPM. A salesman in a chrome-plated heap speaks fluent imaginary American. He calls it a Coupe de Voom. The crowd can hear the engine. All thirteen tracks, including the sputtering starter, are played by Blood in the browser. The caller sings over the band and two voices answer him an octave apart.

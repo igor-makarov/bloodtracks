@@ -172,3 +172,14 @@ nav .github{border-left:1px solid #363636;padding-left:24px}
  .invite #listen:after,.needs-sound #mini-sound:after,.needs-sound #sound:after{animation:none}
  .sticker{animation:none}
 }
+
+.comparison-link{display:inline-block;margin-top:14px;color:var(--cream);font-size:13px;text-decoration:underline;text-underline-offset:4px}
+.comparison-link:hover{color:var(--accent)}
+.take-nav{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:10px 0;font-size:12px}
+.take-nav a{padding:6px 12px;border:1px solid #3b3939;border-radius:4px;color:#bbb}
+.take-nav a[aria-current=page]{border-color:var(--accent);color:var(--cream)}
+.take-description{color:#aaa;font-size:11px}
+[data-variant=comparison] .take-description{flex:1;min-width:170px}
+@media(max-width:600px){.comparison-link{font-size:12px;margin-top:9px}.take-nav{gap:8px}.take-description{line-height:1.4}}
+.take-nav{height:auto;min-height:44px}
+@media(max-width:768px){.comparison-link{grid-row:5;justify-self:start;margin-top:-12px}}

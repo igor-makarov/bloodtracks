@@ -334,8 +334,8 @@ function route(event){
   if(marker&&enteringSection) history.replaceState(null,'','/studio/'+location.hash);
   const currentPage=document.body.dataset.page;
   currentURL=location.href;
-  document.body.dataset.page=location.pathname.startsWith('/studio')?'studio':'home';
-  document.title=studio()?(score?.title||'Track viewer')+' · Bloodtracks':'Bloodtracks';
+  document.body.dataset.page=(/^\/(studio|comparison)(\/|$)/.test(location.pathname))?'studio':'home';
+  document.title=studio()?(score?.title||'Track viewer')+(document.body.dataset.variant==='comparison'?' · Blood Sound':'')+' · Bloodtracks':'Bloodtracks';
   if(studio()) openViewer();
   // Returning to a previously opened section via Back must not rewind it.
   const returning=!enteringSection&&event?.type==='popstate'&&currentPage!==document.body.dataset.page;
@@ -376,7 +376,7 @@ function bindView(next){
   $('total').textContent=$('end').textContent=clock(duration);
   all=(1<<score.tracks.length)-1;
   if(studio()){
-    document.title=score.title+' · Bloodtracks';
+    document.title=score.title+(document.body.dataset.variant==='comparison'?' · Blood Sound':'')+' · Bloodtracks';
     openViewer();
   }
   words.length=0;

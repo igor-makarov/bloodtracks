@@ -4,7 +4,7 @@ namespace demo
 fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
     let name = if args.is_empty() { "inspect" } else { args[0].clone() }
     if name=="casting" {
-        let s=compose()
+        let s=render_score()
         for lane in 0..s.tracks.len() {
             let role=s.tracks[lane].patch
             if role!=.Speech && role!=.Gang { continue }
@@ -42,7 +42,7 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
         return 0u8
     }
     if name == "dictionary" {
-        let score = compose()
+        let score = render_score()
         for word in score.readings {
             std.sys.Stdio.write_out("${word.cast}\t${word.label}\t${word.sounds}\n")?
         }
@@ -52,7 +52,7 @@ fn command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std
         std.sys.Stdio.eprintln("Usage: bloodtracks inspect | casting | dictionary | check | render [mix.wav]")
         return 2u8
     }
-    let s = compose()
+    let s = render_score()
     let n = s.frames()
     std.sys.Stdio.write_out("${s.title} / ${s.bpm} BPM / ${s.bars} bars / ${n} frames at 48000 Hz\n")?
     for t in s.tracks {
