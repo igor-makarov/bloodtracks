@@ -1,7 +1,6 @@
 // Check the actual Blood scheduler, including tempi with fractional bar
 // lengths. Optional native WAV checks every stereo sample for a whole take.
 import {readFileSync} from 'node:fs';
-import {gunzipSync} from 'node:zlib';
 import assert from 'node:assert/strict';
 import {openEngine,channels} from '../web/rt-stream.mjs';
 import {readScore} from '../web/engine.mjs';
@@ -39,11 +38,9 @@ if(process.argv[2]){
   const wav=readFileSync(process.argv[2]);
   const n=x.bt_tempo_frames(bpm);
   assert.equal(wav.length,44+4*n);
-  const hash=layout.tempos?.[bpm];
-  const seed=hash?Uint8Array.from(gunzipSync(readFileSync('dist/rt-tempo/'+hash+'.bin'))).buffer:null;
   const bank=Uint8Array.from(Buffer.concat(['a2','e3','a3'].map(t=>readFileSync('dist/'+t+'.btv')))).buffer;
   const parts=layout.groups.map(g=>{
-    const engine=openEngine(module,g.mask,0,g.sources?bank:null,seed,true,bpm);
+    const engine=openEngine(module,g.mask,0,g.sources?bank:null,null,true,bpm);
     const ids=channels(g.mask),size=ids.length*128;
     const p=engine.x.blood_alloc(size*4,16);
     return {...engine,ids,size,p,rows:ids.map((_,i)=>new Float32Array(engine.x.memory.buffer,p+512*i,128))};

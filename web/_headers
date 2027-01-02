@@ -23,8 +23,6 @@
   Cache-Control: public, max-age=3600
 /comparison/sources.json
   Cache-Control: public, max-age=3600
-/rt-tempo/*
-  Cache-Control: public, max-age=31536000, immutable
 /rt-seek/*
   Cache-Control: public, max-age=31536000, immutable
 /comparison/engine-*.bin

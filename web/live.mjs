@@ -21,7 +21,7 @@ async function asset(name,hash,priority,retry=false){
     if(!retry)return asset(name,hash,priority,true);
     throw Error('Deployment in progress');
   }
-  if(!name.startsWith('rt-seek/')&&!name.startsWith('rt-tempo/'))fingerprints.set(name,{hash,data});
+  if(!name.startsWith('rt-seek/'))fingerprints.set(name,{hash,data});
   return data;
 }
 async function engineBytes(base,manifest){
@@ -53,21 +53,12 @@ function realTime(next,bytes,voices,module,[meta,seed,bins,hits],drums){
   const responses=layout.groups.map(g=>g.responses==='rt-strikes.bin'?shared(hits):null);
   const kit=layout.groups.findIndex(g=>g.responses==='rt-drums.bin');
   if(kit!==-1)drums.then(table=>{responses[kit]=table});
-  next.rt={layout,module,bpm:score.bpm,bank:voices,seed,peaks,bytes,responses,
-    async initialState(bpm){
-      const hash=layout.tempos?.[bpm];
-      if(!hash)return null;
-      const data=await asset('rt-tempo/'+hash+'.bin',hash);
-      const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
-      return new Response(stream).arrayBuffer();
-    },
-    async load(index){
-      const hash=layout.seek.hashes[index];
-      const data=await asset('rt-seek/'+hash+'.bin',hash);
-      const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
-      return unpack(await new Response(stream).arrayBuffer(),layout.groups.length+1);
-    }
-  };
+  next.rt={layout,module,bpm:score.bpm,bank:voices,seed,peaks,bytes,responses,async load(index){
+    const hash=layout.seek.hashes[index];
+    const data=await asset('rt-seek/'+hash+'.bin',hash);
+    const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
+    return unpack(await new Response(stream).arrayBuffer(),layout.groups.length+1);
+  }};
 }
 
 export function follow({prepare,maskFor,install,installRealtime,progress,failed}){

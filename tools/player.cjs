@@ -15,6 +15,8 @@ async function run(){
     const ready=()=>page.waitForSelector('#wav:enabled');
     const $=s=>page.locator(s);
     await ready();
+    assert.equal(await $('#tempo-controls, #tempo, #bpm, #tempo-reset, #tempo-help, #slower, #faster').count(),0);
+    assert.match(await $('#meta span').first().textContent(),/^\d+ BPM$/);
     console.log('Ready',await page.locator('#end').textContent(),Math.round(await page.evaluate(()=>performance.now()))+'ms');
     const shots=process.env.SCREENSHOTS;
     const shot=async name=>{

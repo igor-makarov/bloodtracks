@@ -50,8 +50,7 @@ export function readScore(x){
   }
 }
 
-// The export worker receives the selected BPM at click time. Blood
-// schedules, synthesizes and mixes the whole score at that tempo.
+// Programmatic export at a specified tempo. The track viewer uses the score as written.
 export async function scoreWav(bytes,voices,bpm,mask){
   const {instance:{exports:x}}=await WebAssembly.instantiate(bytes);
   x.__wasm_call_ctors();

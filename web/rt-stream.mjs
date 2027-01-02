@@ -21,9 +21,6 @@ export function makeStream({mask,due},slots=SLOTS,origin=0){
 }
 // The user interface can read the consumer position without periodically
 // interrupting the audio thread with status requests and object creation.
-export function bufferedFrames(stream){
-  return Atomics.load(new Int32Array(stream.buffer,0,HEADER/4),WRITTEN)-stream.start;
-}
 export function streamClock(stream){
   const control=new Int32Array(stream.buffer,0,HEADER/4);
   return ()=>Atomics.load(control,READ);
