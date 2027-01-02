@@ -1,7 +1,7 @@
 // Compare the two render profiles, never two independently authored scores.
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {readFileSync} from 'node:fs';
+import {readFileSync,writeFileSync} from 'node:fs';
 import {openStudio} from '../web/engine.mjs';
 const replacements={
   'Brass':'brass_section','Bass':'upright_bass','Tenor sax':'tenor_sax',
@@ -33,7 +33,7 @@ async function render(path){
   assert(engine.mix(1).some(x=>x!==0));
   engine.mix(all);
   assert(wav.equals(Buffer.from(engine.wav())));
-  return {score:engine.score,rows,wav};
+  return {score:engine.score,rows,wav,engine:process.env.RT_MIXED_REFERENCE?engine:null};
 }
 const a=await render('dist/engine.wasm');
 const b=await render('build/comparison-engine.wasm');
@@ -55,6 +55,16 @@ for(let i=0;i<a.rows.length;i++){
 }
 assert.equal(changed,Object.keys(replacements).length);
 assert.equal(retained,6);
+const reference=process.env.RT_MIXED_REFERENCE;
+if(reference){
+  // Assemble the oracle from already verified, independently rendered rows.
+  for(const name of ['Bass','Stomp','Tenor sax']){
+    const i=a.score.tracks.findIndex(t=>t.name===name);
+    a.engine.row(i).set(b.engine.row(i));
+  }
+  writeFileSync(reference+'.f32',a.engine.mix((1<<a.rows.length)-1));
+  writeFileSync(reference+'.wav',a.engine.wav());
+}
 if(process.argv[2]){
   // The native and WASM engines may round the final PCM by one LSB.
   const native=readFileSync(process.argv[2]);

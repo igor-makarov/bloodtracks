@@ -3,7 +3,7 @@
 import {openEngine,channels} from './rt-stream.mjs';
 import {fillHistory,historyPlan,replay} from './rt-time.mjs';
 
-export async function history(release,frame,selection,live=false){
+export async function history(release,frame,selection,live=false,other=0){
   const {layout,load}=release;
   if(release.tempo){
     // The edited score has its own notes and circuit history. Rebuild a
@@ -12,15 +12,23 @@ export async function history(release,frame,selection,live=false){
     const inputs=new Float32Array(new SharedArrayBuffer(count*release.layout.tracks.length*4));
     return {base:frame-count,count,inputs,selection,fresh:true};
   }
-  const plan=historyPlan({layout,frame,selection,live});
+  // Only a complete preset can reuse its master checkpoint. A hybrid
+  // rebuilds the shared room with disjoint rows from both sets of workers.
+  const hybrid=!!other&&other!==release.available;
+  const plan=historyPlan({layout,frame,selection,live,hybrid});
   const interval=layout.seek.interval;
   const nearest=Math.floor(frame/interval)*interval;
   // Muted groups still need to be ready for an immediate unmute. Restore
   // their closest state without contributing to the longer mixer preroll.
-  const silent=live&&nearest>plan.base&&layout.groups.some(g=>!(g.mask&selection));
-  const [states,muted]=await Promise.all([plan.base?load(plan.base/interval-1):null,silent?load(nearest/interval-1):null]);
+  const silent=live&&nearest>plan.base&&(other||layout.groups.some(g=>!(g.mask&selection)));
+  const at=(fetch,base)=>base?fetch(base/interval-1):null;
+  const [states,muted,peer,quiet]=await Promise.all([
+    at(load,plan.base),silent?at(load,nearest):null,
+    other?at(release.peer.load,plan.base):null,other&&silent?at(release.peer.load,nearest):null
+  ]);
   plan.states=states;
-  if(silent)plan.silent={plan:{base:nearest,count:frame-nearest},states:muted};
+  plan.peer=peer;
+  if(silent)plan.silent={plan:{base:nearest,count:frame-nearest},states:muted,peer:quiet};
   return plan;
 }
 

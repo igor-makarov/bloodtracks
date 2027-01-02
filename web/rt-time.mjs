@@ -40,9 +40,9 @@ export function unpack(bytes,count){
 // Reconstruct the gap from a checkpoint to an arbitrary (even sub-quantum)
 // target on producer threads. Layout is block-planar including the last
 // short block. The transient input is released before normal playback.
-export function historyPlan({layout,frame,selection,live=true}){
+export function historyPlan({layout,frame,selection,live=true,hybrid=false}){
   const {interval}=layout.seek;
-  const full=selection===layout.mask;
+  const full=!hybrid&&selection===layout.mask;
   // A changed mask cannot inherit the full mix's feedback delay. Four
   // seconds of the selected inputs rebuild the room below the noise floor.
   const base=Math.floor(Math.max(0,frame-(full||!selection?0:4*48000))/interval)*interval;
@@ -60,6 +60,7 @@ export function fillHistory(engine,ids,p,plan,state){
     if(!inputs)continue;
     const start=pos*(inputs.length/count);
     for(let j=0;j<ids.length;j++){
+      if(plan.include!==undefined&&!(plan.include&(1<<ids[j])))continue;
       inputs.set(new Float32Array(x.memory.buffer,p+4*j*n,n),start+ids[j]*n);
     }
   }

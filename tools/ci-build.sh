@@ -71,6 +71,7 @@ BLOODTRACKS_BUNDLE=1 BLOODTRACKS_COMPARISON_NATIVE=1 ./tools/build.sh
 VERIFY_ALL_STEMS=1 node tools/verify.mjs build/mix.wav
 node tools/verify-realtime.mjs dist/engine.wasm
 node tools/verify-tempo.mjs
+node tools/verify-models.mjs
 node tools/full-realtime-oracle.mjs dist/engine.wasm dist/engine.wasm
 node tools/verify-stream.mjs dist/engine.wasm
 node tools/verify-seeks.mjs dist/engine.wasm

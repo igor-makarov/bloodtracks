@@ -1,3 +1,4 @@
+import {ModelMixer} from './rt-models.mjs';
 import {fillHistory,locate} from './rt-time.mjs';
 // A single producer per instrument group. The audio thread never waits, takes
 // locks, or allocates packet objects. The cursor is in absolute frames, so
@@ -98,7 +99,7 @@ export function produce({module,stream,length,seed,bank,history,state,instrument
       at+=QUANTUM;
       if(at>=length)Atomics.store(ctrl,ALLOCS,Number(x.bt_rt_allocs()-allocs));
       Atomics.store(ctrl,WRITTEN,at);
-      if(!announced && at>=start+required*QUANTUM){ready();announced=true}
+      if(!announced && at>=Math.max(start,read)+required*QUANTUM){ready();announced=true}
     }
     if(!announced)ready();
     x.blood_free(ptr,size*4);
@@ -115,6 +116,7 @@ export class StreamInput {
   constructor(stream,length){
     const {buffer,start,ids,slots}=stream;
     this.ctrl=new Int32Array(buffer,0,HEADER/4);
+    this.mask=stream.mask;
     this.start=start;
     this.length=length;
     this.spare=Infinity;
@@ -123,6 +125,11 @@ export class StreamInput {
     this.views=Array.from({length:slots},(_,slot)=>ids.map((_,j)=>
       new Float32Array(buffer,HEADER+4*(slot*ids.length+j)*QUANTUM,QUANTUM)));
   }
+  buffered(at){
+    const end=Atomics.load(this.ctrl,WRITTEN);
+    return !Atomics.load(this.ctrl,ERROR)&&(at<this.start||end>=Math.min(this.length,at+4096));
+  }
+  follow(at){Atomics.store(this.ctrl,READ,at+QUANTUM)}
   pull(at,dst){
     const c=this.ctrl;
     if(Atomics.load(c,ERROR))return false;
@@ -145,6 +152,7 @@ export class StreamInput {
 
 export class LiveMix {
   constructor({module,mask,bank,seed,length,streams=[],origin=0,bus,tempo}){
+    this.length=length;
     this.inputs=streams.map(stream=>new StreamInput(stream,length));
     const outside=streams.reduce((m,s)=>m|s.mask,0);
     const {x,handle}=openEngine(module,mask,outside,outside===mask?null:bank,outside===mask?null:seed,false,tempo);
@@ -166,6 +174,9 @@ export class LiveMix {
     this.underruns=0;
     this.fault=null;
   }
+  attach({streams,available,selected}){
+    this.models=new ModelMixer(this.size,available,streams.map(s=>new StreamInput(s,this.length)),selected);
+  }
   pull(mask,l,r){
     const n=l.length,x=this.x;
     if(n>this.capacity || (this.inputs.length && n!==QUANTUM)){
@@ -178,6 +189,11 @@ export class LiveMix {
         this.fault='Instrument group '+i+' missed its playback deadline at frame '+this.frame;
         return false;
       }
+    }
+    if(this.models&&!this.models.pull(this.frame,this.input)){
+      this.underruns++;
+      this.fault='Alternate instrument missed its playback deadline at frame '+this.frame;
+      return false;
     }
     const ok=this.inputs.length?
       x.bt_rt_mix_block(this.handle,mask,this.pIn,this.size,this.pL,n,this.pR,n):
@@ -193,11 +209,13 @@ export class LiveMix {
   minimumSpareMs(){
     let frames=Infinity;
     for(const stream of this.inputs)frames=Math.min(frames,stream.spare);
+    if(this.models)for(const s of this.models.inputs)frames=Math.min(frames,s.spare);
     return Number.isFinite(frames)?frames/48:null;
   }
   allocations(){
     let a=Number(this.x.bt_rt_allocs()-this.allocs);
     for(const s of this.inputs)a+=s.allocations();
+    if(this.models)for(const s of this.models.inputs)a+=s.allocations();
     return a;
   }
   close(){if(this.handle)this.x.bt_rt_close(this.handle);this.handle=0n}

@@ -1,4 +1,4 @@
-import {openStudio} from './engine.mjs';
+import {openStudio,exportMix} from './engine.mjs';
 let studio;
 function sendMix(mask) {
   const pcm=studio.mix(mask).slice();
@@ -17,10 +17,7 @@ function fail(e) { postMessage({type:'error',message:e.message||String(e)}) }
 onmessage=({data})=>{
   try{
     if(data.type==='export'){
-      openStudio(data.bytes,data.voices).then(session=>{
-        session.score.tracks.forEach((_,i)=>{if(data.mask&(1<<i))session.track(i)});
-        session.mix(data.mask);
-        const bytes=session.wav();
+      exportMix(data).then(bytes=>{
         postMessage({type:'wav',bytes,mask:data.mask},[bytes.buffer]);
       }).catch(fail);
     }

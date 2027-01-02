@@ -1,7 +1,8 @@
 import {display} from './display.mjs';
 import {viewCode,setSources} from './source.mjs';
 import {graph,nextBlock,retire,preload} from './rt-graph.mjs';
-import {follow} from './live.mjs';
+import {follow,loadPeer} from './live.mjs';
+import {modelControls} from './models.mjs';
 import {watchOutput} from './output.mjs';
 import {cue,advance,setMix} from './compact.mjs';
 
@@ -65,6 +66,46 @@ function ended(g){
   closeOutput(wait);
   paint();
 }
+function selectModels(other){
+  const rt=session.rt;
+  rt.other=other;
+  change++;
+  playing?.select();
+  upcoming?.select();
+  // Reconstruct a paused seek's room with the newly chosen instruments.
+  if(pending?.origin)prime(offset);
+  else pending?.select();
+  buffer.peaks=other===rt.available?rt.peer.peaks:rt.peaks;
+  setMix(buffer.peaks);
+}
+function attachModels(g){
+  if(!g?.release?.peer||!session.models)return;
+  const current=()=>g.release===session.rt&&[playing,pending,upcoming].includes(g);
+  const failed=e=>{
+    if(!current())return;
+    console.warn('Alternate instruments unavailable',e);
+    session.models.failed();
+  };
+  g.onUnavailable=failed;
+  g.attach().then(()=>{if(current()&&g.attached)session.models.ready()}).catch(failed);
+}
+function prepareModels(next){
+  const rt=next.rt;
+  if(!rt||!(next.manifest.comparison||next.manifest.original))return;
+  const load=async()=>{
+    try{
+      await loadPeer(next);
+      if(next!==session)return;
+      for(const g of [playing,pending,upcoming])attachModels(g);
+      if(!playing&&!pending)next.models.ready();
+    }catch(e){
+      if(next===session)next.models.failed();
+      console.warn('Alternate instruments unavailable',e);
+    }
+  };
+  next.models=modelControls(next,selectModels,load);
+  load();
+}
 function scheduleLoop(){
   cancelLoop();
   if(!loop||!playing?.release)return;
@@ -79,6 +120,7 @@ function scheduleLoop(){
     try{
       await g.ready;
       if(upcoming!==g||playing!==old)return;
+      attachModels(g);
       const when=old.endTime();
       if(when<ctx.currentTime){cancelLoop();return}
       g.play(output,when,mask,false,old.clock);
@@ -107,6 +149,7 @@ function prime(t){
   if(seeking)paint();
   g.ready.then(()=>{
     if(pending!==g)return;
+    attachModels(g);
     document.documentElement.dataset.audioReady='true';
     if(playing||queued)activate(g,playing?nextBlock(ctx.currentTime+.025):ctx.currentTime);
     else paint();
@@ -130,7 +173,7 @@ function assignRealtime(next,selection){
   if(next!==session)bindView(next);
   worker?.terminate();
   worker=null;
-  buffer={peaks:next.rt.peaks};
+  buffer={peaks:next.rt.other===next.rt.available?next.rt.peer.peaks:next.rt.peaks};
   setMix(buffer.peaks);
   ({muted,solo,mask}=selection);
   screen?.monitor(all,muted,solo);
@@ -148,6 +191,11 @@ async function installRealtime(next){
   }
   if(seeking||queued)throw Error('Transport is moving');
   const id=change,old=playing,selection=maskFor(next);
+  if(selection.other){
+    await loadPeer(next);
+    next.rt.other=selection.other&next.rt.available;
+    if(id!==change||playing!==old)throw Error('Mix changed during update');
+  }
   const oldMask=mask,rate=score.bpm/next.score.bpm;
   const when=old?nextBlock(ctx.currentTime+handoverLead):0;
   const elapsed=old?.release?old.origin/48000+when-old.when:old?when-origin:offset;
@@ -186,7 +234,8 @@ function exportRealtime(){
   const finish=()=>w.terminate();
   w.onerror=e=>{finish();fail(Error(e.message||'WAV export failed'))};
   w.onmessage=({data})=>{finish();accept(data)};
-  w.postMessage({type:'export',bytes:session.rt.bytes,voices:session.rt.bank,mask});
+  const {bytes,bank,peer,other}=session.rt;
+  w.postMessage({type:'export',bytes,voices:bank,mask,other,peer:other&mask?peer.bytes:null});
 }
 
 const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t)%60).padStart(2,'0');
@@ -320,9 +369,9 @@ function expectSound(){
   // Require a sustained signal across the meter window. Ignore rests,
   // the first attack after a seek and passages silent in the current mix.
   if(end<4||ctx.currentTime-playing.when<.1) return false;
-  if(session.rt&&mask!==all){
+  if(session.rt&&(mask!==all||session.rt.other)){
     const bin=Math.min(4095,Math.floor(position()/duration*4096));
-    return session.peaks.some((p,i)=>(mask&(1<<i))&&p[bin]>.001);
+    return session.peaks.some((p,i)=>(mask&(1<<i))&&(session.rt.other&(1<<i)?session.peerPeaks[i]:p)[bin]>.001);
   }
   for(let i=end-4;i<end;i++) if(!(buffer.peaks[i]>.001)) return false;
   return true;
@@ -582,6 +631,7 @@ function openViewer(){
   screen=session.screen=display(session.x,score,monitor,name=>viewCode(true,name));
   setSources(session.sources);
   session.peaks.forEach((data,i)=>screen.peaks(i,data));
+  prepareModels(session);
   if(buffer) screen.monitor(all,muted,solo);
 }
 function bindView(next){
@@ -625,7 +675,7 @@ function maskFor(next){
     return result;
   }
   const m=remap(muted),s=remap(solo);
-  return {muted:m,solo:s,mask:next.x.bt_monitor((1<<next.score.tracks.length)-1,m,s)};
+  return {muted:m,solo:s,other:remap(session?.rt?.other),mask:next.x.bt_monitor((1<<next.score.tracks.length)-1,m,s)};
 }
 function install(next,pcm,selection){
   // The previous output remains audible until all new samples are ready.

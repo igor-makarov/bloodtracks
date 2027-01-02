@@ -12,6 +12,7 @@ class BloodRealtime extends AudioWorkletProcessor {
     try{
       if(sampleRate!==48000)throw Error('The direct engine requires 48 kHz');
       this.mix=new LiveMix(options);
+      if(options.models)this.mix.attach(options.models);
       this.bpm=options.bpm;
       this.clock=options.clock;
       this.port.onmessage=({data})=>{
@@ -21,6 +22,8 @@ class BloodRealtime extends AudioWorkletProcessor {
           this.playing=true;
           this.notify=!!data.notify;
         }
+        if(data.type==='attach')this.mix.attach(data);
+        if(data.type==='select')this.mix.models?.select(data.bits,!this.playing);
         if(data.type==='pause')this.playing=false;
         if(data.type==='mask')this.mask=data.mask&options.mask;
         if(data.type==='status')this.report();

@@ -58,11 +58,47 @@ async function realTime(base,next,bytes,voices,module,[meta,seed,bins,hits,initi
   const kit=layout.groups.findIndex(g=>g.responses==='rt-drums.bin');
   if(kit!==-1)drums.then(table=>{responses[kit]=table});
   const entrances=initial?await states(initial,layout.groups.length):null;
-  next.rt={layout,module,bpm:score.bpm,bank:voices,seed:shared(seed),peaks,bytes,responses,entrances,async load(index){
+  next.rt={layout,other:0,module,bpm:score.bpm,bank:voices,seed:shared(seed),peaks,bytes,responses,entrances,async load(index){
     const hash=layout.seek.hashes[index];
     const data=await asset(base+'rt-seek/'+hash+'.bin',hash);
     return states(data,layout.groups.length+1);
   }};
+}
+
+const files=['rt-score.json','rt-state.bin','rt-peaks.bin','rt-strikes.bin','rt-entrances.bin'];
+const initialFiles=(base,manifest)=>Promise.all(files.map(n=>manifest[n]?asset(base+n,manifest[n]):null));
+const drumCache=(base,manifest)=>manifest['rt-drums.bin']
+  ?asset(base+'rt-drums.bin',manifest['rt-drums.bin'],'low').then(shared).catch(()=>null):Promise.resolve(null);
+
+// Both presets have the same score, voice bank and track order. Do not
+// combine checkpoints or tracks across a rolling deployment.
+export async function loadPeer(next){
+  const rt=next.rt;
+  if(rt.peer)return;
+  const base=next.comparison?'':'comparison/';
+  const manifest=await (await fetchFile('/'+base+'release.json')).json();
+  const [original,catalog]=next.comparison?[manifest,next.manifest]:[next.manifest,manifest];
+  if(catalog.original!==original.id||original.comparison!==catalog['engine.wasm'])
+    throw Error('Waiting for matching instruments');
+  const engine=engineBytes(base,manifest);
+  const drums=drumCache(base,manifest);
+  const [bytes,{instance:{exports:x},module},initial]=await Promise.all([
+    engine,engine.then(data=>WebAssembly.instantiate(data)),initialFiles(base,manifest)
+  ]);
+  x.__wasm_call_ctors();
+  const peer={x};
+  await realTime(base,peer,bytes,rt.bank,module,initial,drums);
+  const groups=(next.comparison?rt:peer.rt).layout.groups;
+  const available=groups.reduce((m,g)=>g.catalog?m|g.mask:m,0);
+  const a=next.score,b=peer.score;
+  if(!available||a.rate!==b.rate||a.frames!==b.frames||a.bpm!==b.bpm||
+     rt.layout.seek.interval!==peer.rt.layout.seek.interval||a.tracks.length!==b.tracks.length||
+     a.tracks.some(({name,patch,samples},i)=>name!==b.tracks[i].name||samples!==b.tracks[i].samples||
+       (patch!==b.tracks[i].patch)!==!!(available&(1<<i))))throw Error('Incompatible scores');
+  next.peerPeaks=peer.peaks;
+  next.peerScore=peer.score;
+  rt.available=available;
+  rt.peer=peer.rt;
 }
 
 export function follow({prepare,maskFor,install,installRealtime,progress,failed}){
@@ -86,23 +122,21 @@ export function follow({prepare,maskFor,install,installRealtime,progress,failed}
       progress(revision?'Updating score…':'Loading instruments…');
       const supported=manifest['rt-peaks.bin']&&crossOriginIsolated&&typeof SharedArrayBuffer==='function'
         &&typeof AudioWorkletNode==='function'&&typeof DecompressionStream==='function';
-      const files=['rt-score.json','rt-state.bin','rt-peaks.bin','rt-strikes.bin','rt-entrances.bin'];
       // Compile as soon as the verified engine arrives, in parallel with
       // the remaining downloads and voice bank assembly.
       const engine=engineBytes(base,manifest);
       // These hits start later. On a slow or unavailable connection the
       // drum worker computes them locally, exactly as it does for new hits.
-      const drums=supported&&manifest['rt-drums.bin']
-        ?asset(base+'rt-drums.bin',manifest['rt-drums.bin'],'low').then(shared).catch(()=>null):Promise.resolve(null);
+      const drums=supported?drumCache(base,manifest):null;
       const [bytes,{instance:{exports:x},module},text,initial,voices]=await Promise.all([
         engine,engine.then(data=>WebAssembly.instantiate(data)),asset(base+'sources.json',manifest['sources.json']),
-        supported?Promise.all(files.map(n=>manifest[n]?asset(base+n,manifest[n]):null)):null,
+        supported?initialFiles(base,manifest):null,
         Promise.all(['a2.btv','e3.btv','a3.btv'].map(name=>asset(name,manifest[name])))
           .then(layers=>new Blob(layers).arrayBuffer())
       ]);
       const sources=JSON.parse(new TextDecoder().decode(text));
       x.__wasm_call_ctors();
-      const next={x,sources,peaks:[],id:manifest.id};
+      const next={x,sources,peaks:[],id:manifest.id,manifest,comparison:!!base};
       if(supported){
         await realTime(base,next,bytes,voices,module,initial,drums);
         await installRealtime(next);

@@ -69,6 +69,8 @@ files.extend(g['responses'] for g in layout.get('groups', []) if 'responses' in 
 if not layout.get('unavailable'):
     files.append('rt-peaks.bin')
 release = {name:sha256((dist/name).read_bytes()).hexdigest() for name in files}
+if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
+    release['comparison'] = sha256(Path('build/comparison-engine.wasm').read_bytes()).hexdigest()
 release['id'] = sha256(''.join(release.values()).encode()).hexdigest()
 # Embed transport labels and release hashes so the first navigation can
 # fetch instruments immediately without two successive manifest requests.
@@ -119,8 +121,8 @@ if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
     preview = with_preview(studio,module,alternate/'rt-peaks.bin')
     html = home.replace('<!-- studio -->',preview).replace(
         'data-page="home"', 'data-page="studio" data-variant="comparison"')
-    # Cross-engine navigation must reload, while the original home/studio
-    # links still share a single transport.
+    # The page selects the initial preset. Keep ordinary navigation as a
+    # fallback for browsers without live instrument switching.
     html = html.replace(' data-route', '').replace(
         '<title>Bloodtracks</title>', '<title>Blood Sound comparison · Bloodtracks</title>').replace(
         'data-original aria-current="page"', 'data-original').replace(
@@ -132,7 +134,7 @@ if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
     sources['player'] = Path('tools/sound/player.blood').read_text()
     (alternate/'sources.json').write_text(json.dumps(sources,ensure_ascii=False,separators=(',',':')))
     # The large upstream catalog is compressed and split into content-addressed
-    # chunks. Only the comparison downloads it; hot reload validates each piece
+    # chunks. The viewer fetches it on demand. Validate each piece
     # and the complete decompressed wasm before replacing a running session.
     raw = Path('build/comparison-engine.wasm').read_bytes()
     packed = gzip.compress(raw,compresslevel=6,mtime=0)
@@ -157,6 +159,7 @@ if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
     html = html.replace('<link rel="icon"', prefetch + '<link rel="icon"')
     comparison['engine.wasm'] = sha256(raw).hexdigest()
     comparison['engine_parts'] = parts
+    comparison['original'] = release['id']
     comparison['id'] = sha256(json.dumps(comparison,sort_keys=True).encode()).hexdigest()
     (alternate/'index.html').write_text(with_manifest(html, comparison))
     marker = alternate/'release.tmp'

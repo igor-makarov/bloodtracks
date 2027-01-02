@@ -61,3 +61,26 @@ export async function scoreWav(bytes,voices,bpm,mask){
   if(x.bt_score_wav(bpm,mask,bank,voices.byteLength,dst,size)!==size)throw Error('WAV export failed');
   return new Uint8Array(x.memory.buffer,dst,size).slice();
 }
+
+// One shared mix and encoder. Only allocate a single scratch row for the
+// second engine. The two releases use the same compact track layout.
+export async function exportMix({bytes,voices,mask,peer,other=0}){
+  const session=await openStudio(bytes,voices);
+  const tracks=session.score.tracks;
+  for(let i=0;i<tracks.length;i++)if(mask&~other&(1<<i))session.track(i);
+  if(mask&other){
+    const {instance:{exports:x}}=await WebAssembly.instantiate(peer);
+    x.__wasm_call_ctors();
+    const size=Math.max(...tracks.map((t,i)=>mask&other&(1<<i)?t.samples:0));
+    const row=x.blood_alloc(size*4,16),peaks=x.blood_alloc(4096*4,16);
+    if(!row||!peaks)throw Error('Not enough memory for alternate instruments');
+    for(let i=0;i<tracks.length;i++){
+      if(!(mask&other&(1<<i)))continue;
+      const n=tracks[i].samples;
+      if(!x.bt_track(i,row,n,peaks,4096,0,0))throw Error('Cannot render alternate instrument');
+      session.row(i).set(new Float32Array(x.memory.buffer,row,n));
+    }
+  }
+  session.mix(mask);
+  return session.wav();
+}

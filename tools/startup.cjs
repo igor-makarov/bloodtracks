@@ -46,11 +46,19 @@ const url=process.argv[2]||'http://127.0.0.1:8776/studio/';
     assert.equal(await $('.lane').count(),tracks.length);
     assert.equal(await $('#wav').isEnabled(),true);
     assert.deepEqual(modules,[]);
+    await page.unroute('**/release.json');
+    if(await $('.take-description button').count()){
+      await $('.take-description button').tap();
+      await page.waitForSelector('.model');
+      assert.equal(await $('.model').count(),7);
+      await $('[data-comparison]').tap();
+      assert.equal(await $('.model[aria-pressed=true]').count(),7);
+      assert.equal(await $('#state').textContent(),'Output muted');
+    }
     await $('#toggle').tap();
     console.log('First paint, muted playback, stalled waveform file, unavailable release.json and isolated player passed.');
 
     // Keep an instrument file unavailable until the first failure is visible.
-    await page.unroute('**/release.json');
     let offline=true;
     await page.route('**/a2.btv*',route=>offline?route.abort():route.continue());
     await page.reload({waitUntil:'domcontentloaded'});
