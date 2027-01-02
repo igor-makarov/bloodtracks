@@ -675,7 +675,7 @@ function prepare(next){
 }
 // Start the worklet module and first instrument worker while the
 // release downloads. The audio device stays suspended until a gesture.
-if(!document.body.dataset.variant&&crossOriginIsolated&&typeof AudioWorkletNode==='function'){
+if(crossOriginIsolated&&typeof AudioWorkletNode==='function'){
   try{preload(contextForPlayback())}catch{}
 }
 follow({

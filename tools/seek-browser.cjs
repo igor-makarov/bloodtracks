@@ -67,8 +67,10 @@ const assert=require('node:assert/strict');
     page.setDefaultTimeout(15000);
     await page.goto(process.argv[2]||'http://127.0.0.1:8776/');
     await page.waitForSelector('html[data-audio-ready]');
-    assert(!requests.some(s=>s.startsWith('/rt-seek/')),'Eager seek download');
-    await page.click('#listen');
+    const studio=await page.locator('#toggle').isVisible();
+    const play=studio?'#toggle':'#listen';
+    assert(!requests.some(s=>s.includes('/rt-seek/')),'Eager seek download');
+    await page.click(play);
     async function check(frame){
       await page.waitForFunction(at=>window.fault||captures.at(-1)?.origin===at,frame);
       const {samples,ms,error}=await page.evaluate(()=>({
@@ -95,16 +97,16 @@ const assert=require('node:assert/strict');
       await check(Math.round(time*48000));
       await page.waitForTimeout(250);
     }
-    await page.click('#listen');
+    await page.click(play);
     await page.evaluate(()=>{
       const range=document.getElementById('scrub');
       window.jump=performance.now();
       range.value=33.33;
       range.dispatchEvent(new Event('input'));
     });
-    await page.click('#listen');
+    await page.click(play);
     await check(1599840);
-    await page.click('.primary');
+    if(!studio)await page.click('.primary');
     await page.click('#loop');
     await page.evaluate(()=>{
       const range=document.getElementById('scrub');

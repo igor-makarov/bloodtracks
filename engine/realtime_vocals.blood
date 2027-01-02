@@ -208,6 +208,7 @@ struct CrowdRoom { delay:[f32;2071]=[0.0f32;2071] }
 struct ClipTake { bank:DirectBank<ClipVoice>,crowd:bool,room:CrowdRoom=CrowdRoom {} }
 impl TakeKernel for ClipTake {
     fn tick(mut v:ClipTake,frame:u64)->f32 {
+        v.bank.activate(frame)
         let raw=v.bank.sample(frame)
         if v.crowd { v.room.sample(frame,raw) } else { raw }
     }

@@ -62,3 +62,45 @@ On a constrained build machine, `BLOODTRACKS_TEST_TIMEOUT_MS=120000 ./tools/test
 The compatibility regression reference is Brackaday Take 19 at `180a34f`, compiled with Blood 0.0.29. Compared with that reference, the integration preserves the full native WAV byte-for-byte and every Float32 stem and tested browser mix. Compared with the original 0.0.23 compiler, 534 of 11,520,000 PCM samples differ by one 16-bit quantization step; no additional PCM differences are introduced by the integration itself.
 
 The default WASM is about 313 KiB (without the existing voicebank files); linking the full extended renderer for the four-lane sketch produces about 18 MiB. Both builds render their respective native and browser outputs sample-exactly.
+
+
+## Real-time profiles
+
+The original and comparison share the score, mixer and Web Audio transport.
+`engine/stream.blood` compiles each prepared lane into frame-stamped Blood Sound
+cues. Simultaneous changes share a cue. Blood Sound splits the audio block at
+the cue and calls the lane's `Playable` implementation. The instrument keeps its
+original dynamics, fractional tuning and release history. A seek starts from
+a pristine partition and rebases the remaining events to the new playhead.
+
+The comparison build runs `tools/sound/stage.py` after the frozen original
+build. It stages a private copy of the verified, pinned package in
+`build/comparison-src`. The adapter needs access to the same internal timeline,
+chair arrangement, drum scheduling and bus functions as the offline bounce.
+The package cache and upstream repository stay unchanged. The lean build
+omits the extra catalog models.
+
+The current live catalog profile covers the dry brass section, tenor sax,
+upright bass and Jazz Stick drum lanes in the demo. It uses complete
+64-frame quanta and tape periods of at least two seconds divisible by 64
+frames. The four horns keep separate clocks and pressure curves. Each drum
+lane keeps an independent kit and stereo bus. The build computes the section
+peak gain, the physical state of the previous loop at the join and the first
+audible block's initial state. The player synthesizes the sound as it runs.
+
+`tools/sound/state.py` generates typed numeric field walks inside that private
+build. Snapshots store changes from the prepared state. They contain no
+pointers or object layouts. The field selection is specific to the pinned
+dry models. When changing the dependency, review its mutable fields and run
+the full comparison and seek tests. Arbitrary catalog effects, Foley and
+custom timelines remain available through the extended offline renderer.
+
+Run the live comparison tests after a full build.
+
+```sh
+export RT_MODULE=build/comparison-engine.wasm RT_DIR=dist/comparison
+node tools/verify-stream.mjs "$RT_MODULE"
+node tools/verify-seeks.mjs "$RT_MODULE"
+RT_PATH=/comparison/ RT_STRESS=1 node tools/realtime-playback.cjs http://127.0.0.1:8776 "$RT_MODULE"
+node tools/seek-browser.cjs http://127.0.0.1:8776/comparison/ "$RT_MODULE"
+```

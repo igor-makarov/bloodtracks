@@ -1,0 +1,63 @@
+/// Real-time catalog profile. The master and all other instruments use
+/// the same transport as the original. Unsupported scores stay offline.
+namespace bloodtracks
+
+struct CatalogVoice { tracks:Vec<sounds.BtTape>=[] }
+
+fn catalog_ready(t:Track)->bool {
+    if t.period<96000 || t.period%64!=0 || t.notes.is_empty() { return false }
+    if t.patch==.SoundDrum { return t.sound.drums.style==.JazzStick && t.sound.drums.room==0.0 }
+    let id=t.sound.id
+    t.patch==.Sound && t.sound.dry && t.sound.timeline.is_none() && (id=="tenor_sax" || id=="brass_section" || id=="upright_bass")
+}
+struct CatalogPlan {
+    notes:Vec<sounds.SynthNote>=[],hits:Vec<sounds.DrumHit>=[],kit:sounds.DrumKitSpec
+}
+fn catalog_plan(t:Track,seed:u64)->CatalogPlan {
+    let plan=CatalogPlan { kit:t.sound.drums }
+    plan.kit.seed=seed
+    for e in t.notes {
+        let vel=std.f32.clamp(e.gain.to_f32(),0.0,1.0)
+        let at_s=e.start.to_f64()/RATE
+        if t.patch==.SoundDrum {
+            plan.hits.push(sounds.DrumHit { at_s,vel,piece:t.sound.piece,pan:0.0,openness:if e.gate>0.14 { 1.0 } else { -1.0 } })
+        } else {
+            plan.notes.push(sounds.SynthNote { at_s,dur_s:e.gate,midi:e.midi.to_f32(),vel })
+        }
+    }
+    plan
+}
+fn catalog_open(t:Track,s:Score,state:[f64])->CatalogVoice {
+    let v=CatalogVoice {}
+    let seed=s.seed+t.stream*1103
+    let plan=catalog_plan(t,seed)
+    let player=sounds.BtTape.open(t.sound.id,plan.notes,t.sound.pedals,plan.hits,plan.kit,
+        t.period,s.bpm.to_f32(),t.sound.tuning_cents,seed,state) catch { _=>{ assert false;return v } }
+    v.tracks.push(move player)
+    v
+}
+fn catalog_seed(t:Track,s:Score,mut data:Vec<f64>) {
+    let v=catalog_open(t,s,[])
+    v.tracks[0].seed(mut data)
+}
+fn CatalogVoice.sample(mut v:CatalogVoice,frame:u64)->f32 { v.tracks[0].sample(frame) }
+fn CatalogVoice.checkpoint(mut v:CatalogVoice,frame:u64,mut c:CircuitState) {
+    if v.tracks.is_empty() { return }
+    v.tracks[0].checkpoint(frame,mut c.data,mut c.pos,c.load)
+}
+
+/// Independent offline oracle and WAV export. Link only the models used
+/// by this profile instead of the entire synthesizer and Foley catalog.
+pub fn catalog_lane(s:Score,lane:u64,mut dst:[f32],bank:[u8]) {
+    let t=s.tracks[lane]
+    if t.patch!=.Sound && t.patch!=.SoundDrum { render_legacy_with_bank(s,lane,mut dst,bank);return }
+    assert catalog_ready(t) && dst.len()==t.period
+    let seed=s.seed+t.stream*1103
+    let p=catalog_plan(t,seed)
+    let audio=sounds.bt_render(t.sound.id,p.notes,t.sound.pedals,p.hits,p.kit,t.period+96000,
+        s.bpm.to_f32(),t.sound.tuning_cents,seed) catch { _=>{ assert false;return } }
+    for i in 0..audio.frames() {
+        let x=0.5f32*(audio.samples[2*i]+audio.samples[2*i+1])
+        if i<t.period { dst[i]=x } else { dst[i-t.period]+=x }
+    }
+}

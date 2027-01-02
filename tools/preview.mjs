@@ -4,11 +4,11 @@ import {readFileSync} from 'node:fs';
 import {readScore} from '../web/engine.mjs';
 import {colors} from '../web/display.mjs';
 
-const {instance:{exports:x}}=await WebAssembly.instantiate(readFileSync('dist/engine.wasm'));
+const {instance:{exports:x}}=await WebAssembly.instantiate(readFileSync(process.argv[2]||'dist/engine.wasm'));
 x.__wasm_call_ctors();
 const {title,credit,frames,rate,bpm,beats,bars,tracks}=readScore(x);
 const bins=4096,width=160;
-const peaks=readFileSync('dist/rt-peaks.bin');
+const peaks=readFileSync(process.argv[3]||'dist/rt-peaks.bin');
 const offset=Math.ceil(frames/480)*4;
 if(peaks.length!==offset+4*bins*tracks.length)throw Error('Preview and score differ');
 const src=x.blood_alloc(4*bins,16),dst=x.blood_alloc(4*width,16);

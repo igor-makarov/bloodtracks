@@ -115,7 +115,7 @@ fn StrikeBank.reuse<V:std.Storable>(mut b:StrikeBank<V>) {
     x
 }
 
-@inline fn StrikeBank.sample<V:DirectKernel + Restart + std.Storable>(mut b:StrikeBank<V>,frame:u64)->f32 {
+@inline fn StrikeBank.activate<V:DirectKernel + Restart + std.Storable>(mut b:StrikeBank<V>,frame:u64) {
     let at=frame.to_i64()
     let keep=0u64
     for j in 0..b.count {
@@ -133,6 +133,10 @@ fn StrikeBank.reuse<V:std.Storable>(mut b:StrikeBank<V>) {
         while j>0 && b.active[j-1]>id { b.active[j]=b.active[j-1];j-=1 }
         b.active[j]=id
     }
+}
+
+@inline fn StrikeBank.sample<V:DirectKernel + Restart + std.Storable>(mut b:StrikeBank<V>,frame:u64)->f32 {
+    let at=frame.to_i64()
     let out=0.0f32
     let layer=0.0f32
     let cycle=0i64
@@ -160,9 +164,9 @@ fn StrikeBank.prime<V:DirectKernel + Restart + std.Storable + std.Clone>(mut b:S
 
 pub fn Realtime.prime(mut s:Realtime) {
     assert s.frame==0
-    for lane in mut s.lanes {
-        lane.heads.prime()
-        lane.plates.prime()
+    for row in mut s.lanes {
+        row.stream.play.heads.prime()
+        row.stream.play.plates.prime()
     }
 }
 
@@ -187,9 +191,9 @@ fn StrikeBank.transfer<V:std.Storable>(mut b:StrikeBank<V>,mut data:[f32],mut po
 pub fn Realtime.responses(mut s:Realtime,mut data:[f32],load:bool)->u64 {
     assert s.frame==0
     let pos=0u64
-    for lane in mut s.lanes {
-        lane.heads.transfer(mut data,mut pos,load)
-        lane.plates.transfer(mut data,mut pos,load)
+    for row in mut s.lanes {
+        row.stream.play.heads.transfer(mut data,mut pos,load)
+        row.stream.play.plates.transfer(mut data,mut pos,load)
     }
     pos
 }

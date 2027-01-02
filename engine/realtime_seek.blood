@@ -61,6 +61,7 @@ fn CircuitState.master(mut c:CircuitState,mut b:DirectBus) {
 /// pointers, completed performances or per-note buffers cross this boundary.
 fn CircuitState.lane(mut c:CircuitState,mut lane:DirectLane,frame:u64) {
     if lane.external || (lane.cutoff>0 && frame>=lane.cutoff) { return }
+    lane.catalog.checkpoint(frame,mut c)
     let at=frame.to_i64()
     for t in mut lane.guitar.takes {
         if at<=t.start || at>=t.end || frame<=t.from_frame { continue }
@@ -96,7 +97,10 @@ fn CircuitState.lane(mut c:CircuitState,mut lane:DirectLane,frame:u64) {
 
 fn CircuitState.walk(mut c:CircuitState,mut s:Realtime,at:u64) {
     if s.external==s.enabled { c.master(mut s.bus) }
-    else { for lane in mut s.lanes { c.lane(mut lane,at) } }
+    else { for row in mut s.lanes {
+        if c.load { row.rebase(at) }
+        c.lane(mut row.stream.play,at)
+    } }
 }
 
 pub fn Realtime.snapshot(mut s:Realtime,mut dst:[f64])->u64 {
@@ -134,7 +138,7 @@ pub fn Realtime.locate(mut s:Realtime,at:u64,data:[f64],fresh:bool=false)->bool 
 pub fn Realtime.preview(s:Realtime,inputs:[f32],mut peaks:[f32])->bool {
     if s.lanes.is_empty() || s.external!=s.enabled || inputs.len()!=s.lanes.len()*128 || peaks.len()!=s.lanes.len()*4096 { return false }
     for j in 0..s.lanes.len() {
-        let lane=s.lanes[j]
+        let lane=s.lanes[j].stream.play
         let bar=s.bar
         for i in 0..128 {
             let at=s.frame+i

@@ -21,7 +21,7 @@ async function asset(name,hash,priority,retry=false){
     if(!retry)return asset(name,hash,priority,true);
     throw Error('Deployment in progress');
   }
-  if(!name.startsWith('rt-seek/'))fingerprints.set(name,{hash,data});
+  if(!name.includes('rt-seek/'))fingerprints.set(name,{hash,data});
   return data;
 }
 async function engineBytes(base,manifest){
@@ -42,7 +42,11 @@ function shared(bytes){
   copy.set(new Uint8Array(bytes));
   return copy.buffer;
 }
-function realTime(next,bytes,voices,module,[meta,seed,bins,hits],drums){
+async function states(data,count){
+  const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return unpack(await new Response(stream).arrayBuffer(),count);
+}
+async function realTime(base,next,bytes,voices,module,[meta,seed,bins,hits,initial],drums){
   const layout=JSON.parse(new TextDecoder().decode(meta));
   const score=readScore(next.x);
   if(layout.length!==score.frames||layout.mask!==(1<<score.tracks.length)-1||
@@ -53,11 +57,11 @@ function realTime(next,bytes,voices,module,[meta,seed,bins,hits],drums){
   const responses=layout.groups.map(g=>g.responses==='rt-strikes.bin'?shared(hits):null);
   const kit=layout.groups.findIndex(g=>g.responses==='rt-drums.bin');
   if(kit!==-1)drums.then(table=>{responses[kit]=table});
-  next.rt={layout,module,bpm:score.bpm,bank:voices,seed,peaks,bytes,responses,async load(index){
+  const entrances=initial?await states(initial,layout.groups.length):null;
+  next.rt={layout,module,bpm:score.bpm,bank:voices,seed:shared(seed),peaks,bytes,responses,entrances,async load(index){
     const hash=layout.seek.hashes[index];
-    const data=await asset('rt-seek/'+hash+'.bin',hash);
-    const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'));
-    return unpack(await new Response(stream).arrayBuffer(),layout.groups.length+1);
+    const data=await asset(base+'rt-seek/'+hash+'.bin',hash);
+    return states(data,layout.groups.length+1);
   }};
 }
 
@@ -80,19 +84,19 @@ export function follow({prepare,maskFor,install,installRealtime,progress,failed}
       const manifest=embedded?JSON.parse(embedded.textContent):await (await fetchFile('/'+base+'release.json')).json();
       if(manifest.id===revision) return;
       progress(revision?'Updating score…':'Loading instruments…');
-      const supported=!base&&manifest['rt-peaks.bin']&&crossOriginIsolated&&typeof SharedArrayBuffer==='function'
+      const supported=manifest['rt-peaks.bin']&&crossOriginIsolated&&typeof SharedArrayBuffer==='function'
         &&typeof AudioWorkletNode==='function'&&typeof DecompressionStream==='function';
-      const files=['rt-score.json','rt-state.bin','rt-peaks.bin','rt-strikes.bin'];
+      const files=['rt-score.json','rt-state.bin','rt-peaks.bin','rt-strikes.bin','rt-entrances.bin'];
       // Compile as soon as the verified engine arrives, in parallel with
       // the remaining downloads and voice bank assembly.
       const engine=engineBytes(base,manifest);
       // These hits start later. On a slow or unavailable connection the
       // drum worker computes them locally, exactly as it does for new hits.
       const drums=supported&&manifest['rt-drums.bin']
-        ?asset('rt-drums.bin',manifest['rt-drums.bin'],'low').then(shared).catch(()=>null):Promise.resolve(null);
+        ?asset(base+'rt-drums.bin',manifest['rt-drums.bin'],'low').then(shared).catch(()=>null):Promise.resolve(null);
       const [bytes,{instance:{exports:x},module},text,initial,voices]=await Promise.all([
         engine,engine.then(data=>WebAssembly.instantiate(data)),asset(base+'sources.json',manifest['sources.json']),
-        supported?Promise.all(files.map(n=>manifest[n]?asset(n,manifest[n]):null)):null,
+        supported?Promise.all(files.map(n=>manifest[n]?asset(base+n,manifest[n]):null)):null,
         Promise.all(['a2.btv','e3.btv','a3.btv'].map(name=>asset(name,manifest[name])))
           .then(layers=>new Blob(layers).arrayBuffer())
       ]);
@@ -100,7 +104,7 @@ export function follow({prepare,maskFor,install,installRealtime,progress,failed}
       x.__wasm_call_ctors();
       const next={x,sources,peaks:[],id:manifest.id};
       if(supported){
-        realTime(next,bytes,voices,module,initial,drums);
+        await realTime(base,next,bytes,voices,module,initial,drums);
         await installRealtime(next);
         revision=manifest.id;
         document.documentElement.dataset.revision=revision;

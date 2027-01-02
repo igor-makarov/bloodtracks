@@ -27,3 +27,9 @@
   Cache-Control: public, max-age=31536000, immutable
 /comparison/engine-*.bin
   Cache-Control: public, max-age=31536000, immutable
+/comparison/rt-seek/*
+  Cache-Control: public, max-age=31536000, immutable
+/comparison/rt-*.bin
+  Cache-Control: public, max-age=3600
+/comparison/rt-score.json
+  Cache-Control: public, max-age=3600

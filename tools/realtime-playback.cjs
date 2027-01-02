@@ -96,7 +96,7 @@ async function main(){
     });
     await page.goto(url+path,{waitUntil:'domcontentloaded'});
     if(path!=='/realtime/')await page.waitForSelector('html[data-audio-ready]');
-    await page.locator(path==='/'?'#listen':path.startsWith('/studio')?'#toggle':'#rt-play').click({timeout:15000});
+    await page.locator(path==='/'?'#listen':path.startsWith('/realtime')?'#rt-play':'#toggle').click({timeout:15000});
     await page.waitForFunction(()=>test.first&&test.running||test.error,null,{timeout:10000}).catch(async e=>{
       console.error(errors,await page.evaluate(()=>[test.status,document.querySelector('#rt-status,#state').textContent]));
       throw e;

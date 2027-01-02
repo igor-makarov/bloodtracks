@@ -25,7 +25,7 @@ pub fn render_with_bank(s: Score, lane: u64, mut dst: [f32], bank: [u8]) {
 /// Lean legacy renderer for an unchanged composition. It deliberately cannot
 /// reach the upstream DSP kernel, so old web clients do not download its catalog.
 pub fn render_legacy_with_bank(s: Score, lane: u64, mut dst: [f32], bank: [u8]) {
-    assert !s.uses_sound() && dst.len()==s.frames_on(lane)
+    assert dst.len()==s.frames_on(lane) && s.tracks[lane].patch!=.Sound && s.tracks[lane].patch!=.SoundDrum && s.tracks[lane].patch!=.SoundFoley
     let t=s.tracks[lane]
     if t.period>0 {
         let tmp=Vec.filled<f32>(t.period+96000,0.0)

@@ -1,0 +1,278 @@
+/// This file is compiled in the pinned sounds package, beside the models.
+/// Only numeric state crosses the boundary. No vector sizes or pointers.
+namespace sounds
+
+priv struct BtState { data:Vec<f64>=[], pos:u64=0, load:bool=false }
+priv fn bt_f64(mut c:BtState,mut v:f64) {
+    if c.load { v=c.data[c.pos] } else if c.pos<c.data.len() { c.data[c.pos]=v }
+    c.pos+=1
+}
+priv fn bt_bool(mut c:BtState,mut v:bool) {
+    let x=if v { 1.0f64 } else { 0.0f64 }
+    bt_f64(mut c,mut x)
+    v=x!=0.0
+}
+priv fn bt_u64(mut c:BtState,mut v:u64) {
+    let a=(v>>32).to_f64()
+    let b=(v&0xFFFFFFFFu64).to_f64()
+    bt_f64(mut c,mut a);bt_f64(mut c,mut b)
+    v=(a.to_u64()<<32)|b.to_u64()
+}
+priv fn bt_quad(mut c:BtState,mut v:simd<f32,4>) {
+    let xs=std.simd.f32x4.to_array(v)
+    for x in mut xs { bt_f32(mut c,mut x) }
+    v=std.simd.f32x4.from_array(xs)
+}
+
+priv struct BtHorn {
+    player:Stream<HornEngine>, events:Vec<Event>, cursor:u64=0, l:f32=1.0, r:f32=1.0
+}
+priv struct BtBass { player:Stream<DoubleBass>, events:Vec<Event>, cursor:u64=0 }
+priv struct BtKit { kit:DrumKit, hits:Vec<DkSchedHit>, cursor:u64=0, frame:u64=0 }
+priv struct BtVoice {
+    horns:Vec<BtHorn>=[], bass:Vec<BtBass>=[], drums:Vec<BtKit>=[]
+}
+
+priv fn BtHorn.pull(mut h:BtHorn,mut left:[f32],mut right:[f32]) {
+    h.player.process_from(h.events,mut h.cursor,mut left,mut right)
+}
+priv fn BtBass.pull(mut b:BtBass,mut out:StereoBlock) {
+    b.player.process_from(b.events,mut b.cursor,mut out.l,mut out.r)
+}
+
+// Reuse the upstream score interpreter, including pedal, pressure ramps,
+// tuning and grace notes. The four chairs have independent event cursors.
+priv fn bt_voice(id:str,notes:[SynthNote],pedals:[PedalEvent],hits:[DrumHit],kit:DrumKitSpec,
+                 total:u64,bpm:f32,cents:f32,seed:u64)->BtVoice fails { RateError } {
+    let v=BtVoice {}
+    let rate=SampleRate.studio()
+    if !hits.is_empty() {
+        let schedule=dk_build_sched(hits,total,rate)
+        v.drums.push(BtKit { kit:DrumKit.new(kit),hits:move schedule })
+        return v
+    }
+    let tl=syr_build_catalog_tl(id,notes,pedals,total.to_f64()/rate.hz())
+    let events=tl.to_events(rate)
+    let spec=StreamSpec { rate,seed,taps:.Off,trace_s:0.0 }
+    if id=="upright_bass" {
+        let bass=DoubleBass.new(DoubleBassSpec { dry:true,room_mix:0.0,hall_side:0.0 })
+        bass.set_pitch(std.f64.pow(2.0,cents.to_f64()/1200.0))
+        let player=Stream.open(move bass,spec)?
+        player.set_bpm(bpm)
+        v.bass.push(BtBass { player:move player,events:move events })
+    } else if id=="tenor_sax" {
+        let horn=HornEngine.new(HornSpec { model:.TenorSax,dry:true,prod_polish:false,cents,config:HornConfig {} })
+        let player=Stream.open(move horn,spec)?
+        v.horns.push(BtHorn { player:move player,events:move events })
+    } else {
+        assert id=="brass_section"
+        let models:[HornModel;4]=[.Trumpet,.AltoSax,.TenorSax,.Trombone]
+        let detune:[f32;4]=[-3.0,4.2,-4.4,2.5]
+        let lag:[f64;4]=[0.000,0.008,0.013,0.018]
+        let pan:[f32;4]=[-0.42,-0.14,0.22,0.46]
+        let gain:[f32;4]=[0.46,0.36,0.40,0.44]
+        let low:[i32;4]=[55,49,44,34]
+        let high:[i32;4]=[86,80,76,69]
+        for i in 0..4u64 {
+            let key=((if seed==0 { 1u64 } else { seed })&0xFFFFFFFFu64)*2654435761u64 ^ ((i+1)*0x517CC1B7u64)
+            let config=HornConfig {}
+            config.tilt_offset_db+=(i.to_f32()-1.5)*0.45
+            let horn=HornEngine.new(HornSpec { model:models[i],dry:true,cents:cents+detune[i],config })
+            let shift=std.f64.round(lag[i]*rate.hz()).to_u64()
+            let ev=arh_chair_events(events.view_of(),i,low[i],high[i],shift,rate.hz(),key ^ 0xA5A5A5A5u64)
+            arh_sort_events(mut ev)
+            let player=Stream.open(move horn,StreamSpec { rate,seed:key })?
+            let angle=(pan[i]*0.5+0.5)*(std.f32.PI*0.5)
+            v.horns.push(BtHorn { player:move player,events:move ev,
+                l:std.f32.cos(angle)*gain[i]*1.45,r:std.f32.sin(angle)*gain[i]*1.45 })
+        }
+    }
+    v
+}
+
+// Preserve the kit's two-stage quantum: split voice synthesis on each
+// trigger, then run its EQ, compressor and drive once over all 64 frames.
+@budget(max_heap_allocs: 0)
+priv fn BtVoice.next(mut v:BtVoice,mut out:StereoBlock) {
+    out.clear()
+    for d in mut v.drums {
+        let pos=0u64
+        while d.cursor<d.hits.len() && d.hits[d.cursor].frame<d.frame+QUANTUM {
+            let off=d.hits[d.cursor].frame-d.frame
+            if off>pos { dk_sum_voices(mut d.kit,pos,off,mut out);pos=off }
+            let hit=d.hits[d.cursor].hit
+            d.kit.trigger(hit)
+            d.cursor+=1
+        }
+        dk_sum_voices(mut d.kit,pos,QUANTUM,mut out)
+        dk_process_bus(mut d.kit,ProcessContext { frame:d.frame },mut out)
+        d.frame+=QUANTUM
+    }
+    for b in mut v.bass { b.pull(mut out) }
+    let left=[0.0f32;64];let right=[0.0f32;64]
+    for h in mut v.horns {
+        h.pull(mut left,mut right)
+        for i in 0..QUANTUM {
+            out.l[i]+=left[i]*h.l
+            out.r[i]+=right[i]*h.r
+        }
+    }
+}
+
+priv fn BtVoice.walk(mut v:BtVoice,mut c:BtState) {
+    c.pos=0
+    for b in mut v.bass {
+        bt_u64(mut c,mut b.cursor);bt_u64(mut c,mut b.player.frame)
+        bt_walk_DoubleBass(mut c,mut b.player.play)
+    }
+    for h in mut v.horns {
+        bt_u64(mut c,mut h.cursor);bt_u64(mut c,mut h.player.frame)
+        bt_walk_HornEngine(mut c,mut h.player.play)
+    }
+    for d in mut v.drums {
+        bt_u64(mut c,mut d.cursor);bt_u64(mut c,mut d.frame)
+        bt_walk_DrumKit(mut c,mut d.kit)
+    }
+}
+priv fn BtVoice.capture(mut v:BtVoice)->BtState {
+    let c=BtState {}
+    v.walk(mut c)
+    c.data=Vec.filled<f64>(c.pos,0.0)
+    v.walk(mut c)
+    c.load=true
+    c
+}
+
+// Encode runs of changes to the freshly prepared model. Static tables,
+// inactive resonators and unmodified filter coefficients cost no bytes.
+priv fn bt_save(base:BtState,c:BtState,mut data:Vec<f64>) {
+    assert c.data.len()==base.data.len()
+    let i=0u64
+    while i<c.data.len() {
+        if c.data[i]==base.data[i] { i+=1;continue }
+        let from=i
+        while i<c.data.len() && c.data[i]!=base.data[i] { i+=1 }
+        data.push(from.to_f64());data.push((i-from).to_f64())
+        for j in from..i { data.push(c.data[j]) }
+    }
+    data.push(-1.0)
+}
+priv fn bt_read(mut c:BtState,data:[f64],mut pos:u64) {
+    while data[pos]>=0.0 {
+        let first=data[pos].to_u64();let n=data[pos+1].to_u64()
+        pos+=2
+        assert first+n<=c.data.len() && pos+n<=data.len()
+        for i in 0..n { c.data[first+i]=data[pos+i] }
+        pos+=n
+    }
+    pos+=1
+}
+
+pub struct BtTape {
+    priv main:BtVoice, priv tail:BtVoice, priv initial:BtState, priv pickup:BtState
+    priv period:u64, priv gain:f32=1.0, priv block:[f32;64]=[0.0;64]
+}
+pub fn BtTape.open(id:str,notes:[SynthNote],pedals:[PedalEvent],hits:[DrumHit],kit:DrumKitSpec,
+                   period:u64,bpm:f32,cents:f32,seed:u64,state:[f64])->BtTape fails { RateError } {
+    let v=bt_voice(id,notes,pedals,hits,kit,period+96000,bpm,cents,seed)?
+    let initial=v.capture()
+    let pickup=initial.clone()
+    let tail=v.clone()
+    let gain=1.0f32
+    if state.is_empty() {
+        let block=StereoBlock {}
+        let peak=0.0f32
+        for i in 0..((period+96000)/QUANTUM) {
+            if i*QUANTUM==period {
+                pickup.load=false
+                tail.walk(mut pickup)
+                pickup.load=true
+                if v.horns.len()!=4 { break }
+            }
+            tail.next(mut block)
+            if v.horns.len()==4 {
+                for j in 0..QUANTUM {
+                    peak=std.f32.max(peak,std.f32.max(block.l[j].abs(),block.r[j].abs()))
+                }
+            }
+        }
+        if peak>0.82 { gain=0.82/peak }
+    } else {
+        gain=state[0].to_f32()
+        let pos=1u64
+        bt_read(mut pickup,state,mut pos)
+        assert pos==state.len()
+    }
+    tail.walk(mut pickup)
+    BtTape { main:move v,tail:move tail,initial:move initial,pickup:move pickup,period,gain }
+}
+
+pub fn BtTape.seed(t:BtTape,mut data:Vec<f64>) {
+    data.push(t.gain.to_f64())
+    bt_save(t.initial,t.pickup,mut data)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn BtTape.sample(mut t:BtTape,frame:u64)->f32 {
+    let j=frame%QUANTUM
+    if j==0 {
+        let at=frame%t.period
+        if at==0 && frame>0 {
+            t.main.walk(mut t.initial)
+            t.tail.walk(mut t.pickup)
+        }
+        let blk=StereoBlock {}
+        t.main.next(mut blk)
+        for i in 0..QUANTUM { t.block[i]=0.5*(blk.l[i]*t.gain+blk.r[i]*t.gain) }
+        if at<96000 {
+            t.tail.next(mut blk)
+            for i in 0..QUANTUM { t.block[i]+=0.5*(blk.l[i]*t.gain+blk.r[i]*t.gain) }
+        }
+    }
+    t.block[j]
+}
+
+pub fn BtTape.checkpoint(mut t:BtTape,frame:u64,mut data:Vec<f64>,mut pos:u64,load:bool) {
+    let at=frame%t.period
+    if at==0 { return }
+    let c=t.initial.clone()
+    if load {
+        bt_read(mut c,data,mut pos)
+        t.main.walk(mut c)
+    } else {
+        c.load=false
+        t.main.walk(mut c)
+        bt_save(t.initial,c,mut data)
+    }
+    if at<96000 {
+        c=t.pickup.clone()
+        if load {
+            bt_read(mut c,data,mut pos)
+            t.tail.walk(mut c)
+        } else {
+            c.load=false
+            t.tail.walk(mut c)
+            bt_save(t.pickup,c,mut data)
+        }
+    }
+    if frame%QUANTUM!=0 {
+        for x in mut t.block {
+            if load { x=data[pos].to_f32();pos+=1 } else { data.push(x.to_f64()) }
+        }
+    }
+    if !load { pos=data.len() }
+}
+
+pub fn bt_render(id:str,notes:[SynthNote],pedals:[PedalEvent],hits:[DrumHit],kit:DrumKitSpec,
+                 total:u64,bpm:f32,cents:f32,seed:u64)->AudioBuffer fails { SoundError } {
+    let rate=SampleRate.studio()
+    let dur=total.to_f64()/rate.hz()
+    if !hits.is_empty() { return render_drum_kit(hits,dur,rate,kit) }
+    let tl=syr_build_catalog_tl(id,notes,pedals,dur)
+    if id=="brass_section" { return render_horn_section(tl,dur,rate,seed,true,cents,HornConfig {})? }
+    if id=="upright_bass" {
+        let spec=DoubleBassSpec { dry:true,room_mix:0.0,hall_side:0.0 }
+        return render_double_bass(tl,dur,spec,rate,seed,bpm.to_f64(),cents.to_f64())?
+    }
+    render_horn(HornSpec { model:.TenorSax,dry:true,prod_polish:false,cents,config:HornConfig {} },tl,dur,rate,seed)?
+}

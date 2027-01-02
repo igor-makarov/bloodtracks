@@ -183,6 +183,7 @@ fn BoardVoice.new(board:[BoardMode],p:Spinet)->BoardVoice {
 struct PianoTake { keys:DirectBank<KeyVoice>,board:BoardVoice }
 impl TakeKernel for PianoTake {
     fn tick(mut v:PianoTake,frame:u64)->f32 {
+        v.keys.activate(frame)
         let force=v.keys.sample(frame)
         v.board.sample(frame,force)
     }

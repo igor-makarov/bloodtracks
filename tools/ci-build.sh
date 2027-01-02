@@ -63,6 +63,7 @@ export BLOOD_CACHE_DIR=$(realpath -m "${BLOOD_CACHE_DIR:-$root/build/compiler-ca
 mkdir -p "$BLOOD_CACHE_DIR"
 # The frozen build consumes the checked-in package lock and vocal assets.
 # Test the engine and the exact score/renderer uploaded to production.
+blood pkg fetch
 blood --frozen test bloodtracks --release
 blood --frozen test demo --release
 BLOODTRACKS_BUNDLE=1 BLOODTRACKS_COMPARISON_NATIVE=1 ./tools/build.sh
@@ -76,3 +77,8 @@ node tools/verify-seeks.mjs dist/engine.wasm
 
 ./build/comparison-native render build/comparison-mix.wav
 node tools/verify-comparison.mjs build/comparison-mix.wav
+
+# Exercise both live consumers against the independent offline catalog.
+export RT_MODULE=build/comparison-engine.wasm RT_DIR=dist/comparison
+node tools/verify-stream.mjs "$RT_MODULE"
+node tools/verify-seeks.mjs "$RT_MODULE"

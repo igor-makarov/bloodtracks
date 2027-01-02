@@ -186,7 +186,6 @@ fn direct_prepared<V:DirectKernel + std.Storable + std.Clone>(sources:[DirectSou
 }
 
 @inline fn DirectBank.sample<V:DirectKernel + std.Storable>(mut b:DirectBank<V>,frame:u64)->f32 {
-    b.activate(frame)
     let output:f32=0.0
     let layer:f32=0.0
     let cycle=0i64
@@ -209,7 +208,7 @@ pub fn realtime_supports(p: Patch) -> bool {
 pub fn realtime_mask(s: Score) -> u32 {
     let mask=0u32
     for i in 0..s.tracks.len() {
-        if realtime_supports(s.tracks[i].patch) && s.tracks[i].effects.stages.is_empty() {
+        if (realtime_supports(s.tracks[i].patch) || catalog_ready(s.tracks[i])) && s.tracks[i].effects.stages.is_empty() {
             mask|=1u32<<i.to_u32()
         }
     }
@@ -217,8 +216,9 @@ pub fn realtime_mask(s: Score) -> u32 {
 }
 
 struct DirectLane {
-    index:u64, patch:Patch, period:u64, cutoff:u64,external:bool=false,
+    frames:u64, origin:u64=0, index:u64, patch:Patch, period:u64, cutoff:u64,external:bool=false,
     left:f32, right:f32, send:f32, levels:Vec<f32>,
+    catalog:CatalogVoice=CatalogVoice {},
     horns:DirectBank<HornVoice> = DirectBank<HornVoice> {},
     bass:DirectBank<UprightVoice> = DirectBank<UprightVoice> {},
     motor:DirectBank<MotorVoice> = DirectBank<MotorVoice> {},
@@ -243,12 +243,13 @@ fn direct_lane(t: Track, index:u64, s:Score,bank:[u8],seed:[f64],external:bool) 
     let levels:Vec<f32>=[]
     for bar in 0..s.bars { levels.push(t.level_at(bar)) }
     let v=DirectLane {
-        index,patch:t.patch,period:t.period,cutoff:t.cutoff,external,
+        frames:s.frames(),index,patch:t.patch,period:t.period,cutoff:t.cutoff,external,
         left:(t.gain*(0.5-0.5*t.pan).sqrt()).to_f32(),
         right:(t.gain*(0.5+0.5*t.pan).sqrt()).to_f32(),
         send:(t.gain*t.send).to_f32(),levels:move levels
     }
     if external { return v }
+    if catalog_ready(t) { v.catalog=catalog_open(t,s,seed) }
     if t.patch==.Brass { v.horns=direct_bank<HornVoice>(t,s) }
     if t.patch==.DoubleBass { v.bass=direct_bank<UprightVoice>(t,s) }
     if t.patch==.Motor { v.motor=direct_bank<MotorVoice>(t,s) }
@@ -272,6 +273,8 @@ fn direct_lane(t: Track, index:u64, s:Score,bank:[u8],seed:[f64],external:bool) 
 
 @inline fn DirectLane.sample(mut v:DirectLane,frame:u64,frames:u64)->f32 {
     let y=match v.patch {
+        .Sound => v.catalog.sample(frame)
+        .SoundDrum => v.catalog.sample(frame)
         .Brass => v.horns.sample(frame)
         .DoubleBass => v.bass.sample(frame)
         .Motor => v.motor.sample(frame)
@@ -341,7 +344,7 @@ struct DirectBus {
 /// Stateful clock, voices and mixer. Calling with arbitrary block lengths
 /// must produce the same samples as one contiguous uninterrupted call.
 pub struct Realtime {
-    lanes:Vec<DirectLane>,
+    lanes:Vec<LaneStream>,
     ends:Vec<u64>,
     frame:u64=0,bar:u64=0,frames:u64,enabled:u32,external:u32=0,
     drive:f32,color:f32,bus:DirectBus=DirectBus {}
@@ -362,7 +365,7 @@ pub fn Realtime.prepared(s:Score,enabled:u32,bank:[u8],seed:[f64])->Option<Realt
 pub fn Realtime.partition(s:Score,enabled:u32,external:u32,bank:[u8],seed:[f64],worker:bool=false)->Option<Realtime> {
     if external & enabled!=external || (external!=0 && enabled!=realtime_mask(s)) { return .None }
     if enabled & realtime_mask(s)!=enabled || !s.effects.stages.is_empty() || s.sound_room.is_some() { return .None }
-    let lanes:Vec<DirectLane>=[]
+    let lanes:Vec<LaneStream>=[]
     for i in 0..s.tracks.len() {
         if enabled & (1u32<<i.to_u32())!=0 {
             let patch=s.tracks[i].patch
@@ -373,7 +376,8 @@ pub fn Realtime.partition(s:Score,enabled:u32,external:u32,bank:[u8],seed:[f64],
             if a>b || b>seed.len() { return .None }
             let lane=direct_lane(s.tracks[i],i,s,bank,seed[a..b],outside)
             if worker { lane.heads.reuse();lane.plates.reuse() }
-            lanes.push(move lane)
+            let .Some(row)=lane_stream(move lane,s) else { return .None }
+            lanes.push(move row)
         }
     }
     let ends:Vec<u64>=[]
@@ -388,10 +392,11 @@ pub fn Realtime.length(s:Realtime)->u64 { s.frames }
     if s.frame>=s.frames { return (0.0,0.0) }
     while s.frame>=s.ends[s.bar] { s.bar+=1 }
     let l:f32=0.0;let r:f32=0.0;let send:f32=0.0
-    for lane in mut s.lanes {
+    for row in s.lanes {
+        let lane=row.stream.play
         // Muted instruments keep their physical state advancing.
         if lane.cutoff>0 && s.frame>=lane.cutoff { continue }
-        let raw=if lane.external { inputs[lane.index*stride+offset] } else { lane.sample(s.frame,s.frames) }
+        let raw=if lane.external { inputs[lane.index*stride+offset] } else { row.block[offset%128] }
         if mask & (1u32<<lane.index.to_u32())==0 { continue }
         let now=lane.levels[s.bar]
         let next=if s.bar+1<lane.levels.len() { lane.levels[s.bar+1] } else { now }
@@ -407,19 +412,37 @@ pub fn Realtime.length(s:Realtime)->u64 { s.frames }
 @budget(max_heap_allocs: 0)
 pub fn Realtime.process(mut s:Realtime,mask:u32,mut left:[f32],mut right:[f32]) {
     assert s.external==0 && left.len()==right.len()
-    for i in 0..left.len() {
-        let (l,r)=s.combine(mask,[],0,0)
-        left[i]=l
-        right[i]=r
+    let pos=0u64
+    while pos<left.len() {
+        let n=std.num.min(128u64,left.len()-pos)
+        s.pull(n)
+        for i in 0..n {
+            let (l,r)=s.combine(mask,[],0,i)
+            left[pos+i]=l
+            right[pos+i]=r
+        }
+        pos+=n
     }
 }
 
-/// Advance physical state without retaining generated audio. A host may
-/// clone a checkpoint on its non-audio thread and use this to finish a seek.
+fn Realtime.pull(mut s:Realtime,n:u64) {
+    let tmp=[0.0f32;128]
+    for row in mut s.lanes {
+        if !row.stream.play.external {
+            row.pull(mut tmp[0..n])
+            for i in 0..n { row.block[i]=tmp[i] }
+        }
+    }
+}
+
 @budget(max_heap_allocs: 0)
 pub fn Realtime.advance(mut s:Realtime,mask:u32,to:u64) {
     assert s.external==0 && to>=s.frame && to<=s.frames
-    while s.frame<to { let _=s.combine(mask,[],0,0) }
+    let l=[0.0f32;128];let r=[0.0f32;128]
+    while s.frame<to {
+        let n=std.num.min(128u64,to-s.frame)
+        s.process(mask,mut l[0..n],mut r[0..n])
+    }
 }
 
 /// Each producer owns a disjoint group of instruments and returns one
@@ -429,10 +452,11 @@ pub fn Realtime.sources(mut s:Realtime,mut out:[f32],n:u64)->bool {
     if s.external!=0 || n==0 || n>4096 || out.len()!=s.lanes.len()*n { return false }
     let at=0u64
     for lane in mut s.lanes {
-        for i in 0..n {
-            let frame=s.frame+i
-            out[at+i]=if frame>=s.frames || (lane.cutoff>0 && frame>=lane.cutoff) { 0.0f32 }
-                else { lane.sample(frame,s.frames) }
+        let pos=0u64
+        while pos<n {
+            let end=std.num.min(pos+128,n)
+            lane.pull(mut out[at+pos..at+end])
+            pos=end
         }
         at+=n
     }
@@ -451,6 +475,7 @@ pub fn Realtime.mix_block(mut s:Realtime,mask:u32,inputs:[f32],mut left:[f32],mu
         return true
     }
     for i in 0..n {
+        if s.external!=s.enabled && i%128==0 { s.pull(std.num.min(128u64,n-i)) }
         let (l,r)=s.combine(mask,inputs,n,i)
         left[i]=l;right[i]=r
     }
@@ -463,7 +488,7 @@ pub fn realtime_group(s:Score,group:u32)->u32 {
     let mask=0u32
     for i in 0..s.tracks.len() {
         let p=s.tracks[i].patch
-        let id=if p==.Hat { 1u32 } else if p==.Crash || p==.Tenor || p==.PhysicalTenor || p==.CarHorn || p==.DoubleBass || p==.Brass { 2u32 }
+        let id=if catalog_ready(s.tracks[i]) { 5u32+i.to_u32() } else if p==.Hat { 1u32 } else if p==.Crash || p==.Tenor || p==.PhysicalTenor || p==.CarHorn || p==.DoubleBass || p==.Brass { 2u32 }
             else if membrane_patch(p) { 3u32 }
             else if p==.Piano || p==.Guitar { 4u32 }
             else { 0u32 }
@@ -489,7 +514,7 @@ pub fn realtime_due(s:Score,mask:u32)->u64 {
     let last=s.frame+127
     while s.frame>=s.ends[s.bar] { s.bar+=1 }
     for j in 0..s.lanes.len() {
-        let lane=s.lanes[j]
+        let lane=s.lanes[j].stream.play
         if mask & (1u32<<lane.index.to_u32())==0 { continue }
         let cut=lane.cutoff
         if cut>0 && s.frame>=cut { continue }

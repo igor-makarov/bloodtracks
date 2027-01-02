@@ -1,0 +1,10 @@
+/// Lean builds specialize away all catalog voices. The comparison build
+/// supplies the same interface with the selected upstream models linked.
+namespace bloodtracks
+
+struct CatalogVoice {}
+fn catalog_ready(t:Track)->bool { false }
+fn catalog_open(t:Track,s:Score,state:[f64])->CatalogVoice { CatalogVoice {} }
+fn catalog_seed(t:Track,s:Score,mut data:Vec<f64>) {}
+fn CatalogVoice.sample(mut v:CatalogVoice,frame:u64)->f32 { 0.0 }
+fn CatalogVoice.checkpoint(mut v:CatalogVoice,frame:u64,mut c:CircuitState) {}

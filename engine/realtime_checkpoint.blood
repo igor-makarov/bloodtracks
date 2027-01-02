@@ -108,6 +108,7 @@ pub fn realtime_checkpoint(s:Score,bank:[u8])->Vec<f64> {
         if t.patch==.Guitar && !amp.is_empty() && amp[0]==i.to_f64() {
             for x in amp { data.push(x) }
         }
+        if catalog_ready(t) { catalog_seed(t,s,mut data) }
         if t.patch==.Speech || t.patch==.Gang { vocal_checkpoint(s,t,bank,mut data) }
     }
     data[s.tracks.len()]=data.len().to_f64()

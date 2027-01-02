@@ -31,8 +31,8 @@ def with_manifest(html, manifest):
     return html.replace('<!-- initial release -->', '<script type="application/json" id="initial-release">' + data + '</script>')
 
 
-def with_preview(template):
-    score = json.loads(subprocess.check_output(['node', 'tools/preview.mjs']))
+def with_preview(template, *args):
+    score = json.loads(subprocess.check_output(['node', 'tools/preview.mjs', *args]))
     names, waves = [], []
     for row in score['rows']:
         attrs = f'data-preview style="--color:{row["color"]}"'
@@ -111,7 +111,13 @@ print('Published local revision',release['id'][:12])
 if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
     alternate = dist/'comparison'
     alternate.mkdir(exist_ok=True)
-    html = home.replace('<!-- studio -->',studio).replace(
+    module = 'build/comparison-engine.wasm'
+    subprocess.run(['node','tools/prepare-realtime.mjs',module,alternate,dist],check=True)
+    alt_layout = json.loads((alternate/'rt-score.json').read_text())
+    if alt_layout.get('unavailable'):
+        raise RuntimeError('Comparison is missing a real-time instrument')
+    preview = with_preview(studio,module,alternate/'rt-peaks.bin')
+    html = home.replace('<!-- studio -->',preview).replace(
         'data-page="home"', 'data-page="studio" data-variant="comparison"')
     # Cross-engine navigation must reload, while the original home/studio
     # links still share a single transport.
@@ -122,6 +128,8 @@ if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
         'Same score, alternate instruments.',
         'Blood Sound brass, bass, tenor sax and jazz drums. Original piano, guitar, voices and car effects.')
     sources['profile'] = Path('examples/profiles/comparison.blood').read_text()
+    sources['catalog'] = Path('tools/sound/catalog.blood').read_text()
+    sources['player'] = Path('tools/sound/player.blood').read_text()
     (alternate/'sources.json').write_text(json.dumps(sources,ensure_ascii=False,separators=(',',':')))
     # The large upstream catalog is compressed and split into content-addressed
     # chunks. Only the comparison downloads it; hot reload validates each piece
@@ -136,7 +144,17 @@ if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
         (alternate/name).write_bytes(data)
         parts.append(dict(name=name,hash=digest))
     comparison = {name: release[name] for name in ('a2.btv','e3.btv','a3.btv')}
-    comparison['sources.json'] = sha256((alternate/'sources.json').read_bytes()).hexdigest()
+    alt_files = ['sources.json','rt-score.json','rt-state.bin','rt-peaks.bin']
+    if any(g.get('catalog') for g in alt_layout['groups']):
+        alt_files.append('rt-entrances.bin')
+    alt_files.extend(g['responses'] for g in alt_layout['groups'] if 'responses' in g)
+    for name in alt_files:
+        comparison[name] = sha256((alternate/name).read_bytes()).hexdigest()
+    links = [(p['name'],p['hash']) for p in parts]
+    links += [(n,comparison[n]) for n in alt_files if n!='rt-drums.bin']
+    prefetch = ''.join(f'<link rel="preload" as="fetch" crossorigin href="/comparison/{n}?v={h}">\n' for n,h in links)
+    prefetch += ''.join(f'<link rel="preload" as="fetch" crossorigin href="/{n}?v={release[n]}">\n' for n in ('a2.btv','e3.btv','a3.btv'))
+    html = html.replace('<link rel="icon"', prefetch + '<link rel="icon"')
     comparison['engine.wasm'] = sha256(raw).hexdigest()
     comparison['engine_parts'] = parts
     comparison['id'] = sha256(json.dumps(comparison,sort_keys=True).encode()).hexdigest()

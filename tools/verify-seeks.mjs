@@ -6,10 +6,11 @@ import {renderer} from '../web/rt-slice.mjs';
 import {unpack} from '../web/rt-time.mjs';
 import {openStudio} from '../web/engine.mjs';
 
-const read=name=>readFileSync('dist/'+name);
+const dir=process.env.RT_DIR||'dist';
+const read=name=>readFileSync(dir+'/'+name);
 const layout=JSON.parse(read('rt-score.json'));
-const seed=read('rt-state.bin'),bank=Buffer.concat(['a2','e3','a3'].map(n=>read(n+'.btv')));
-const module=await WebAssembly.compile(read('engine.wasm'));
+const seed=read('rt-state.bin'),bank=Buffer.concat(['a2','e3','a3'].map(n=>readFileSync('dist/'+n+'.btv')));
+const module=await WebAssembly.compile(readFileSync(process.env.RT_MODULE||'dist/engine.wasm'));
 function load(i){
   const hash=layout.seek.hashes[i],bytes=read('rt-seek/'+hash+'.bin');
   assert.equal(createHash('sha256').update(bytes).digest('hex'),hash);

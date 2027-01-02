@@ -1,6 +1,6 @@
 // A graph owns one generation of producers. Prepare a replacement while
 // the old clock keeps playing. Never run seek reconstruction in process().
-import {makeStream,runStream,closeStream,SLOTS} from './rt-stream.mjs';
+import {makeStream,runStream,closeStream} from './rt-stream.mjs';
 import {history} from './rt-slice.mjs';
 
 const processors=new WeakMap();
@@ -34,7 +34,7 @@ function storeWorker(release,i,worker,precompute=true){
   const g=release.layout.groups[i];
   const prepare=()=>{
     if(idle[i]!==worker||release.retired)return;
-    worker.postMessage({type:'warm',cache:responses[i],module:release.module,mask:g.mask,seed:release.seed,bank:g.sources?release.bank:null});
+    worker.postMessage({type:'warm',catalog:g.catalog,cache:responses[i],module:release.module,mask:g.mask,seed:release.seed,bank:g.sources?release.bank:null});
   };
   if(precompute||responses[i])prepare();
   else setTimeout(prepare,3200);
@@ -59,9 +59,7 @@ export function graph(context,release,origin,selection,onEnd,onError){
   // A jump already prepares a second graph. Don't start background work
   // competing for those same workers, especially under rapid scrubbing.
   clearTimeout(release.warmTimer);
-  // Drum bursts can overlap with a costly seek. Give just that producer
-  // room to get further ahead without increasing the startup requirement.
-  const streams=groups.map(g=>makeStream(g,g.responses==='rt-drums.bin'?2*SLOTS:SLOTS,origin));
+  const streams=groups.map(g=>makeStream(g,undefined,origin));
   const workers=[];
   const clock=new Int32Array(new SharedArrayBuffer(8));
   clock[0]=origin;
@@ -120,9 +118,9 @@ export function graph(context,release,origin,selection,onEnd,onError){
         if(data.type==='error')fail(Error(data.message));
       };
       const muted=silent&&!(selection&stream.mask);
-      const open=()=>w.postMessage({keep:true,module,stream,length,seed,cache:release.responses?.[i],
+      const open=()=>w.postMessage({keep:true,catalog:groups[i].catalog,module,stream,length,seed,cache:release.responses?.[i],
         bank:groups[i].sources?bank:null,
-        history:muted?silent.plan:past,state:muted?silent.states[i]:states?.[i]});
+        history:muted?silent.plan:past,state:muted?silent.states[i]:origin?states?.[i]:release.entrances?.[i]});
       open();
     }
     producers.forEach((w,i)=>{

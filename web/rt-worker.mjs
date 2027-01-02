@@ -5,7 +5,10 @@ import {replay,snapshot} from './rt-time.mjs';
 // The pristine prototype is never advanced. Reuse its geometry, decoder
 // tables and any complete strike simulations on subsequent seeks.
 let prototype,spare,cached=false;
-function fork({module,mask,bank,seed,cache}){
+function fork({module,mask,bank,seed,cache,catalog}){
+  // A full jazz kit has many resident modal tables. Keep one instance
+  // per worker, with no extra copy of the pristine instrument.
+  if(catalog)return openEngine(module,mask,0,bank,seed,true);
   prototype??=openEngine(module,mask,0,bank,seed,true);
   const {x,handle}=prototype;
   // A background response download may have completed since the first

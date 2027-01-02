@@ -10,7 +10,9 @@ export function channels(mask){
   for(let i=0;i<24;i++)if(mask&(1<<i))ids.push(i);
   return ids;
 }
-export function makeStream({mask,due},slots=SLOTS,origin=0){
+// Leave extra space for overlapping physical releases during a jump.
+// This does not increase the first-play requirement or delay monitor changes.
+export function makeStream({mask,due,responses,catalog},slots=catalog||responses==='rt-drums.bin'?2*SLOTS:SLOTS,origin=0){
   const ids=channels(mask);
   const start=origin||Math.floor(due/QUANTUM)*QUANTUM;
   const buffer=new SharedArrayBuffer(HEADER+4*slots*ids.length*QUANTUM);
@@ -73,6 +75,8 @@ export function produce({module,stream,length,seed,bank,history,state,instrument
       fillHistory({x,handle},ids,ptr,history,state);
       prepared();
       history=state=null;
+    }else if(start && state){
+      locate({x,handle},start,state);
     }else if(start && !x.bt_rt_advance(handle,mask,BigInt(start)))throw Error('Invalid entrance time');
     const scratch=new Float32Array(x.memory.buffer,ptr,size);
     const samples=new Float32Array(buffer,HEADER);
@@ -81,7 +85,8 @@ export function produce({module,stream,length,seed,bank,history,state,instrument
     let at=start,announced=false;
     while(at<length && !Atomics.load(ctrl,CLOSED)){
       const read=Atomics.load(ctrl,READ);
-      if(at>=read+slots*QUANTUM){
+      // Late instruments can prepare before their first audible frame.
+      if(at>=Math.max(read,start)+slots*QUANTUM){
         if(!announced){ready();announced=true}
         if(!Atomics.load(ctrl,RUNNING))Atomics.wait(ctrl,RUNNING,0);
         else Atomics.wait(ctrl,READ,read,waitMs);

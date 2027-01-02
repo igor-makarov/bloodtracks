@@ -3,14 +3,17 @@
 // instead pulls every 128 frames at 48 kHz, without waiting for producers.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {gunzipSync} from 'node:zlib';
+import {unpack} from '../web/rt-time.mjs';
 import {Worker,workerData,isMainThread,parentPort} from 'node:worker_threads';
 import {makeStream,runStream,closeStream,LiveMix,produce,QUANTUM} from '../web/rt-stream.mjs';
 import {openStudio} from '../web/engine.mjs';
 
 async function run(){
-  const {mask,length,groups}=JSON.parse(readFileSync('dist/rt-score.json'));
-  const module=await WebAssembly.compile(readFileSync('dist/engine.wasm'));
-  const seed=Uint8Array.from(readFileSync('dist/rt-state.bin')).buffer;
+  const dir=process.env.RT_DIR||'dist';
+  const {mask,length,groups}=JSON.parse(readFileSync(dir+'/rt-score.json'));
+  const module=await WebAssembly.compile(readFileSync(process.env.RT_MODULE||'dist/engine.wasm'));
+  const seed=Uint8Array.from(readFileSync(dir+'/rt-state.bin')).buffer;
   const bank=Uint8Array.from(Buffer.concat(['a2','e3','a3'].map(n=>readFileSync('dist/'+n+'.btv')))).buffer;
   const reference=process.argv[2]||'dist/engine.wasm';
   let raw;
@@ -24,8 +27,10 @@ async function run(){
   assert.equal(raw.length,length*8);
   const expected=new Uint32Array(raw.buffer,raw.byteOffset,length*2);
   const start=performance.now(),streams=groups.map(g=>makeStream(g));
+  const initial=groups.some(g=>g.catalog)
+    ?unpack(Uint8Array.from(gunzipSync(readFileSync(dir+'/rt-entrances.bin'))).buffer,groups.length):null;
   const workers=streams.map((stream,i)=>new Worker(new URL(import.meta.url),{
-    workerData:{module,stream,length,seed,bank:groups[i].sources?bank:null}
+    workerData:{module,stream,length,seed,state:initial?.[i],bank:groups[i].sources?bank:null}
   }));
   try{
     const ready=workers.map(w=>new Promise((resolve,reject)=>{

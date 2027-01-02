@@ -1,0 +1,103 @@
+/// The unit handed to Blood Sound is one prepared score lane. A cue is
+/// a change to the active set, including the end of a physical release.
+/// Simultaneous notes share a cue to preserve authored summation order.
+namespace bloodtracks
+
+struct LaneStream {
+    stream:sounds.Stream<DirectLane>
+    events:Vec<sounds.Event>
+    cursor:u64=0
+    block:[f32;128]=[0.0;128]
+}
+
+fn edge(mut edges:Vec<u64>,start:i64,end:i64) {
+    if end<=0 { return }
+    edges.push(std.num.max(0i64,start).to_u64())
+    edges.push(end.to_u64())
+}
+
+fn DirectBank.edges<V:std.Storable>(b:DirectBank<V>,mut times:Vec<u64>,offset:i64=0) {
+    for n in b.notes { edge(mut times,n.start+offset,n.end+offset) }
+}
+
+fn edge_order(a:u64,b:u64)->Ordering {
+    if a<b { .Less } else if a>b { .Greater } else { .Equal }
+}
+
+fn lane_stream(move lane:DirectLane,s:Score)->Option<LaneStream> {
+    let v=move lane
+    let times:Vec<u64>=[]
+    v.horns.edges(mut times);v.bass.edges(mut times)
+    v.motor.edges(mut times);v.car.edges(mut times)
+    v.strings.edges(mut times);v.keys.edges(mut times);v.subs.edges(mut times)
+    v.shakers.edges(mut times);v.jingles.edges(mut times);v.bells.edges(mut times)
+    v.tenor.edges(mut times);v.physical_tenor.edges(mut times);v.synths.edges(mut times)
+    for n in v.heads.notes { edge(mut times,n.start,n.end) }
+    for n in v.plates.notes { edge(mut times,n.start,n.end) }
+    for t in v.guitar.takes { t.voice.notes.edges(mut times,t.start) }
+    for t in v.piano.takes { t.voice.keys.edges(mut times,t.start) }
+    for t in v.clips.takes { t.voice.bank.edges(mut times,t.start) }
+    times.sort_by(edge_order)
+    let events:Vec<sounds.Event>=Vec.with_capacity(times.len())
+    for frame in times {
+        if frame>=s.frames() { break }
+        if !events.is_empty() && events[events.len()-1].frame==frame { continue }
+        events.push(sounds.Event { frame,what:.Cue { slot:v.index.to_u32(),vel:sounds.Norm.one() } })
+    }
+    let stream=sounds.Stream.open(move v,sounds.StreamSpec { rate:sounds.SampleRate.studio(),seed:s.seed }) catch {
+        _=>{ return .None }
+    }
+    stream.set_bpm(s.bpm.to_f32())
+    .Some(LaneStream { stream:move stream,events:move events })
+}
+
+// A partition is opened once and forked from its pristine state for
+// transport changes. Seeking rebases the remaining gestures to stream zero.
+fn LaneStream.rebase(mut lane:LaneStream,at:u64) {
+    lane.stream.play.origin=at
+    for e in mut lane.events {
+        if e.frame<at { lane.cursor+=1 } else { e.frame-=at }
+    }
+}
+
+impl sounds.Playable for DirectLane {
+    fn prepare(mut v:Self,spec:sounds.StreamSpec) { assert spec.rate.hz_u32()==48000u32 }
+    fn reset(mut v:Self,seed:u64) { v.origin=0 }
+    @budget(max_heap_allocs: 0)
+    fn send(mut v:Self,g:sounds.Gesture,frame:u64) {
+        if g is .Cue { slot, .. } {
+            if slot!=v.index.to_u32() { return }
+            let at=v.origin+frame
+            v.horns.activate(at);v.bass.activate(at)
+            v.motor.activate(at);v.car.activate(at)
+            v.strings.activate(at);v.keys.activate(at);v.subs.activate(at)
+            v.shakers.activate(at);v.jingles.activate(at);v.bells.activate(at)
+            v.tenor.activate(at);v.physical_tenor.activate(at);v.synths.activate(at)
+            v.heads.activate(at);v.plates.activate(at)
+            for t in mut v.guitar.takes {
+                if at.to_i64()>=t.start && at.to_i64()<t.end { t.voice.notes.activate((at.to_i64()-t.start).to_u64()) }
+            }
+            for t in mut v.piano.takes {
+                if at.to_i64()>=t.start && at.to_i64()<t.end { t.voice.keys.activate((at.to_i64()-t.start).to_u64()) }
+            }
+            for t in mut v.clips.takes {
+                if at.to_i64()>=t.start && at.to_i64()<t.end { t.voice.bank.activate((at.to_i64()-t.start).to_u64()) }
+            }
+        }
+    }
+    @budget(max_heap_allocs: 0)
+    fn run(mut v:Self,ctx:sounds.ProcessContext,mut out:sounds.StereoBlock) {
+        for i in ctx.lo..ctx.hi {
+            let frame=v.origin+ctx.frame+i
+            let y=if frame>=v.frames || (v.cutoff>0 && frame>=v.cutoff) { 0.0f32 } else { v.sample(frame,v.frames) }
+            out.l[i]=y
+            out.r[i]=y
+        }
+    }
+}
+
+@budget(max_heap_allocs: 0)
+fn LaneStream.pull(mut lane:LaneStream,mut dst:[f32]) {
+    let right=[0.0f32;128]
+    lane.stream.process_from(lane.events,mut lane.cursor,mut dst,mut right)
+}

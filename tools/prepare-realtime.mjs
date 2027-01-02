@@ -15,7 +15,7 @@ const score=JSON.parse(new TextDecoder().decode(new Uint8Array(x.memory.buffer,p
 x.blood_free(p,cap);
 const mask=x.bt_rt_mask(),length=score.frames,tracks=score.tracks.map(t=>t.name);
 assert(tracks.length<=24,'At most 24 real-time score lanes are supported');
-const bank=Buffer.concat(['a2','e3','a3'].map(name=>readFileSync(dst+'/'+name+'.btv')));
+const bank=Buffer.concat(['a2','e3','a3'].map(name=>readFileSync((process.argv[4]||dst)+'/'+name+'.btv')));
 // Preserve studio builds with older recordings or offline-only effects.
 const probe=mask&&x.bt_rt_partition(mask,mask,0,0,0,0,0);
 if(probe)x.bt_rt_close(probe);
@@ -27,19 +27,25 @@ if(!probe||bank.toString('ascii',0,4)!=='BTV4'||mask!==(1<<tracks.length)-1){
 }
 const groups=[];
 let used=0;
-for(let i=0;i<=4;i++){
+for(let i=0;i<5+tracks.length;i++){
   const group=x.bt_rt_group(i);
   if(!group)continue;
   assert.equal(group&used,0);
-  groups.push({mask:group,due:x.bt_rt_due(group),sources:i===0});
+  groups.push({mask:group,due:x.bt_rt_due(group),sources:i===0,...(i>=5?{catalog:true}:{})});
   used|=group;
 }
 assert.equal(used,mask);
 const bp=x.blood_alloc(bank.length,16);
 new Uint8Array(x.memory.buffer,bp,bank.length).set(bank);
-const capacity=262144,seed=x.blood_alloc(capacity*8,16);
-const count=x.bt_rt_checkpoint(bp,bank.length,seed,capacity);
-assert(count<=capacity);
+let capacity=524288,seed=x.blood_alloc(capacity*8,16);
+let count=x.bt_rt_checkpoint(bp,bank.length,seed,capacity);
+if(count>capacity){
+  x.blood_free(seed,capacity*8);
+  capacity=count;
+  seed=x.blood_alloc(capacity*8,16);
+  count=x.bt_rt_checkpoint(bp,bank.length,seed,capacity);
+  assert.equal(count,capacity);
+}
 writeFileSync(dst+'/rt-state.bin',new Uint8Array(x.memory.buffer,seed,count*8));
 const layout={mask,length,tracks,groups};
 const bundle={dst,module,seed:readFileSync(dst+'/rt-state.bin'),bank,layout,score};

@@ -11,6 +11,7 @@ cp -R engine "$work/"
 cp -R web/brackaday "$work/web/"
 cp workspace.blood package.lock "$work/"
 cp examples/profiles/comparison.blood "$work/web/brackaday/profile.blood"
+python3 tools/sound/stage.py "$work"
 cd "$work"
 # The browser comparison is required for every build. Native parity is
 # checked in CI, but the watcher does not need to compile a second executable.
