@@ -114,8 +114,15 @@ def walk(x, t, n=0):
         return ""
     if t.startswith(("[", "Vec<")):
         it = "item" + str(n)
-        inner = walk(it, t[1 : t.rfind(";")] if t.startswith("[") else t[4:-1], n + 1)
-        return f"for {it} in mut {x} {{ {inner} }}" if inner else ""
+        elem = t[1 : t.rfind(";")] if t.startswith("[") else t[4:-1]
+        inner = walk(it, elem, n + 1)
+        loop = f"for {it} in mut {x} {{ {inner} }}" if inner else ""
+        # The first (empty) pass measures the prepared geometry. Count
+        # scalar runs directly instead of reading every delay sample.
+        if elem in ("u8", "u16", "u32", "i32", "bool", "f32", "f64", "u64", "simd<f32,4>"):
+            width = {"u64": 2, "simd<f32,4>": 4}.get(elem, 1)
+            return f"if c.data.is_empty() {{ c.pos+={x}.len()*{width} }} else {{ {loop} }}"
+        return loop
     if t in structs or t in enums or t.startswith("Slot<"):
         return f"{ident(t)}(mut c,mut {x})"
     if t == "simd<f32,4>":

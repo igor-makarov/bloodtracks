@@ -9,7 +9,7 @@ export async function openStudio(bytes,voices) {
   }
   const memory=()=>x.memory.buffer;
   const score=readScore(x);
-  const bank=alloc(voices.byteLength);
+  const bank=voices.byteLength?alloc(voices.byteLength):0;
   new Uint8Array(memory(),bank,voices.byteLength).set(new Uint8Array(voices));
   const n=score.frames;
   let samples=0;
@@ -55,8 +55,8 @@ export async function scoreWav(bytes,voices,bpm,mask){
   const {instance:{exports:x}}=await WebAssembly.instantiate(bytes);
   x.__wasm_call_ctors();
   const size=x.bt_tempo_frames(bpm)*4+44;
-  const bank=x.blood_alloc(voices.byteLength,16),dst=x.blood_alloc(size,16);
-  if(!bank||!dst)throw Error('Not enough memory for WAV export');
+  const bank=voices.byteLength?x.blood_alloc(voices.byteLength,16):0,dst=x.blood_alloc(size,16);
+  if((voices.byteLength&&!bank)||!dst)throw Error('Not enough memory for WAV export');
   new Uint8Array(x.memory.buffer,bank,voices.byteLength).set(new Uint8Array(voices));
   if(x.bt_score_wav(bpm,mask,bank,voices.byteLength,dst,size)!==size)throw Error('WAV export failed');
   return new Uint8Array(x.memory.buffer,dst,size).slice();

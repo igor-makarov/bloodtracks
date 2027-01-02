@@ -80,20 +80,73 @@ chair arrangement, drum scheduling and bus functions as the offline bounce.
 The package cache and upstream repository stay unchanged. The lean build
 omits the extra catalog models.
 
-The current live catalog profile covers the dry brass section, tenor sax,
-upright bass and Jazz Stick drum lanes in the demo. It uses complete
-64-frame quanta and tape periods of at least two seconds divisible by 64
-frames. The four horns keep separate clocks and pressure curves. Each drum
-lane keeps an independent kit and stereo bus. The build computes the section
-peak gain, the physical state of the previous loop at the join and the first
-audible block's initial state. The player synthesizes the sound as it runs.
+### Using only Blood Sound instruments
 
-`tools/sound/state.py` generates typed numeric field walks inside that private
-build. Snapshots store changes from the prepared state. They contain no
-pointers or object layouts. The field selection is specific to the pinned
-dry models. When changing the dependency, review its mutable fields and run
-the full comparison and seek tests. Arbitrary catalog effects, Foley and
-custom timelines remain available through the extended offline renderer.
+From the repository root, after fetching the locked dependencies, run
+`python3 tools/sound/stage.py --library build/my-library` with a new or
+empty destination. This creates a Blood workspace with the adapted
+`pkg/sounds` and `engine` packages. Add your package to its workspace
+members. The standalone stream needs only `Dep { name: "sounds" }`.
+The multitrack score and transport also need `Dep { name: "bloodtracks" }`.
+Neither path needs a demo score, voice recordings or a native instrument.
+
+**One pass.** Use `sounds.BtStream.open` with `tenor_sax`, `upright_bass`
+or `brass_section`. Pass the duration in frames at 48 kHz. For a closed
+drum schedule, use `sounds.BtStream.drums(hits,kit,frames)`. Pull stereo
+blocks of 64 frames into an existing buffer. Stop at the requested frame
+and trim the last block if necessary. For example, inside a function
+that propagates `sounds.SoundError` and takes a slice of SynthNote values,
+
+```blood
+let stream=sounds.BtStream.open("tenor_sax",notes,[],48000,120.0,0.0,42)?
+let block=sounds.StereoBlock {}
+for i in 0..750u64 {
+    stream.next(mut block)
+    // Consume block.l and block.r before the next pull.
+}
+```
+
+This path prepares the events without scanning the performance or
+allocating a second instrument. The caller controls output level. The
+brass section returns its raw mix, before the offline peak ceiling.
+The schedule is fixed at open time. Adding live MIDI events requires a
+different interface. The independent example in
+[stream_fixture.blood](../tools/sound/stream_fixture.blood) covers the
+three pitched models and two multi-piece drum schedules.
+
+**Scores and exact loops.** Use `Score.sound_track` for the same dry
+models or `Score.drum_track` for dry Jazz Stick pieces. Ordinary
+non-looping lanes use one model and the standard end fade. A loop set
+with `Score.tape` must span at least two seconds and a whole number of
+64-frame blocks. Each drum lane has its own kit and bus. The adapter
+examines the expanded hit schedule, including flams, before decoding
+tables. A schedule using only measured voices omits the per-slot
+physical plate delay lines. The live, freely triggerable upstream kit
+keeps its full set of resources.
+
+Compute `bloodtracks.realtime_checkpoint(score,b"")` once per score
+revision. It includes the brass peak gain and state carried over from
+the previous loop. Without a seed, exact loops and the brass ceiling
+require a preparation pass at open. Pass the seed to `Realtime.prepared`
+or `Realtime.partition`. Call `rewind_catalog()` to restore the start
+in place before a replay or `locate`. It returns false without modifying
+external, empty or mixed native/catalog partitions. Lower-level tapes
+expose `BtTape.rewind()`. Never reuse a handle across score revisions.
+Web workers retain at most one idle instance per group and release.
+
+`tools/sound/state.py` generates typed walks over the pinned dry models.
+Rebuild the seed, entrances and seek files together whenever the score,
+adapter or dependency changes. Snapshots store numeric differences from
+the prepared instrument. Changes to prepared geometry can change their
+indices. Custom timelines, arbitrary effects and Foley continue to use
+the extended offline renderer.
+
+Run `./tools/test-adapter.sh` to build both stand-alone consumers, time
+the first block and rewind, and compare the 11-lane score against the
+offline output through the production streaming mixer. Timings exclude
+module compilation and asset transfer. The tests check sample equality
+and zero allocations on the audio path without imposing a host-specific
+timing threshold.
 
 Run the live comparison tests after a full build.
 

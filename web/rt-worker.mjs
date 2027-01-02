@@ -50,7 +50,8 @@ self.onmessage=({data})=>{
         data.instrument=spare||fork({...data,mask:data.stream.mask});
         spare=null;
       }
-      produce(data,()=>self.postMessage({type:'ready'}),()=>self.postMessage({type:'history'}));
+      const recycle=data.keep&&data.catalog ? engine=>{spare=engine} : null;
+      produce(data,()=>self.postMessage({type:'ready'}),()=>self.postMessage({type:'history'}),recycle);
     }
   }catch(e){self.postMessage({type:'error',message:e.message})}
 };

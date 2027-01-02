@@ -15,16 +15,16 @@ const score=JSON.parse(new TextDecoder().decode(new Uint8Array(x.memory.buffer,p
 x.blood_free(p,cap);
 const mask=x.bt_rt_mask(),length=score.frames,tracks=score.tracks.map(t=>t.name);
 assert(tracks.length<=24,'At most 24 real-time score lanes are supported');
-const bank=Buffer.concat(['a2','e3','a3'].map(name=>readFileSync((process.argv[4]||dst)+'/'+name+'.btv')));
 // Preserve studio builds with older recordings or offline-only effects.
 const probe=mask&&x.bt_rt_partition(mask,mask,0,0,0,0,0);
 if(probe)x.bt_rt_close(probe);
-if(!probe||bank.toString('ascii',0,4)!=='BTV4'||mask!==(1<<tracks.length)-1){
+function offline(){
   writeFileSync(dst+'/rt-state.bin',new Uint8Array(0));
   writeFileSync(dst+'/rt-score.json',JSON.stringify({unavailable:true})+'\n');
   console.log('This score needs the offline studio');
   process.exit(0);
 }
+if(!probe||mask!==(1<<tracks.length)-1)offline();
 const groups=[];
 let used=0;
 for(let i=0;i<5+tracks.length;i++){
@@ -35,8 +35,12 @@ for(let i=0;i<5+tracks.length;i++){
   used|=group;
 }
 assert.equal(used,mask);
-const bp=x.blood_alloc(bank.length,16);
-new Uint8Array(x.memory.buffer,bp,bank.length).set(bank);
+// A catalog-only score has no recorded voices or native source group.
+const catalogOnly=groups.length>0&&groups.every(g=>g.catalog);
+const bank=catalogOnly?Buffer.alloc(0):Buffer.concat(['a2','e3','a3'].map(name=>readFileSync((process.argv[4]||dst)+'/'+name+'.btv')));
+if(!catalogOnly&&bank.toString('ascii',0,4)!=='BTV4')offline();
+const bp=bank.length?x.blood_alloc(bank.length,16):0;
+if(bp)new Uint8Array(x.memory.buffer,bp,bank.length).set(bank);
 let capacity=524288,seed=x.blood_alloc(capacity*8,16);
 let count=x.bt_rt_checkpoint(bp,bank.length,seed,capacity);
 if(count>capacity){

@@ -152,3 +152,25 @@ pub fn Realtime.preview(s:Realtime,inputs:[f32],mut peaks:[f32])->bool {
     }
     true
 }
+
+/// Reuse a prepared catalog partition for another play or locate. A rebase
+/// edits outer event timestamps, so reject lanes with outer cues before
+/// changing any state. Catalog events belong to the tapes themselves.
+@budget(max_heap_allocs: 0)
+pub fn Realtime.rewind_catalog(mut s:Realtime)->bool {
+    if s.external!=0 || s.lanes.is_empty() { return false }
+    for row in s.lanes {
+        let patch=row.stream.play.patch
+        if (patch!=.Sound && patch!=.SoundDrum) || !row.events.is_empty() { return false }
+    }
+    for row in mut s.lanes {
+        row.stream.reset(0)
+        row.stream.play.catalog.rewind()
+        row.cursor=0
+        row.block=[0.0f32;128]
+    }
+    s.frame=0
+    s.bar=0
+    s.bus=DirectBus {}
+    true
+}

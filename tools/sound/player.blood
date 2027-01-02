@@ -29,8 +29,10 @@ priv struct BtHorn {
 }
 priv struct BtBass { player:Stream<DoubleBass>, events:Vec<Event>, cursor:u64=0 }
 priv struct BtKit { kit:DrumKit, hits:Vec<DkSchedHit>, cursor:u64=0, frame:u64=0 }
-priv struct BtVoice {
-    horns:Vec<BtHorn>=[], bass:Vec<BtBass>=[], drums:Vec<BtKit>=[]
+/// A one-pass, stereo Blood Sound instrument. The caller owns the clock,
+/// final gain and duration. BtTape uses the same primitive for both voices.
+pub struct BtStream {
+    priv horns:Vec<BtHorn>=[], priv bass:Vec<BtBass>=[], priv drums:Vec<BtKit>=[]
 }
 
 priv fn BtHorn.pull(mut h:BtHorn,mut left:[f32],mut right:[f32]) {
@@ -40,17 +42,33 @@ priv fn BtBass.pull(mut b:BtBass,mut out:StereoBlock) {
     b.player.process_from(b.events,mut b.cursor,mut out.l,mut out.r)
 }
 
+/// Prepare just the instrument and its events. No previous loop, copy of
+/// the model, whole-performance gain scan or seek state is needed.
+pub fn BtStream.open(id:str,notes:[SynthNote],pedals:[PedalEvent],total:u64,
+                     bpm:f32,cents:f32,seed:u64)->BtStream fails { SoundError } {
+    if id!="tenor_sax" && id!="upright_bass" && id!="brass_section" {
+        fail sound_err("Unsupported streaming instrument: ${id}")
+    }
+    bt_voice(id,notes,pedals,[],DrumKitSpec {},total,bpm,cents,seed) catch {
+        RateError { hz } => fail sound_err("unsupported sample rate: ${hz}")
+    }
+}
+
+/// Prepare a closed kit schedule. The kit specification owns the drum seed.
+pub fn BtStream.drums(hits:[DrumHit],kit:DrumKitSpec,total:u64)->BtStream {
+    let schedule=dk_build_sched(hits,total,SampleRate.studio())
+    let v=BtStream {}
+    v.drums.push(BtKit { kit:bt_scheduled_kit(kit,schedule),hits:move schedule })
+    v
+}
+
 // Reuse the upstream score interpreter, including pedal, pressure ramps,
 // tuning and grace notes. The four chairs have independent event cursors.
 priv fn bt_voice(id:str,notes:[SynthNote],pedals:[PedalEvent],hits:[DrumHit],kit:DrumKitSpec,
-                 total:u64,bpm:f32,cents:f32,seed:u64)->BtVoice fails { RateError } {
-    let v=BtVoice {}
+                 total:u64,bpm:f32,cents:f32,seed:u64)->BtStream fails { RateError } {
+    let v=BtStream {}
     let rate=SampleRate.studio()
-    if !hits.is_empty() {
-        let schedule=dk_build_sched(hits,total,rate)
-        v.drums.push(BtKit { kit:DrumKit.new(kit),hits:move schedule })
-        return v
-    }
+    if !hits.is_empty() { return BtStream.drums(hits,kit,total) }
     let tl=syr_build_catalog_tl(id,notes,pedals,total.to_f64()/rate.hz())
     let events=tl.to_events(rate)
     let spec=StreamSpec { rate,seed,taps:.Off,trace_s:0.0 }
@@ -93,7 +111,7 @@ priv fn bt_voice(id:str,notes:[SynthNote],pedals:[PedalEvent],hits:[DrumHit],kit
 // Preserve the kit's two-stage quantum: split voice synthesis on each
 // trigger, then run its EQ, compressor and drive once over all 64 frames.
 @budget(max_heap_allocs: 0)
-priv fn BtVoice.next(mut v:BtVoice,mut out:StereoBlock) {
+pub fn BtStream.next(mut v:BtStream,mut out:StereoBlock) {
     out.clear()
     for d in mut v.drums {
         let pos=0u64
@@ -119,7 +137,7 @@ priv fn BtVoice.next(mut v:BtVoice,mut out:StereoBlock) {
     }
 }
 
-priv fn BtVoice.walk(mut v:BtVoice,mut c:BtState) {
+priv fn BtStream.walk(mut v:BtStream,mut c:BtState) {
     c.pos=0
     for b in mut v.bass {
         bt_u64(mut c,mut b.cursor);bt_u64(mut c,mut b.player.frame)
@@ -134,7 +152,7 @@ priv fn BtVoice.walk(mut v:BtVoice,mut c:BtState) {
         bt_walk_DrumKit(mut c,mut d.kit)
     }
 }
-priv fn BtVoice.capture(mut v:BtVoice)->BtState {
+priv fn BtStream.capture(mut v:BtStream)->BtState {
     let c=BtState {}
     v.walk(mut c)
     c.data=Vec.filled<f64>(c.pos,0.0)
@@ -169,9 +187,37 @@ priv fn bt_read(mut c:BtState,data:[f64],mut pos:u64) {
 }
 
 pub struct BtTape {
-    priv main:BtVoice, priv tail:BtVoice, priv initial:BtState, priv pickup:BtState
+    priv main:BtStream, priv tail:BtStream, priv initial:BtState, priv pickup:BtState
     priv period:u64, priv gain:f32=1.0, priv block:[f32;64]=[0.0;64]
 }
+/// A non-looping score needs one stream and no pickup. The section's
+/// offline peak ceiling is the only operation that needs a future sample.
+/// Cache that scalar in the score seed and reuse the same model for playback.
+pub fn BtTape.once(id:str,notes:[SynthNote],pedals:[PedalEvent],hits:[DrumHit],kit:DrumKitSpec,
+                   total:u64,bpm:f32,cents:f32,seed:u64,state:[f64])->BtTape fails { RateError } {
+    let v=bt_voice(id,notes,pedals,hits,kit,total,bpm,cents,seed)?
+    let initial=v.capture()
+    let gain=1.0f32
+    if !state.is_empty() {
+        assert state.len()==1
+        gain=state[0].to_f32()
+    } else if v.horns.len()==4 {
+        let block=StereoBlock {}
+        let peak=0.0f32
+        let frame=0u64
+        while frame<total {
+            v.next(mut block)
+            for j in 0..std.num.min(QUANTUM,total-frame) {
+                peak=std.f32.max(peak,std.f32.max(block.l[j].abs(),block.r[j].abs()))
+            }
+            frame+=QUANTUM
+        }
+        if peak>0.82 { gain=0.82/peak }
+        v.walk(mut initial)
+    }
+    BtTape { main:move v,tail:BtStream {},initial:move initial,pickup:BtState {},period:0,gain }
+}
+
 pub fn BtTape.open(id:str,notes:[SynthNote],pedals:[PedalEvent],hits:[DrumHit],kit:DrumKitSpec,
                    period:u64,bpm:f32,cents:f32,seed:u64,state:[f64])->BtTape fails { RateError } {
     let v=bt_voice(id,notes,pedals,hits,kit,period+96000,bpm,cents,seed)?
@@ -209,22 +255,30 @@ pub fn BtTape.open(id:str,notes:[SynthNote],pedals:[PedalEvent],hits:[DrumHit],k
 
 pub fn BtTape.seed(t:BtTape,mut data:Vec<f64>) {
     data.push(t.gain.to_f64())
-    bt_save(t.initial,t.pickup,mut data)
+    if t.period!=0 { bt_save(t.initial,t.pickup,mut data) }
+}
+
+/// Restart a prepared instrument in place. Its score, geometry, gain, tables
+/// and pickup remain valid for every replay of this exact tape.
+@budget(max_heap_allocs: 0)
+pub fn BtTape.rewind(mut t:BtTape) {
+    t.main.walk(mut t.initial)
+    t.tail.walk(mut t.pickup)
+    t.block=[0.0f32;64]
 }
 
 @budget(max_heap_allocs: 0)
 pub fn BtTape.sample(mut t:BtTape,frame:u64)->f32 {
     let j=frame%QUANTUM
     if j==0 {
-        let at=frame%t.period
+        let at=if t.period==0 { frame } else { frame%t.period }
         if at==0 && frame>0 {
-            t.main.walk(mut t.initial)
-            t.tail.walk(mut t.pickup)
+            t.rewind()
         }
         let blk=StereoBlock {}
         t.main.next(mut blk)
         for i in 0..QUANTUM { t.block[i]=0.5*(blk.l[i]*t.gain+blk.r[i]*t.gain) }
-        if at<96000 {
+        if t.period!=0 && at<96000 {
             t.tail.next(mut blk)
             for i in 0..QUANTUM { t.block[i]+=0.5*(blk.l[i]*t.gain+blk.r[i]*t.gain) }
         }
@@ -233,7 +287,7 @@ pub fn BtTape.sample(mut t:BtTape,frame:u64)->f32 {
 }
 
 pub fn BtTape.checkpoint(mut t:BtTape,frame:u64,mut data:Vec<f64>,mut pos:u64,load:bool) {
-    let at=frame%t.period
+    let at=if t.period==0 { frame } else { frame%t.period }
     if at==0 { return }
     let c=t.initial.clone()
     if load {
@@ -244,7 +298,7 @@ pub fn BtTape.checkpoint(mut t:BtTape,frame:u64,mut data:Vec<f64>,mut pos:u64,lo
         t.main.walk(mut c)
         bt_save(t.initial,c,mut data)
     }
-    if at<96000 {
+    if t.period!=0 && at<96000 {
         c=t.pickup.clone()
         if load {
             bt_read(mut c,data,mut pos)

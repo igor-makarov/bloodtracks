@@ -143,6 +143,21 @@ pub fn rt_snapshot(handle:u64,mut dst:[f64])->u32 {
     }
 }
 
+@export("bt_rt_rewind_catalog")
+pub fn rt_rewind_catalog(handle:u64)->u32 {
+    let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()
+    match std.hot.try_box_lease<Vec<bloodtracks.Realtime>>(handle,key) {
+        .Claimed { value } => {
+            let (lease,holder)=move value
+            let ok=holder[0].rewind_catalog()
+            std.hot.box_restore<Vec<bloodtracks.Realtime>>(move lease,move holder)
+            if ok { 1 } else { 0 }
+        }
+        .Busy=>0
+        .Invalid=>0
+    }
+}
+
 @export("bt_rt_locate")
 pub fn rt_locate(handle:u64,at:u32,data:[f64],fresh:u32=0)->u32 {
     let key=std.hot.box_key<Vec<bloodtracks.Realtime>>()

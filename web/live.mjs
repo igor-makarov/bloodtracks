@@ -131,7 +131,7 @@ export function follow({prepare,maskFor,install,installRealtime,progress,failed}
       const [bytes,{instance:{exports:x},module},text,initial,voices]=await Promise.all([
         engine,engine.then(data=>WebAssembly.instantiate(data)),asset(base+'sources.json',manifest['sources.json']),
         supported?initialFiles(base,manifest):null,
-        Promise.all(['a2.btv','e3.btv','a3.btv'].map(name=>asset(name,manifest[name])))
+        Promise.all((manifest['a2.btv']?['a2.btv','e3.btv','a3.btv']:[]).map(name=>asset(name,manifest[name])))
           .then(layers=>new Blob(layers).arrayBuffer())
       ]);
       const sources=JSON.parse(new TextDecoder().decode(text));

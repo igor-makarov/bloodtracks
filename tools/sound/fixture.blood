@@ -1,0 +1,46 @@
+/// Adapter regression score. The longer loop has a late note spanning its end.
+/// Multiple pulses land inside the same 64-frame quantum.
+namespace demo
+
+pub fn render_score()->bloodtracks.Score {
+    let s=bloodtracks.Score { title:"Adapter probe",bpm:120,bars:5,seed:9173 }
+    let lanes=[
+        s.sound_track("Reed","tenor_sax",0.6),
+        s.sound_track("Strings","upright_bass",0.5),
+        s.sound_track("Section","brass_section",0.4),
+        s.drum_track("Tom",.JazzStick,.TomHigh,0.5),
+        s.drum_track("Cymbal",.JazzStick,.Ride,0.5),
+        s.drum_track("Rim",.JazzStick,.Rimshot,0.5),
+        s.drum_track("Kick",.JazzStick,.Kick,0.5)
+    ]
+    for i in 0..lanes.len() {
+        let lane=lanes[i]
+        let bars=1+i%2
+        s.tape(lane,bars)
+        let key=if i==1 { 40u64 } else { 62u64 }
+        s.put(lane,0.0,key,0.18,0.7)
+        if i>=3 { s.put(lane,0.005,key,0.12,0.5) }
+        s.put(lane,(bars*16).to_f64()-0.25,key,0.29,0.8)
+    }
+    let singles=[
+        s.sound_track("Reed once","tenor_sax",0.7),
+        s.sound_track("Bass once","upright_bass",0.6),
+        s.sound_track("Section once","brass_section",0.6),
+        s.drum_track("Hat once",.JazzStick,.HatHalf,0.5)
+    ]
+    for i in 0..singles.len() {
+        let key=if i==1 { 40u64 } else { 61u64 }
+        s.put(singles[i],0.0,key,0.18,0.8)
+        s.put(singles[i],79.75,key,0.3,0.8)
+    }
+    s
+}
+
+pub fn main()->u8 { 0 }
+
+pub fn render_lane(s:bloodtracks.Score,lane:u64,mut dst:[f32],bank:[u8]) {
+    bloodtracks.catalog_lane(s,lane,mut dst,bank)
+}
+pub fn mix_lanes(s:bloodtracks.Score,stems:[f32],mask:u32,mut bus:[f32]) {
+    bloodtracks.mix_legacy(s,stems,mask,mut bus)
+}

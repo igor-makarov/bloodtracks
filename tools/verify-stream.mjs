@@ -14,7 +14,7 @@ async function run(){
   const {mask,length,groups}=JSON.parse(readFileSync(dir+'/rt-score.json'));
   const module=await WebAssembly.compile(readFileSync(process.env.RT_MODULE||'dist/engine.wasm'));
   const seed=Uint8Array.from(readFileSync(dir+'/rt-state.bin')).buffer;
-  const bank=Uint8Array.from(Buffer.concat(['a2','e3','a3'].map(n=>readFileSync('dist/'+n+'.btv')))).buffer;
+  const bank=groups.every(g=>g.catalog)?new ArrayBuffer(0):Uint8Array.from(Buffer.concat(['a2','e3','a3'].map(n=>readFileSync('dist/'+n+'.btv')))).buffer;
   const reference=process.argv[2]||'dist/engine.wasm';
   let raw;
   if(reference.endsWith('.f32'))raw=readFileSync(reference);

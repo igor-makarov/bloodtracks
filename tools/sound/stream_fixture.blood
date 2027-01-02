@@ -1,0 +1,36 @@
+namespace streamprobe
+
+pub fn main()->u8 { 0 }
+
+/// Test the public one-pass API alongside the independent offline path.
+/// A multi-piece schedule includes flams and a non-measured fallback.
+@export("bt_adapter_probe")
+pub fn probe(which:u32,total:u32,offline:u32,mut dst:[f32])->u32 {
+    let id=if which==0 { "tenor_sax" } else if which==1 { "upright_bass" } else { "brass_section" }
+    let n=total.to_u64()
+    let notes=[sounds.SynthNote { at_s:0.0,dur_s:0.1,midi:if which==1 { 40.0 } else { 62.0 },vel:0.32 }]
+    let hits:Vec<sounds.DrumHit>=[]
+    if which==3 || which==4 {
+        hits.push(sounds.DrumHit { at_s:0.0,piece:.Snare,flam_ms:5.0 })
+        hits.push(sounds.DrumHit { at_s:0.03,piece:.TomLow })
+        hits.push(sounds.DrumHit { at_s:0.05,piece:if which==3 { .HatOpen } else { .Shaker } })
+    }
+    let kit=sounds.DrumKitSpec { style:.JazzStick,room:0.0,seed:841 }
+    if offline!=0 {
+        let ref=sounds.bt_render(id,notes,[],hits,kit,n,100.0,1.3,841) catch { _=>{ return 0 } }
+        for i in 0..dst.len() { dst[i]=ref.samples[i] }
+    } else {
+        let stream=if hits.is_empty() {
+            sounds.BtStream.open(id,notes,[],n,100.0,1.3,841) catch { _=>{ return 0 } }
+        } else { sounds.BtStream.drums(hits,kit,n) }
+        let block=sounds.StereoBlock {}
+        for q in 0..dst.len()/128 {
+            stream.next(mut block)
+            for j in 0..64u64 {
+                dst[128*q+2*j]=block.l[j]
+                dst[128*q+2*j+1]=block.r[j]
+            }
+        }
+    }
+    1
+}

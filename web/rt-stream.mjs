@@ -62,7 +62,7 @@ export function openEngine(module,mask,external,bank,seed,worker=false,tempo=0){
   return {x,handle};
 }
 
-export function produce({module,stream,length,seed,bank,history,state,instrument,tempo},ready,prepared=()=>{}){
+export function produce({module,stream,length,seed,bank,history,state,instrument,tempo},ready,prepared=()=>{},recycle){
   const {mask,buffer,start,ids,slots}=stream;
   const ctrl=new Int32Array(buffer,0,HEADER/4);
   try{
@@ -103,7 +103,10 @@ export function produce({module,stream,length,seed,bank,history,state,instrument
     }
     if(!announced)ready();
     x.blood_free(ptr,size*4);
-    x.bt_rt_close(handle);
+    // The ring owns its samples now. Only return a clean, complete
+    // instrument to its owning worker, never a partially failed one.
+    if(recycle && x.bt_rt_rewind_catalog?.(handle))recycle({x,handle});
+    else x.bt_rt_close(handle);
   }catch(e){
     Atomics.store(ctrl,ERROR,1);
     throw e;

@@ -63,8 +63,12 @@ for folder in (Path('engine'), Path('web/brackaday')):
 (dist/'sources.json').write_text(json.dumps(sources,ensure_ascii=False,separators=(',',':')))
 (dist/'_headers').write_text(Path('web/_headers').read_text())
 subprocess.run(['node','tools/prepare-realtime.mjs'],check=True)
-files = ['engine.wasm','a2.btv','e3.btv','a3.btv','sources.json','rt-state.bin','rt-score.json']
 layout = json.loads((dist/'rt-score.json').read_text())
+groups = layout.get('groups', [])
+voice_files = [] if groups and all(g.get('catalog') for g in groups) else ['a2.btv','e3.btv','a3.btv']
+files = ['engine.wasm',*voice_files,'sources.json','rt-state.bin','rt-score.json']
+if any(g.get('catalog') for g in groups):
+    files.append('rt-entrances.bin')
 files.extend(g['responses'] for g in layout.get('groups', []) if 'responses' in g)
 if not layout.get('unavailable'):
     files.append('rt-peaks.bin')
@@ -84,14 +88,14 @@ realtime = realtime.replace('<!-- instrument list -->', labels)
 payload = json.dumps(info, ensure_ascii=True).replace('<', r'\u003c')
 preloads = ''.join(
     f'<link rel="preload" as="fetch" crossorigin href="/{name}?v={release[name]}">\n'
-    for name in ('engine.wasm', 'a2.btv', 'e3.btv', 'a3.btv', 'rt-state.bin')
+    for name in ('engine.wasm', *voice_files, 'rt-state.bin')
 )
 preview = studio
 if 'rt-peaks.bin' in release:
     preview = with_preview(studio)
     prefetch = preloads + ''.join(
         f'<link rel="preload" as="fetch" crossorigin href="/{name}?v={release[name]}">\n'
-        for name in ('rt-score.json', 'rt-peaks.bin', 'sources.json', 'rt-strikes.bin') if name in release
+        for name in ('rt-score.json', 'rt-peaks.bin', 'sources.json', 'rt-strikes.bin', 'rt-entrances.bin') if name in release
     )
 else:
     prefetch = ''
@@ -145,7 +149,7 @@ if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
         name = 'engine-'+digest[:24]+'.bin'
         (alternate/name).write_bytes(data)
         parts.append(dict(name=name,hash=digest))
-    comparison = {name: release[name] for name in ('a2.btv','e3.btv','a3.btv')}
+    comparison = {name: release[name] for name in voice_files}
     alt_files = ['sources.json','rt-score.json','rt-state.bin','rt-peaks.bin']
     if any(g.get('catalog') for g in alt_layout['groups']):
         alt_files.append('rt-entrances.bin')
@@ -155,7 +159,7 @@ if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
     links = [(p['name'],p['hash']) for p in parts]
     links += [(n,comparison[n]) for n in alt_files if n!='rt-drums.bin']
     prefetch = ''.join(f'<link rel="preload" as="fetch" crossorigin href="/comparison/{n}?v={h}">\n' for n,h in links)
-    prefetch += ''.join(f'<link rel="preload" as="fetch" crossorigin href="/{n}?v={release[n]}">\n' for n in ('a2.btv','e3.btv','a3.btv'))
+    prefetch += ''.join(f'<link rel="preload" as="fetch" crossorigin href="/{n}?v={release[n]}">\n' for n in voice_files)
     html = html.replace('<link rel="icon"', prefetch + '<link rel="icon"')
     comparison['engine.wasm'] = sha256(raw).hexdigest()
     comparison['engine_parts'] = parts

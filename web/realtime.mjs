@@ -35,7 +35,7 @@ async function inspect(){
   const assets=Promise.all([
     checked('engine.wasm').then(async bytes=>{module=await WebAssembly.compile(bytes)}),
     checked('rt-state.bin').then(bytes=>{seed=bytes}),
-    Promise.all(['a2.btv','e3.btv','a3.btv'].map(checked)).then(async layers=>{bank=await new Blob(layers).arrayBuffer()})
+    Promise.all((manifest['a2.btv']?['a2.btv','e3.btv','a3.btv']:[]).map(checked)).then(async layers=>{bank=await new Blob(layers).arrayBuffer()})
   ]);
   prepare(assets);
 }
