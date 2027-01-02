@@ -201,6 +201,8 @@ function controls(){
 }
 function state(text){
   $('state').textContent=text;
+  const startup=$('startup');
+  if(startup)startup.firstElementChild.textContent=text;
   $('state').parentElement.classList.toggle('ready',!!buffer);
   if(queued) controls();
 }

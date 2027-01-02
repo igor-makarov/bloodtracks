@@ -192,7 +192,7 @@ The code-first workflow follows Bloodshot. The browser build follows the client-
 
 ## Real-time playback
 
-The [homepage](https://bloodtracks.thedarkchef.workers.dev/) and [track viewer](https://bloodtracks.thedarkchef.workers.dev/studio/) share a single real-time transport. All 13 parts use Bloodtracks instruments. A compact waveform overview lets the browser draw every lane together, before playback. The browser loads the WebAssembly engine, three original voice sources and a small file containing guitar circuit history and vocal splice positions. The build computes those starting conditions from the same score, then identifies every asset by its SHA-256 digest. No song or track recording is shipped.
+The [homepage](https://bloodtracks.thedarkchef.workers.dev/) and [track viewer](https://bloodtracks.thedarkchef.workers.dev/studio/) share a single real-time transport. All 13 parts use Bloodtracks instruments. The first page includes a read-only preview of the arrangement drawn from the actual instrument peaks. The interactive mixer takes its place once the verified files arrive. Production builds bundle the player into the page with esbuild and include the initial release manifest. This avoids a separate request for each module before startup. Failed downloads trigger retries after one, two and four seconds, followed by regular polling. The browser loads the WebAssembly engine, three original voice sources and a small file containing guitar circuit history and vocal splice positions. The build computes those starting conditions from the same score, then identifies every asset by its SHA-256 digest. No song or track recording is shipped.
 
 Five workers run the instrument models in 128-frame blocks at 48 kHz. The workers can lead the mixer by up to 24,576 frames (512 ms). The stomp and snare worker has room for twice that during overlapping seeks. The extra capacity does not delay the first block or the live mix. While paused, they keep prepared instrument state available. Identical percussion hits can reuse the result of an earlier strike. Each worker limits cached responses to 4 MiB per percussion lane. Each new variation goes through the physical model. The Blood mixer applies level changes, mutes, stereo placement and master effects in score order. A mute has no effect on the instrument's physical history.
 
@@ -228,6 +228,8 @@ node tools/full-realtime-oracle.mjs previous-engine.wasm dist/engine.wasm
 RT_STRICT_DEADLINE=1 node tools/full-realtime-oracle.mjs previous-engine.wasm dist/engine.wasm
 python3 tools/serve-realtime.py 8000
 # In another terminal with Playwright and Chromium installed
+# The startup test uses a packaged build (npm ci before building).
+CHROMIUM_PATH=/path/to/chromium node tools/startup.cjs http://127.0.0.1:8000/studio/
 CHROMIUM_PATH=/path/to/chromium node tools/realtime-browser.cjs http://127.0.0.1:8000
 CHROMIUM_PATH=/path/to/chromium node tools/seek-browser.cjs http://127.0.0.1:8000/ previous-engine.wasm
 RT_PATH=/studio/ RT_STRESS=1 CHROMIUM_PATH=/path/to/chromium node tools/realtime-playback.cjs http://127.0.0.1:8000 previous-engine.wasm

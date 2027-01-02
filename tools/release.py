@@ -14,11 +14,41 @@ studio = Path('web/studio.html').read_text()
 (dist/'studio').mkdir(exist_ok=True)
 (dist/'realtime').mkdir(exist_ok=True)
 
-for path, page in [('index.html', 'home'), ('studio/index.html', 'studio')]:
-    html = home.replace('<!-- studio -->',studio).replace('data-page="home"',f'data-page="{page}"')
-    if page=='studio':
-        html = html.replace('<title>Bloodtracks</title>','<title>Track viewer · Bloodtracks</title>')
-    (dist/path).write_text(html)
+# Production delivers one self-contained player with the HTML. In particular,
+# a cached module from another deployment cannot break the import graph.
+# Source-only local builds can still run without installing npm packages.
+bundler = Path('node_modules/.bin/esbuild')
+if bundler.exists() or os.environ.get('BLOODTRACKS_BUNDLE') == '1':
+    code = subprocess.check_output([str(bundler), 'web/player.mjs', '--bundle',
+                                    '--format=esm', '--minify', '--target=es2022'], text=True)
+    home = ''.join(line for line in home.splitlines(True) if not line.startswith('<link rel="modulepreload"'))
+    home = home.replace('<script type="module" src="/player.mjs"></script>',
+                        '<script type="module">' + code + '</script>')
+
+
+def with_manifest(html, manifest):
+    data = json.dumps(manifest, separators=(',', ':')).replace('<', r'\u003c')
+    return html.replace('<!-- initial release -->', '<script type="application/json" id="initial-release">' + data + '</script>')
+
+
+def with_preview(template):
+    score = json.loads(subprocess.check_output(['node', 'tools/preview.mjs']))
+    names, waves = [], []
+    for row in score['rows']:
+        attrs = f'data-preview style="--color:{row["color"]}"'
+        names.append(f'<div {attrs}>{escape(row["name"])}</div>')
+        waves.append(f'<svg {attrs} aria-hidden="true" viewBox="-0.5 -25 {score["width"]} 50" '
+                     f'preserveAspectRatio="none"><path d="{row["path"]}"/></svg>')
+    minutes, seconds = divmod(score['seconds'], 60)
+    meta = f'<span>{score["bpm"]} BPM</span><span>{score["beats"]}/4</span><span>{score["bars"]} bars</span>'
+    return (template.replace('<!-- track names -->', ''.join(names))
+            .replace('<!-- track waves -->', ''.join(waves))
+            .replace('id="credit"></div>', f'id="credit">{escape(score["credit"])}</div>')
+            .replace('id="title">Bloodtracks', f'id="title">{escape(score["title"])}')
+            .replace('Loading score…', meta)
+            .replace('id="count">Tracks', f'id="count">{len(names)} tracks')
+            .replace('id="end">–:––', f'id="end">{minutes}:{seconds:02}'))
+
 
 # This is a read-only copy of the code for display. No score parser lives in JS.
 sources = {}
@@ -54,14 +84,22 @@ preloads = ''.join(
     f'<link rel="preload" as="fetch" crossorigin href="/{name}?v={release[name]}">\n'
     for name in ('engine.wasm', 'a2.btv', 'e3.btv', 'a3.btv', 'rt-state.bin')
 )
+preview = studio
 if 'rt-peaks.bin' in release:
-    for path in ('index.html','studio/index.html'):
-        page = dist/path
-        more = ''.join(
-            f'<link rel="preload" as="fetch" crossorigin href="/{name}?v={release[name]}">\n'
-            for name in ('rt-score.json', 'rt-peaks.bin', 'sources.json', 'rt-strikes.bin') if name in release
-        )
-        page.write_text(page.read_text().replace('<link rel="icon"',preloads+more+'<link rel="icon"'))
+    preview = with_preview(studio)
+    prefetch = preloads + ''.join(
+        f'<link rel="preload" as="fetch" crossorigin href="/{name}?v={release[name]}">\n'
+        for name in ('rt-score.json', 'rt-peaks.bin', 'sources.json', 'rt-strikes.bin') if name in release
+    )
+else:
+    prefetch = ''
+for path, page in [('index.html', 'home'), ('studio/index.html', 'studio')]:
+    html = with_manifest(home, release).replace('<link rel="icon"', prefetch + '<link rel="icon"')
+    html = html.replace('data-page="home"', f'data-page="{page}"')
+    if page == 'studio':
+        html = html.replace('<title>Bloodtracks</title>', '<title>Track viewer · Bloodtracks</title>')
+    (dist/path).write_text(html.replace('<!-- studio -->', preview))
+
 realtime = realtime.replace('<!-- initial state -->', preloads +
     '<script type="application/json" id="rt-release">'+payload+'</script>')
 (dist/'realtime/index.html').write_text(realtime)
@@ -83,7 +121,6 @@ if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
         'data-comparison>Blood Sound', 'data-comparison aria-current="page">Blood Sound').replace(
         'Same score, alternate instruments.',
         'Blood Sound brass, bass, tenor sax and jazz drums. Original piano, guitar, voices and car effects.')
-    (alternate/'index.html').write_text(html)
     sources['profile'] = Path('examples/profiles/comparison.blood').read_text()
     (alternate/'sources.json').write_text(json.dumps(sources,ensure_ascii=False,separators=(',',':')))
     # The large upstream catalog is compressed and split into content-addressed
@@ -103,6 +140,7 @@ if os.environ.get('BLOODTRACKS_BUILD_COMPARISON', '1') == '1':
     comparison['engine.wasm'] = sha256(raw).hexdigest()
     comparison['engine_parts'] = parts
     comparison['id'] = sha256(json.dumps(comparison,sort_keys=True).encode()).hexdigest()
+    (alternate/'index.html').write_text(with_manifest(html, comparison))
     marker = alternate/'release.tmp'
     marker.write_text(json.dumps(comparison)+'\n')
     marker.replace(alternate/'release.json')

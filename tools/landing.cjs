@@ -20,7 +20,7 @@ async function run(){
       const path=new URL(route.request().url()).pathname.slice(1);
       if(path.endsWith('.btv')) banks++;
       if(alternate&&path.startsWith('rt-seek/'))return route.fulfill({body:readFileSync(join(process.argv[2],path))});
-      if(path==='release.json') await gate;
+      if(path==='engine.wasm') await gate;
       if(alternate&&['release.json','engine.wasm','sources.json','rt-state.bin','rt-score.json','rt-peaks.bin','rt-strikes.bin','rt-drums.bin'].includes(path)){
         return route.fulfill({body:readFileSync(join(process.argv[2],path))});
       }
@@ -57,7 +57,7 @@ async function run(){
     const $=s=>page.locator(s);
     const loud=()=>page.waitForFunction(()=>window.audible(),null,{timeout:5000});
     const count=()=>page.evaluate(()=>window.runs.length);
-    await page.goto('http://127.0.0.1:8776/');
+    await page.goto('http://127.0.0.1:8776/',{waitUntil:'domcontentloaded'});
     await $('#hint').tap();
     await $('#listen[aria-label="Cancel playback"]').tap();
     assert.equal(await count(),0);

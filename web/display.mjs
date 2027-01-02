@@ -1,6 +1,6 @@
 // The small second instance owns canvas geometry independent of the render worker.
 const $=id=>document.getElementById(id);
-const colors=['#ff354f','#ff797b','#ffaf68','#ffda95','#b79af9','#8ba9fa','#67c6d3','#96d3b1','#a5c278','#e4abdc','#e49f79','#80d8b8','#ffc25c'];
+export const colors=['#ff354f','#ff797b','#ffaf68','#ffda95','#b79af9','#8ba9fa','#67c6d3','#96d3b1','#a5c278','#e4abdc','#e49f79','#80d8b8','#ffc25c'];
 const icons={
   Tenor:'M4 4h4c2 0 3 1 3 3v9a2 2 0 0 0 4 0v-3l-2-3 8-2-1 4v4a7 7 0 0 1-14 0V7H3Zm4 5h1m-1 3h1m-1 3h1m6-2 5-1',
   CarHorn:'M2 10h6l6-5v14l-6-5H2ZM17 9q3 3 0 6m3-9q5 6 0 12',
@@ -127,6 +127,8 @@ export function display(x,score,monitor,openCode){
     };
     rows.forEach(draw);
   }
+  // Swap the static arrangement for the controls in the same paint.
+  document.querySelectorAll('#startup, #tracks [data-preview]').forEach(node=>node.remove());
   const observer=new ResizeObserver(resize);
   observer.observe(hero);
   observer.observe(timeline);

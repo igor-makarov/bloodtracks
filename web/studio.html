@@ -33,9 +33,11 @@
     </div>
   </div>
   <div id="tracks">
-    <div id="channels"><div class="trackhead micro"><span id="count">Tracks</span><button id="reset" hidden>Reset</button></div></div>
+    <div id="startup"><span>Loading player…</span><a href="" onclick="location.reload();return false">Reload</a></div>
+    <div id="channels"><div class="trackhead micro"><span id="count">Tracks</span><button id="reset" hidden>Reset</button></div><!-- track names --></div>
     <div id="timeline" tabindex="0" role="slider" aria-label="Seek" aria-valuemin="0" aria-valuenow="0" aria-valuemax="100">
       <div id="sections"></div><div id="ruler"></div>
+      <!-- track waves -->
       <div id="cursor"></div><div id="needle" hidden></div>
     </div>
   </div>

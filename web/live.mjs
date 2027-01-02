@@ -63,15 +63,21 @@ function realTime(next,bytes,voices,module,[meta,seed,bins,hits],drums){
 
 export function follow({prepare,maskFor,install,installRealtime,progress,failed}){
   const base=document.body.dataset.variant==='comparison'?'comparison/':'';
-  // The two profiles share the exact same bank files.
+  // The page and its preload URLs describe the same release. Use it once,
+  // then fetch a fresh manifest on every retry and live update.
+  let first=document.getElementById('initial-release');
+  let retry,failures=0;
 
   let checking=false,revision='';
   async function check(){
     if(checking || (document.hidden && revision)) return;
+    clearTimeout(retry);
     checking=true;
     let worker;
     try{
-      const manifest=await (await fetchFile('/'+base+'release.json')).json();
+      const embedded=first;
+      first=null;
+      const manifest=embedded?JSON.parse(embedded.textContent):await (await fetchFile('/'+base+'release.json')).json();
       if(manifest.id===revision) return;
       progress(revision?'Updating score…':'Loading instruments…');
       const supported=!base&&manifest['rt-peaks.bin']&&crossOriginIsolated&&typeof SharedArrayBuffer==='function'
@@ -152,6 +158,8 @@ export function follow({prepare,maskFor,install,installRealtime,progress,failed}
     }catch(e){
       worker?.terminate();
       failed(e,!!revision);
+      // Retry transient startup failures promptly, then let polling take over.
+      if(!revision&&failures<3)retry=setTimeout(check,1000*2**failures++);
     }finally{checking=false}
   }
   check();
