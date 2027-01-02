@@ -63,6 +63,10 @@ fn render_legacy_take(t: Track, mut dst: [f32], bank: [u8], words: [Reading]) {
     if t.patch==.Lead || t.patch==.Choir { perform(t,mut dst); return }
     if t.patch==.Piano { piano_take(t,mut dst); return }
     if t.patch==.Guitar { electric_take(t,mut dst); return }
+    if t.patch==.PhysicalTenor {
+        for e in t.notes { physical_tenor_note(mut dst,e,t.reed) }
+        return
+    }
     if membrane_patch(t.patch) {
         drum_take(t,mut dst)
     } else if t.patch==.Hat || t.patch==.Crash {

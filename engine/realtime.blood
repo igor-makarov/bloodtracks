@@ -47,6 +47,14 @@ impl DirectKernel for TenorVoice {
     fn tick(mut v:TenorVoice,e:Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
 }
 
+impl DirectFactory for PhysicalTenorVoice {
+    fn create(t:Track,e:Event)->PhysicalTenorVoice { PhysicalTenorVoice.new(e,t.reed) }
+    fn duration(t:Track,e:Event)->f64 { e.gate+0.12 }
+}
+impl DirectKernel for PhysicalTenorVoice {
+    fn tick(mut v:PhysicalTenorVoice,e:Event,i:u64,n:u64)->f32 { v.sample(e,i,n) }
+}
+
 impl DirectFactory for SubVoice {
     fn create(t:Track,e:Event)->SubVoice { SubVoice.new(e) }
     fn duration(t:Track,e:Event)->f64 { e.gate+0.14 }
@@ -195,7 +203,7 @@ fn direct_prepared<V:DirectKernel + std.Storable + std.Clone>(sources:[DirectSou
 /// Patches with a direct incremental model. This is a functional capability
 /// check, not a certification that every audio deadline will be met.
 pub fn realtime_supports(p: Patch) -> bool {
-    p==.Brass || p==.DoubleBass || p==.Motor || p==.CarHorn || p==.Tenor || p==.Bass || p==.Clav || p==.Pluck || p==.Organ || p==.Tine || p==.Sub || membrane_patch(p) || p==.Hat || p==.Crash || p==.Shaker || p==.Jingle || p==.Bell || p==.Guitar || p==.Piano || p==.Speech || p==.Gang || p==.Lead || p==.Choir
+    p==.Brass || p==.DoubleBass || p==.Motor || p==.CarHorn || p==.Tenor || p==.PhysicalTenor || p==.Bass || p==.Clav || p==.Pluck || p==.Organ || p==.Tine || p==.Sub || membrane_patch(p) || p==.Hat || p==.Crash || p==.Shaker || p==.Jingle || p==.Bell || p==.Guitar || p==.Piano || p==.Speech || p==.Gang || p==.Lead || p==.Choir
 }
 
 pub fn realtime_mask(s: Score) -> u32 {
@@ -227,7 +235,8 @@ struct DirectLane {
     piano:TakeBank<PianoTake> = TakeBank<PianoTake> {},
     clips:TakeBank<ClipTake> = TakeBank<ClipTake> {},
     synths:DirectBank<SynthPhrase> = DirectBank<SynthPhrase> {},
-    tenor:DirectBank<TenorVoice> = DirectBank<TenorVoice> {}
+    tenor:DirectBank<TenorVoice> = DirectBank<TenorVoice> {},
+    physical_tenor:DirectBank<PhysicalTenorVoice> = DirectBank<PhysicalTenorVoice> {}
 }
 
 fn direct_lane(t: Track, index:u64, s:Score,bank:[u8],seed:[f64],external:bool) -> DirectLane {
@@ -257,6 +266,7 @@ fn direct_lane(t: Track, index:u64, s:Score,bank:[u8],seed:[f64],external:bool) 
     if t.patch==.Speech || t.patch==.Gang { v.clips=direct_clips(t,s.frames(),bank,s.readings,seed) }
     if t.patch==.Lead || t.patch==.Choir { v.synths=direct_synth(t,s.frames()) }
     if t.patch==.Tenor { v.tenor=direct_bank<TenorVoice>(t,s) }
+    if t.patch==.PhysicalTenor { v.physical_tenor=direct_bank<PhysicalTenorVoice>(t,s) }
     v
 }
 
@@ -267,6 +277,7 @@ fn direct_lane(t: Track, index:u64, s:Score,bank:[u8],seed:[f64],external:bool) 
         .Motor => v.motor.sample(frame)
         .CarHorn => v.car.sample(frame)
         .Tenor => v.tenor.sample(frame)
+        .PhysicalTenor => v.physical_tenor.sample(frame)
         .Lead => v.synths.sample(frame)
         .Choir => v.synths.sample(frame)
         .Speech => v.clips.sample(frame)
@@ -452,7 +463,7 @@ pub fn realtime_group(s:Score,group:u32)->u32 {
     let mask=0u32
     for i in 0..s.tracks.len() {
         let p=s.tracks[i].patch
-        let id=if p==.Hat { 1u32 } else if p==.Crash || p==.Tenor || p==.CarHorn || p==.DoubleBass || p==.Brass { 2u32 }
+        let id=if p==.Hat { 1u32 } else if p==.Crash || p==.Tenor || p==.PhysicalTenor || p==.CarHorn || p==.DoubleBass || p==.Brass { 2u32 }
             else if membrane_patch(p) { 3u32 }
             else if p==.Piano || p==.Guitar { 4u32 }
             else { 0u32 }

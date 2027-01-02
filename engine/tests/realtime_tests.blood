@@ -94,7 +94,7 @@ test "realtime refuses unsupported physical kernels rather than substituting sil
 }
 
 test "realtime all physical and synthetic patches match offline independent of block partitions" {
-    let patches:[Patch;25]=[.Kick,.Snare,.Hat,.Shaker,.Tom,.Bass,.Sub,.Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar,.Motor,.DoubleBass,.CarHorn,.Tenor,.Crash]
+    let patches:[Patch;26]=[.Kick,.Snare,.Hat,.Shaker,.Tom,.Bass,.Sub,.Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar,.Motor,.DoubleBass,.CarHorn,.Tenor,.Crash,.PhysicalTenor]
     for p in patches {
         let s=Score { title:"All patches",bpm:240,bars:2,beats:1,master:0.81,warmth:0.28 }
         let id=s.track("Instrument",p,0.30,-0.13,0.12)

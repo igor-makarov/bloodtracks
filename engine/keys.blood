@@ -132,6 +132,7 @@ fn play_note(mut out: [f32], e: Event, patch: Patch) {
         Patch.Pluck => string_note(mut out,e,patch),
         Patch.Brass => horn(mut out,e),
         Patch.Tenor => tenor_note(mut out,e),
+        Patch.PhysicalTenor => physical_tenor_note(mut out,e,ReedPhysics {}),
         Patch.Crash => {},
         Patch.Organ => keys(mut out,e,patch),
         Patch.Guitar => {},

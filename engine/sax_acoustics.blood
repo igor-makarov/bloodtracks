@@ -1,0 +1,230 @@
+namespace bloodtracks
+
+/// Normalized reed parameters: mouth pressure is measured in units of its
+/// static closing pressure and displacement in units of the rest tip gap.
+@derive(Copy)
+pub struct ReedPhysics {
+    natural_hz: f64 = 3400.0
+    damping: f64 = 0.37
+    flow_admittance: f64 = 0.67
+    fundamental_impedance: f64 = 8.0
+    upper_impedance: f64 = 4.1
+}
+
+/// Optional measured bell/tone-hole radiation. Each of the ascending pitch
+/// rows supplies ten modal radiation weights and a positive RMS reference.
+/// The measurements control radiation only; they never excite the reed.
+pub struct SaxRadiation {
+    pitches: Vec<f64>
+    weights: Vec<f64>
+    rms: Vec<f64>
+}
+
+/// A self-excited reed coupled to the modal impedance of a conical bore.
+/// Only physical state and a 31-sample decimation filter are retained.
+/// There is no wavetable, prerecorded sound or note-length audio buffer.
+@derive(Copy)
+pub struct PhysicalSax {
+    physics: ReedPhysics
+    rng: Noise
+    p: [f64;16] = [0.0;16]
+    q: [f64;16] = [0.0;16]
+    re: [f64;16] = [0.0;16]
+    im: [f64;16] = [0.0;16]
+    inject: [f64;16] = [0.0;16]
+    radiate: [f64;16] = [0.0;16]
+    history: [f64;31] = [0.0;31]
+    fir: [f64;31] = [0.0;31]
+    cursor: u64 = 0
+    frame: u64 = 0
+    vocal: Osc = Osc {}
+    opening: f64 = 1.0
+    velocity: f64 = 0.0
+    mouth: f64 = 0.0
+    acoustic: f64 = 0.0
+    average_flow: f64 = 0.0
+    envelope: f64 = 0.0
+    dc: f64 = 0.0
+    normalization: f64 = 1.0
+    spring: f64
+    damping: f64
+}
+
+pub fn PhysicalSax.new(physics: ReedPhysics, seed: u64) -> PhysicalSax {
+    assert physics.natural_hz>=1000.0 && physics.natural_hz<=6000.0
+    assert physics.damping>=0.15 && physics.damping<=1.0
+    assert physics.flow_admittance>0.0 && physics.flow_admittance<=0.9
+    assert physics.fundamental_impedance>0.0 && physics.fundamental_impedance<=10.0
+    assert physics.upper_impedance>=0.0 && physics.upper_impedance<=5.0
+    let omega=std.f64.TAU*physics.natural_hz/96000.0
+    let v=PhysicalSax { physics,rng:Noise { state:seed%2147483647+1191 },spring:omega*omega,damping:2.0*physics.damping*omega }
+    // An initial pressure perturbation, not a pitched excitation.
+    v.p[0]=0.025
+    // 31-tap Hamming-windowed sinc at 19.5 kHz for the 2:1 decimator.
+    let norm:f64=0.0
+    for k in 0..31 {
+        let x=k.to_f64()-15.0
+        let sinc=if k==15 { 0.40625 } else { (std.f64.PI*0.40625*x).sin()/(std.f64.PI*x) }
+        v.fir[k]=sinc*(0.54-0.46*(std.f64.TAU*k.to_f64()/30.0).cos())
+        norm+=v.fir[k]
+    }
+    for k in 0..31 { v.fir[k]/=norm }
+    v
+}
+
+@inline fn sax_band(f:f64,centre:f64,width:f64)->f64 {
+    let d=(f-centre)/width
+    1.0/(1.0+d*d)
+}
+
+/// Generic aperture radiation plus broad bell/tone-hole resonances. The
+/// defaults are not fitted to a particular performance or recording.
+fn sax_radiation(f:f64)->f64 {
+    let aperture=f/(f*f+1500.0*1500.0).sqrt()
+    let direct=0.32/(1.0+(f/1100.0)*(f/1100.0))
+    direct+aperture*(0.24+2.8*sax_band(f,2700.0,800.0)+0.65*sax_band(f,4600.0,1100.0))
+}
+
+fn PhysicalSax.tune(mut v:PhysicalSax,midi:f64) {
+    // Normal tenor range plus altissimo. Limit out-of-range requests
+    // rather than letting acoustic modes alias above the internal Nyquist.
+    let hz=std.f64.clamp(440.0*((midi-69.0)*0.0577622650466621).exp(),82.0,1568.0)
+    let frequency=hz*(1.005-0.018*ramp((142.0-hz)/60.0))
+    for k in 0..16 {
+        let f=frequency*(k.to_f64()+1.0)
+        let alpha=42.0+0.012*f+0.0000018*f*f
+        let r=(-alpha/96000.0).exp()
+        let angle=std.f64.TAU*f/96000.0
+        v.re[k]=r*angle.cos()
+        v.im[k]=r*angle.sin()
+        let impedance=if k==0 { v.physics.fundamental_impedance } else { v.physics.upper_impedance/(1.0+0.045*k.to_f64()) }
+        v.inject[k]=2.0*impedance*(1.0-r)*ramp((23000.0-f)/3000.0)
+        v.radiate[k]=sax_radiation(f)*ramp((20000.0-f)/3000.0)
+    }
+    v.normalization=0.61
+}
+
+fn PhysicalSax.calibrate(mut v:PhysicalSax,midi:f64,profile:SaxRadiation) {
+    assert profile.pitches.len()>1 && profile.weights.len()==profile.pitches.len()*10
+    assert profile.rms.len()==profile.pitches.len()
+    let lo:u64=0
+    for k in 1..profile.pitches.len()-1 {
+        if midi>profile.pitches[k] { lo=k }
+    }
+    assert profile.pitches[lo+1]>profile.pitches[lo]
+    let w=ramp((midi-profile.pitches[lo])/(profile.pitches[lo+1]-profile.pitches[lo]))
+    v.normalization=std.f64.max(0.15,between(profile.rms[lo],profile.rms[lo+1],w))
+    for k in 0..16 {
+        v.radiate[k]=if k<10 { between(profile.weights[lo*10+k],profile.weights[(lo+1)*10+k],w) } else { 0.1 }
+    }
+}
+
+/// Advance one 96 kHz acoustic time step. The damped rotating modal state
+/// approximates the conical bore's input impedance; all modes receive the
+/// same volume flow, and their pressure sum loads the spring-mass reed.
+@inline fn PhysicalSax.substep(mut v:PhysicalSax,target:f64)->f64 {
+    v.envelope+=0.0018*(target-v.envelope)
+    let control=std.f64.clamp(v.envelope,0.0,1.25)
+    let desired=(0.60+0.15*std.f64.min(control,1.0))*ramp(control/0.072)
+    v.mouth+=0.00085*(desired-v.mouth)
+    let noise=v.rng.next()
+    // Oscillator here represents a weak, unpitched-to-the-note throat
+    // modulation of the player's pressure, not the instrument's sound.
+    let throat=sine(v.vocal.step(49.0))*0.007*ramp((control-0.56)*2.0)
+    let dp=v.mouth-v.acoustic+0.0022*noise+throat
+    // Inward-striking reed: mass, spring, damping, and collision with lay.
+    v.velocity+=v.spring*(1.0-dp-v.opening)-v.damping*v.velocity
+    v.opening+=v.velocity
+    if v.opening<0.0 { v.opening=0.0; v.velocity=std.f64.max(0.0,v.velocity)*0.1 }
+    if v.opening>2.0 { v.opening=2.0; v.velocity=std.f64.min(0.0,v.velocity)*0.1 }
+    // Quasi-steady Bernoulli jet through the instantaneous tip opening.
+    let flow=v.physics.flow_admittance*v.opening*(if dp<0.0 { -1.0 } else { 1.0 })*dp.abs().sqrt()
+    flow+=0.005*noise*flow.abs().sqrt()
+    v.average_flow+=0.003*(flow-v.average_flow)
+    let drive=flow-v.average_flow
+    v.acoustic=0.0
+    let sound:f64=0.0
+    for k in 0..16 {
+        let a=v.p[k]; let b=v.q[k]
+        v.p[k]=v.re[k]*a-v.im[k]*b+v.inject[k]*drive
+        v.q[k]=v.im[k]*a+v.re[k]*b
+        v.acoustic+=v.p[k]
+        sound+=v.radiate[k]*v.p[k]
+    }
+    v.dc+=0.001*(sound-v.dc)
+    (sound-v.dc)*v.envelope*0.46/v.normalization
+}
+
+@inline fn PhysicalSax.output(mut v:PhysicalSax,breath:f64)->f32 {
+    let target=std.f64.clamp(breath,0.0,1.25)
+    for j in 0..2 {
+        v.history[v.cursor]=v.substep(target)
+        if j==0 { v.cursor=(v.cursor+1)%31 }
+    }
+    let y:f64=0.0
+    for k in 0..31 { y+=v.fir[k]*v.history[(v.cursor+31-k)%31] }
+    v.cursor=(v.cursor+1)%31
+    v.frame+=1
+    y.to_f32()
+}
+
+/// One 48 kHz sample with a fractional concert MIDI pitch and breath
+/// strength. Keep the same instance across frames and changes of pitch.
+@inline pub fn PhysicalSax.sample(mut v:PhysicalSax,midi:f64,breath:f64)->f32 {
+    if v.frame%8==0 { v.tune(midi) }
+    v.output(breath)
+}
+
+/// Same physical state, with caller-supplied acoustic radiation controls.
+@inline pub fn PhysicalSax.sample_calibrated(mut v:PhysicalSax,midi:f64,breath:f64,profile:SaxRadiation)->f32 {
+    if v.frame%8==0 { v.tune(midi); v.calibrate(midi,profile) }
+    v.output(breath)
+}
+
+/// Compatibility helper for offline expression curves sampled every 20 ms.
+pub fn physical_sax_contour(mut out:[f32],start:f64,pitches:[f64],gains:[f64],physics:ReedPhysics,radiation:SaxRadiation,seed:u64) {
+    assert start>=0.0 && pitches.len()==gains.len() && pitches.len()>1
+    let offset=(start*RATE+0.5).to_u64()
+    if offset>=out.len() { return }
+    let count=std.num.min(out.len()-offset,((pitches.len()-1).to_f64()*0.02*RATE).to_u64())
+    let v=PhysicalSax.new(physics,seed)
+    for i in 0..count {
+        let u=i.to_f64()/960.0
+        let j=u.to_u64()
+        let f=u-j.to_f64()
+        let midi=between(pitches[j],pitches[j+1],f)
+        let breath=between(gains[j],gains[j+1],f)
+        let fade=std.f64.min(1.0,(count-i).to_f64()/480.0).to_f32()
+        out[offset+i]+=v.sample_calibrated(midi,breath,radiation)*fade
+    }
+}
+
+@derive(Copy)
+struct PhysicalTenorVoice {
+    sax:PhysicalSax
+    attack:f64
+    vibrato:f64
+    scoop:f64
+}
+
+fn PhysicalTenorVoice.new(e:Event,physics:ReedPhysics)->PhysicalTenorVoice {
+    let rng=Noise { state:e.seed }
+    PhysicalTenorVoice { sax:PhysicalSax.new(physics,e.seed),attack:0.011+0.003*rng.next(),
+        vibrato:5.4+0.45*rng.next(),scoop:0.16+0.19*ramp(e.gain-0.5) }
+}
+
+@inline fn PhysicalTenorVoice.sample(mut v:PhysicalTenorVoice,e:Event,i:u64,n:u64)->f32 {
+    let t=i.to_f64()/RATE
+    let hold=ramp(1.0-(t-e.gate)/0.10)
+    let breath=e.gain*ramp(t/v.attack)*hold*hold
+    let midi=e.midi.to_f64()-v.scoop*ramp(1.0-t/0.05)
+        +0.11*sine(t*v.vibrato)*ramp((t-0.12)*7.0)
+    let fade=std.f64.min(1.0,(n-i).to_f64()/480.0).to_f32()
+    v.sax.sample(midi,breath)*fade
+}
+
+fn physical_tenor_note(mut out:[f32],e:Event,physics:ReedPhysics) {
+    let n=length(out,e,e.gate+0.12)
+    let v=PhysicalTenorVoice.new(e,physics)
+    for i in 0..n { out[e.start+i]+=v.sample(e,i,n) }
+}

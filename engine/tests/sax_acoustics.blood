@@ -1,0 +1,66 @@
+namespace bloodtracks
+
+test "physical sax is silent without breath and deterministic across pitch and pressure changes" {
+    let a=PhysicalSax.new(ReedPhysics {},231)
+    let b=PhysicalSax.new(ReedPhysics {},231)
+    let quiet=PhysicalSax.new(ReedPhysics {},231)
+    let low:f64=0.0
+    let high:f64=0.0
+    for i in 0..36000 {
+        assert quiet.sample(55.0,0.0)==0.0
+        let pitch=if i<18000 { 55.0 } else { 67.0 }
+        let breath=if i<18000 { 0.5 } else { 0.92 }
+        let y=a.sample(pitch,breath)
+        assert y==b.sample(pitch,breath)
+        assert y.is_finite() && y.abs()<4.0
+        if i>=12000 && i<18000 { low+=y.to_f64()*y.to_f64() }
+        if i>=30000 { high+=y.to_f64()*y.to_f64() }
+    }
+    assert low>0.001 && high>0.001
+}
+
+test "physical sax custom reed matches offline and seek across loop boundaries" {
+    let s=Score { title:"Sax regression",bpm:240,bars:4,beats:1 }
+    let id=s.track("Tenor",.PhysicalTenor,0.3,0.1,0.12)
+    s.tracks[id].reed=ReedPhysics { natural_hz:3200.0, damping:0.43 }
+    s.tape(id,1)
+    s.put(id,3.5,55,3.0,0.8)
+    s.put(id,0.0,60,2.0,0.6)
+    let expected=realtime_oracle(s,1)
+    let .Some(rt)=Realtime.open(s,1) else { assert false;return }
+    let l=[0.0f32;257]; let r=[0.0f32;257]
+    for at in [11743u64,19001,36231] {
+        rt.advance(1,at)
+        rt.process(1,mut l,mut r)
+        for i in 0..257 {
+            assert (l[i]-expected[at+i]).abs()<0.000001
+            assert (r[i]-expected[s.frames()+at+i]).abs()<0.000001
+        }
+    }
+}
+
+test "physical sax active reed and bore state are reconstructed at a partition seek" {
+    let s=Score { title:"Sax checkpoint",bpm:240,bars:4,beats:1 }
+    let id=s.track("Tenor",.PhysicalTenor,1.0,0.0,0.0)
+    s.tape(id,1)
+    s.put(id,0.0,55,4.5,0.8)
+    s.put(id,3.5,60,3.5,0.9)
+    let .Some(src)=Realtime.partition(s,1,0,b"",[],true) else { assert false;return }
+    let .Some(next)=Realtime.partition(s,1,0,b"",[],true) else { assert false;return }
+    next.prime()
+    let a=[0.0f32;257];let b=[0.0f32;257]
+    let at=12743u64
+    while src.position()<at {
+        let n=std.num.min(257u64,at-src.position())
+        assert src.sources(mut a[0..n],n)
+    }
+    let state=[0.0f64;16]
+    let count=src.snapshot(mut state)
+    assert count==3
+    assert next.locate(at,state[0..count])
+    for j in 0..12 {
+        assert src.sources(mut a,257)
+        assert next.sources(mut b,257)
+        for i in 0..257 { assert a[i]==b[i] }
+    }
+}

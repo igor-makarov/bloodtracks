@@ -11,8 +11,8 @@ test "swing delays offbeats but the downbeat and bar length stay fixed" {
 }
 
 test "every self-contained patch generates a finite nonempty stem and fades out" {
-    let patches: [Patch;25] = [.Kick,.Snare,.Hat,.Shaker,.Tom,.Bass,.Sub,
-        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar,.Motor,.DoubleBass,.CarHorn,.Tenor,.Crash]
+    let patches: [Patch;26] = [.Kick,.Snare,.Hat,.Shaker,.Tom,.Bass,.Sub,
+        .Clav,.Brass,.Organ,.Tine,.Bell,.Pluck,.Lead,.Choir,.Stomp,.Slack,.Jingle,.Piano,.Guitar,.Motor,.DoubleBass,.CarHorn,.Tenor,.Crash,.PhysicalTenor]
     for patch in patches {
         let song = Score { title: "Patch", bpm: 240, bars: 1, beats: 1 }
         let row = Vec.filled<f32>(song.frames(),0.0)

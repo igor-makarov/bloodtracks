@@ -91,7 +91,7 @@ fn CircuitState.lane(mut c:CircuitState,mut lane:DirectLane,frame:u64) {
     lane.strings.locate(frame);lane.subs.locate(frame)
     lane.heads.locate(frame);lane.plates.locate(frame)
     lane.shakers.locate(frame);lane.jingles.locate(frame);lane.bells.locate(frame)
-    lane.synths.locate(frame);lane.tenor.locate(frame)
+    lane.synths.locate(frame);lane.tenor.locate(frame);lane.physical_tenor.locate(frame)
 }
 
 fn CircuitState.walk(mut c:CircuitState,mut s:Realtime,at:u64) {
